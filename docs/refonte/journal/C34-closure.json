@@ -104,6 +104,7 @@
     "crates/flame-core/src/scene/reference.json",
     "crates/flame-core/src/scene/types.rs",
     "crates/flame-core/src/sim.rs",
+    "crates/flame-core/src/sim/basic.rs",
     "crates/flame-core/src/sim/paddle_probe.rs",
     "crates/flame-core/src/sim/water_metal.rs",
     "crates/flame-core/src/water.rs",

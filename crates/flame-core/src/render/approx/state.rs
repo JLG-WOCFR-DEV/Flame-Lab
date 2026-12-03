@@ -211,7 +211,11 @@ impl ApproxState {
 
     /// One Canvas simulation tick. The Canvas scheduler always uses APPROX_DT.
     pub fn step(&mut self, dt: f64) {
-        self.step_with_inputs(dt, &self.recipe.brushes, &[], self.flow.wind);
+        self.step_with_tools(dt, &[]);
+    }
+
+    pub(crate) fn step_with_tools(&mut self, dt: f64, tools: &[ApproxBrush]) {
+        self.step_with_inputs(dt, &self.recipe.brushes, tools, self.flow.wind);
     }
 
     /// Integrate effective base brushes (e.g. after wet fuel) and transient

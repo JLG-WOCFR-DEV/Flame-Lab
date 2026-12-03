@@ -3,7 +3,7 @@ use super::DetailNoise;
 use crate::{
     grid::Tier,
     quality::{Bounds, Decision, Direction, Governor, Policy, Settings},
-    sim::Core,
+    sim::VolumetricCore as Core,
 };
 use serde::Deserialize;
 use serde_json::json;

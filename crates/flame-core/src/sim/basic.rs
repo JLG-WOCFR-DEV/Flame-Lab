@@ -1,0 +1,714 @@
+use super::*;
+use crate::{
+    render::{
+        FlameRenderParams, NativeLook,
+        approx::{
+            ApproxBrush, ApproxPass, ApproxState, BrushKind, BrushShape, DEFAULT_APPROX_SEED,
+        },
+        camera::{Camera, CameraPose},
+        decor_light::DecorLightMode,
+        profiles::{ProfileApplication, profile},
+    },
+    scene::{PropMesh, cpu::FireLight},
+    water::{Bellows, Can, WetFuel},
+};
+use std::ops::{Deref, DerefMut};
+
+struct Basic {
+    state: ApproxState,
+    pass: ApproxPass,
+    output: Field,
+    camera: Camera,
+    recipe: Recipe,
+    tier: Tier,
+    params: FlameRenderParams,
+    look: NativeLook,
+    render_overrides: serde_json::Map<String, serde_json::Value>,
+    haze: Option<(String, Option<String>, bool)>,
+    decor: Option<DecorLightMode>,
+    ember_rate: f64,
+    native_embers: bool,
+    tools: Vec<Brush>,
+    approx_tools: Vec<ApproxBrush>,
+    can: Can,
+    bellows: Bellows,
+    wet: WetFuel,
+    fire_light: Option<FireLight>,
+    submit_mode: SubmitMode,
+    accumulator: f64,
+}
+
+pub struct Core {
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    format: wgpu::TextureFormat,
+    volume: Option<Box<VolumetricCore>>,
+    basic: Option<Basic>,
+}
+
+impl Deref for Core {
+    type Target = VolumetricCore;
+    fn deref(&self) -> &Self::Target {
+        self.volume.as_deref().expect("Scène volumique requise")
+    }
+}
+
+impl DerefMut for Core {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.volume.as_deref_mut().expect("Scène volumique requise")
+    }
+}
+
+impl Core {
+    fn from_volume(volume: VolumetricCore) -> Self {
+        Self {
+            device: volume.device.clone(),
+            queue: volume.queue.clone(),
+            format: volume.output_format,
+            volume: Some(Box::new(volume)),
+            basic: None,
+        }
+    }
+
+    pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        Self::from_volume(VolumetricCore::new(device, queue, format))
+    }
+
+    pub fn for_recipe(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        id: &str,
+        tier: Tier,
+    ) -> Result<Self, String> {
+        VolumetricCore::for_recipe(device, queue, format, id, tier).map(Self::from_volume)
+    }
+
+    pub fn with_grid(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        recipe: Recipe,
+        grid: Grid,
+    ) -> Result<Self, String> {
+        VolumetricCore::with_grid(device, queue, format, recipe, grid).map(Self::from_volume)
+    }
+
+    pub fn with_native_grid(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        recipe: Recipe,
+        grid: Grid,
+    ) -> Result<Self, String> {
+        VolumetricCore::with_native_grid(device, queue, format, recipe, grid).map(Self::from_volume)
+    }
+
+    pub fn is_basic(&self) -> bool {
+        self.basic.is_some()
+    }
+
+    pub fn set_render_profile(&mut self, id: &str) -> Result<ProfileApplication, String> {
+        if let Some(basic) = &self.basic {
+            if id == "basic" {
+                return Ok(Self::basic_application(basic.tier));
+            }
+            let spec = profile(id)?;
+            let mut next = VolumetricCore::allocate_recipe(
+                self.device.clone(),
+                self.queue.clone(),
+                self.format,
+                basic.recipe.clone(),
+                spec.recommended_tier,
+                basic.native_embers,
+            )?;
+            let dim = basic.output.texture.size();
+            next.resize(dim.width, dim.height)?;
+            next.set_camera_pose(basic.camera.pose.clone())?;
+            next.set_framing_offset(basic.camera.framing_offset);
+            if let Some(light) = basic.fire_light {
+                next.set_fire_light(light)?;
+            }
+            next.render_overrides = basic.render_overrides.clone();
+            next.decor_override = basic.decor;
+            if let Some((_, mode, reduced)) = &basic.haze {
+                next.set_heat_haze_profile(id, mode.as_deref(), *reduced)?;
+            }
+            next.set_ember_rate(basic.ember_rate)?;
+            next.set_tool_brushes(&basic.tools)?;
+            next.submit_mode = basic.submit_mode;
+            let application = next.set_render_profile(id)?;
+            next.reset();
+            self.volume = Some(Box::new(next));
+            self.basic = None;
+            return Ok(application);
+        }
+        let volume = self.volume.as_mut().ok_or("Core détruit")?;
+        if id != "basic" {
+            return volume.set_render_profile(id);
+        }
+        let scene = volume
+            .scene
+            .as_ref()
+            .filter(|_| volume.render.native_look().is_some())
+            .ok_or("Le profil requiert une scène native active")?;
+        let state = ApproxState::new(volume.recipe_id(), DEFAULT_APPROX_SEED)?;
+        let mut basic = Basic {
+            state,
+            pass: ApproxPass::new(&self.device, self.format),
+            output: crate::render::post::target(
+                &self.device,
+                "Sortie Basique",
+                volume.render.size(),
+                self.format,
+            ),
+            camera: volume.render.camera().clone(),
+            recipe: volume.recipe.clone(),
+            tier: volume.grid.tier,
+            params: volume.render.params().clone(),
+            look: volume.render.native_look().unwrap(),
+            render_overrides: volume.render_overrides.clone(),
+            haze: volume.heat_haze_request(),
+            decor: volume.decor_override,
+            ember_rate: volume.render.ember_rate(),
+            native_embers: volume.native_embers,
+            tools: vec![],
+            approx_tools: vec![],
+            can: Can::default(),
+            bellows: Bellows::default(),
+            wet: WetFuel::default(),
+            fire_light: scene.external_light,
+            submit_mode: volume.submit_mode,
+            accumulator: 0.,
+        };
+        basic.set_tools(&volume.tool_brushes);
+        let application = Self::basic_application(basic.tier);
+        self.volume = None;
+        self.basic = Some(basic);
+        Ok(application)
+    }
+
+    fn basic_application(active_tier: Tier) -> ProfileApplication {
+        ProfileApplication {
+            active_tier,
+            recommended_tier: Tier::S,
+            fallbacks: vec![],
+        }
+    }
+
+    pub fn frame(
+        &mut self,
+        query_frame: Option<u32>,
+        step: bool,
+        freeze_jitter: bool,
+        target: Option<&wgpu::TextureView>,
+    ) {
+        if let Some(basic) = &mut self.basic {
+            if step {
+                basic.step();
+            }
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            basic.pass.encode(
+                &self.queue,
+                &mut encoder,
+                target.unwrap_or(&basic.output.view),
+                &basic.state,
+                &basic.camera,
+                [basic.output.texture.width(), basic.output.texture.height()],
+            );
+            self.queue.submit([encoder.finish()]);
+        } else {
+            self.deref_mut()
+                .frame(query_frame, step, freeze_jitter, target);
+        }
+    }
+
+    pub fn step(&mut self) {
+        self.step_with_timestamps(None);
+    }
+
+    pub fn step_with_timestamps(
+        &mut self,
+        timestamps: Option<wgpu::ComputePassTimestampWrites<'_>>,
+    ) {
+        if let Some(basic) = &mut self.basic {
+            basic.step();
+        } else {
+            self.deref_mut().step_with_timestamps(timestamps);
+        }
+    }
+
+    pub fn advance(&mut self, seconds: f64) -> Result<u32, String> {
+        let Some(basic) = &mut self.basic else {
+            return self.volume_mut()?.advance(seconds);
+        };
+        if !seconds.is_finite() || seconds < 0. {
+            return Err("Horloge invalide".into());
+        }
+        if seconds > 0.25 {
+            basic.accumulator = 0.;
+            return Ok(0);
+        }
+        basic.accumulator += seconds.min(0.1);
+        let mut steps = 0;
+        while basic.accumulator >= SIMULATION_DT && steps < MAX_SUBSTEPS {
+            basic.step();
+            basic.accumulator -= SIMULATION_DT;
+            steps += 1;
+        }
+        basic.accumulator %= SIMULATION_DT;
+        Ok(steps)
+    }
+
+    pub fn reset(&mut self) {
+        if let Some(basic) = &mut self.basic {
+            basic.state.reset();
+            basic.wet = WetFuel::default();
+            basic.accumulator = 0.;
+        } else {
+            self.deref_mut().reset();
+        }
+    }
+
+    pub fn dispose(&mut self) {
+        self.volume = None;
+        self.basic = None;
+    }
+
+    pub fn dispatches_per_step(&self) -> usize {
+        self.volume.as_ref().map_or(0, |v| v.dispatches_per_step())
+    }
+
+    pub fn recipe_id(&self) -> &str {
+        match &self.basic {
+            Some(basic) => &basic.recipe.id,
+            None => self.deref().recipe_id(),
+        }
+    }
+
+    pub fn set_obstacle_mask(&mut self, mask: &[u8]) -> Result<(), String> {
+        match &mut self.basic {
+            Some(_) => Ok(()),
+            None => self.volume_mut()?.set_obstacle_mask(mask),
+        }
+    }
+
+    pub fn set_props(&mut self, props: &[PropMesh]) -> Result<(), String> {
+        match &mut self.basic {
+            Some(_) => Ok(()),
+            None => self.volume_mut()?.set_props(props),
+        }
+    }
+
+    pub fn set_tool_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
+        if let Some(basic) = &mut self.basic {
+            basic.set_tools(tools);
+            Ok(())
+        } else {
+            self.volume_mut()?.set_tool_brushes(tools)
+        }
+    }
+
+    pub fn reconfigure(&mut self, id: &str, tier: Tier) -> Result<(), String> {
+        let Some(basic) = &mut self.basic else {
+            return self.volume_mut()?.reconfigure(id, tier);
+        };
+        let mut recipe = recipe::native(id)?;
+        if basic.recipe.native.is_some() {
+            recipe.select_native(&serde_json::Value::Null)?;
+        }
+        let (params, look) = NativeLook::split(recipe.render.clone())?;
+        let look = look.ok_or("Réglages de recette natifs requis")?;
+        let mut camera = Camera::new(
+            if id == basic.recipe.id {
+                basic.camera.pose.clone()
+            } else {
+                serde_json::from_value(recipe.camera.clone()).map_err(|e| e.to_string())?
+            },
+            recipe.grid(tier).world_size[1],
+            [basic.output.texture.width(), basic.output.texture.height()],
+        )?;
+        camera.set_framing_offset(basic.camera.framing_offset);
+        basic.state.set_recipe(id)?;
+        basic.recipe = recipe;
+        basic.params = params;
+        basic.look = look;
+        basic.tier = tier;
+        basic.camera = camera;
+        basic.can = Can::default();
+        basic.bellows = Bellows::default();
+        basic.wet = WetFuel::default();
+        basic.tools.clear();
+        basic.approx_tools.clear();
+        basic.render_overrides.clear();
+        basic.accumulator = 0.;
+        Ok(())
+    }
+
+    pub fn settings(&self) -> serde_json::Value {
+        match &self.basic {
+            Some(basic) => {
+                serde_json::json!({"combustion": basic.recipe.combustion, "flow": basic.recipe.flow, "render": basic.params})
+            }
+            None => self.deref().settings(),
+        }
+    }
+
+    pub fn set_simulation_params(&mut self, patch: &serde_json::Value) -> Result<(), String> {
+        let Some(basic) = &mut self.basic else {
+            return self.volume_mut()?.set_simulation_params(patch);
+        };
+        let next = VolumetricCore::patched_simulation(&basic.recipe, patch)?;
+        let flow = serde_json::from_value(next.flow.clone()).map_err(|e| e.to_string())?;
+        let combustion =
+            serde_json::from_value(next.combustion.clone()).map_err(|e| e.to_string())?;
+        basic.recipe = next;
+        basic.state.flow = flow;
+        basic.state.combustion = combustion;
+        Ok(())
+    }
+
+    pub fn set_render_params(&mut self, patch: &serde_json::Value) -> Result<(), String> {
+        let Some(basic) = &mut self.basic else {
+            return self.volume_mut()?.set_render_params(patch);
+        };
+        let patch = patch.as_object().ok_or("Objet de paramètres requis")?;
+        let mut combined = serde_json::to_value(&basic.params).unwrap();
+        let map = combined.as_object_mut().unwrap();
+        map.extend(
+            serde_json::to_value(basic.look)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .clone(),
+        );
+        map.extend(patch.clone());
+        let (params, look) = NativeLook::split(combined)?;
+        let look = look.ok_or("Réglages de recette natifs requis")?;
+        basic.state.shading = crate::render::approx::ApproxShading {
+            soot_extinction: params.soot_extinction,
+            smoke_albedo: params.smoke_albedo,
+            fire_glow: look.fire_glow,
+            heat_floor: params.heat_floor,
+            exposure: params.exposure,
+            blue_strength: params.blue_strength,
+            kelvin_base: params.kelvin_base,
+            kelvin_per_heat: params.kelvin_per_heat,
+        };
+        basic.params = params;
+        basic.look = look;
+        basic.render_overrides.extend(patch.clone());
+        Ok(())
+    }
+
+    pub fn set_ember_rate(&mut self, rate: f64) -> Result<(), String> {
+        let Some(basic) = &mut self.basic else {
+            return self.volume_mut()?.set_ember_rate(rate);
+        };
+        use crate::cpu::embers::{BOIS, CABANE, profile_capacity};
+        profile_capacity(
+            rate,
+            if basic.recipe.id == "cabane" {
+                CABANE
+            } else {
+                BOIS
+            },
+        )?;
+        basic.ember_rate = rate;
+        Ok(())
+    }
+
+    pub fn set_decor_light(&mut self, mode: DecorLightMode) -> Result<(), String> {
+        if let Some(basic) = &mut self.basic {
+            basic.decor = Some(mode);
+            Ok(())
+        } else {
+            self.volume_mut()?.set_decor_light(mode)
+        }
+    }
+
+    pub fn decor_light(&self) -> Option<&crate::render::decor_light::DecorLight> {
+        self.volume.as_ref()?.decor_light()
+    }
+
+    pub fn heat_haze_request(&self) -> Option<(String, Option<String>, bool)> {
+        if let Some(basic) = &self.basic {
+            basic.haze.clone()
+        } else {
+            self.volume.as_ref()?.heat_haze_request()
+        }
+    }
+
+    pub fn set_heat_haze_profile(
+        &mut self,
+        id: &str,
+        mode: Option<&str>,
+        reduced: bool,
+    ) -> Result<(), String> {
+        if let Some(basic) = &mut self.basic {
+            if !matches!(id, "basic" | "approx") {
+                profile(id)?;
+            }
+            if let Some(mode) = mode.filter(|mode| !matches!(*mode, "on" | "off")) {
+                return Err(format!("Mode de distorsion inconnu : {mode}"));
+            }
+            basic.haze = Some((id.into(), mode.map(Into::into), reduced));
+            Ok(())
+        } else {
+            self.volume_mut()?.set_heat_haze_profile(id, mode, reduced)
+        }
+    }
+
+    pub fn govern(&mut self, frame_ms: f64) -> Result<Option<crate::quality::Decision>, String> {
+        if self.is_basic() {
+            Ok(None)
+        } else {
+            self.volume_mut()?.govern(frame_ms)
+        }
+    }
+
+    pub fn reset_quality_timing(&mut self) {
+        if let Some(volume) = &mut self.volume {
+            volume.reset_quality_timing();
+        }
+    }
+
+    pub fn enable_quality_governor(&mut self, id: &str) -> Result<ProfileApplication, String> {
+        if id == "basic" {
+            return Err("Le profil Basique requiert un choix explicite".into());
+        }
+        if self.is_basic() {
+            let _ = self.set_render_profile(id)?;
+        }
+        self.volume_mut()?.enable_quality_governor(id)
+    }
+
+    fn volume_mut(&mut self) -> Result<&mut VolumetricCore, String> {
+        self.volume
+            .as_deref_mut()
+            .ok_or_else(|| "Core détruit".into())
+    }
+
+    pub fn volumetric(&self) -> Option<&VolumetricCore> {
+        self.volume.as_deref()
+    }
+
+    pub fn set_fire_light(&mut self, light: FireLight) -> Result<(), String> {
+        if let Some(basic) = &mut self.basic {
+            VolumetricCore::validate_fire_light(&light)?;
+            basic.fire_light = Some(light);
+            Ok(())
+        } else {
+            self.volume_mut()?.set_fire_light(light)
+        }
+    }
+
+    pub fn place_paddle(
+        &mut self,
+        shape: crate::bar::PaddleShape,
+        center: [f64; 3],
+        angle: f64,
+    ) -> Result<(), String> {
+        self.volume_required()?.place_paddle(shape, center, angle)
+    }
+
+    pub fn move_paddle(&mut self, center: [f64; 3], angle: f64) -> Result<(), String> {
+        self.volume_required()?.move_paddle(center, angle)
+    }
+
+    pub fn remove_paddle(&mut self) -> Result<(), String> {
+        self.volume_required()?.remove_paddle()
+    }
+
+    pub fn water_at(&mut self, point: Option<[f64; 3]>) -> Result<(), String> {
+        let Some(basic) = &mut self.basic else {
+            return self.volume_mut()?.water_at(point);
+        };
+        Basic::validate_aim(point, [0., 0., -1.])?;
+        basic.can.held = point.is_some();
+        if let Some(point) = point {
+            basic.can.point = point;
+            basic.bellows.held = false;
+        }
+        Ok(())
+    }
+
+    pub fn blow_at(&mut self, point: Option<[f64; 3]>, forward: [f64; 3]) -> Result<(), String> {
+        let Some(basic) = &mut self.basic else {
+            return self.volume_mut()?.blow_at(point, forward);
+        };
+        Basic::validate_aim(point, forward)?;
+        basic.bellows.held = point.is_some();
+        if let Some(point) = point {
+            let scale = forward.into_iter().map(f64::abs).fold(0., f64::max);
+            let f = if scale == 0. {
+                [0., 0., -1.]
+            } else {
+                crate::render::camera::normalize(forward.map(|v| v / scale))
+            };
+            basic.bellows.point = point;
+            basic.bellows.direction = crate::render::camera::normalize([f[0], 0.15, f[2]]);
+            basic.can.held = false;
+        }
+        Ok(())
+    }
+
+    pub fn bed_steam(&self) -> &[crate::water::Steam] {
+        match &self.basic {
+            Some(basic) => &basic.wet.steam,
+            None => self.volumetric().map_or(&[], VolumetricCore::bed_steam),
+        }
+    }
+
+    fn volume_required(&mut self) -> Result<&mut VolumetricCore, String> {
+        if self.is_basic() {
+            return Err("Scène volumique requise".into());
+        }
+        self.volume_mut()
+    }
+
+    pub fn render_params(&self) -> &FlameRenderParams {
+        match &self.basic {
+            Some(basic) => &basic.params,
+            None => self.deref().render_params(),
+        }
+    }
+
+    pub fn get_camera_pose(&self) -> CameraPose {
+        match &self.basic {
+            Some(basic) => basic.camera.pose.clone(),
+            None => self.deref().get_camera_pose(),
+        }
+    }
+
+    pub fn set_camera_pose(&mut self, pose: CameraPose) -> Result<(), String> {
+        if let Some(basic) = &mut self.basic {
+            pose.validate()?;
+            basic.camera.pose = pose;
+            Ok(())
+        } else {
+            self.volume_mut()?.set_camera_pose(pose)
+        }
+    }
+
+    pub fn set_framing_offset(&mut self, offset: f64) {
+        if let Some(basic) = &mut self.basic {
+            basic.camera.set_framing_offset(offset);
+        } else {
+            self.deref_mut().set_framing_offset(offset);
+        }
+    }
+
+    pub fn pick_world(&self, ndc: [f64; 2]) -> Option<[f64; 3]> {
+        match &self.basic {
+            Some(basic) => basic.camera.pick_world(ndc, &basic.recipe.grid(basic.tier)),
+            None => self.deref().pick_world(ndc),
+        }
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<(), String> {
+        let Some(basic) = &mut self.basic else {
+            return self.volume_mut()?.resize(width, height);
+        };
+        if width == 0
+            || height == 0
+            || width.max(height) > self.device.limits().max_texture_dimension_2d
+        {
+            return Err("Dimensions invalides".into());
+        }
+        if [width, height] != [basic.output.texture.width(), basic.output.texture.height()] {
+            basic.output = crate::render::post::target(
+                &self.device,
+                "Sortie Basique",
+                [width, height],
+                self.format,
+            );
+            basic.camera.aspect = f64::from(width) / f64::from(height);
+        }
+        Ok(())
+    }
+
+    pub fn copy_image(&self) -> wgpu::Buffer {
+        match &self.basic {
+            Some(basic) => crate::render::copy_output(&basic.output, &self.device, &self.queue),
+            None => self.deref().copy_image(),
+        }
+    }
+}
+
+impl Basic {
+    fn set_tools(&mut self, tools: &[Brush]) {
+        let room =
+            crate::cpu::brushes::MAX_BRUSHES.saturating_sub(self.state.recipe_brushes().len());
+        self.tools = tools.iter().take(room).cloned().collect();
+        self.approx_tools = self.tools.iter().map(Self::approx_brush).collect();
+    }
+
+    fn approx_brush(brush: &Brush) -> ApproxBrush {
+        ApproxBrush {
+            fuel_bed: false,
+            enabled: brush.enabled,
+            kind: match brush.kind {
+                recipe::Kind::Fuel => BrushKind::Fuel,
+                recipe::Kind::Heat => BrushKind::Heat,
+                recipe::Kind::Force => BrushKind::Force,
+                recipe::Kind::Quench => BrushKind::Quench,
+            },
+            shape: match brush.shape {
+                recipe::Shape::Sphere => BrushShape::Sphere,
+                recipe::Shape::Capsule => BrushShape::Capsule,
+                recipe::Shape::Box => BrushShape::Box,
+            },
+            a: brush.a,
+            b: brush.b,
+            radius: brush.radius,
+            softness: brush.softness,
+            direction: brush.direction,
+            speed: brush.speed,
+            heat: Some(brush.heat),
+            flicker: Some(brush.flicker),
+        }
+    }
+
+    fn validate_aim(point: Option<[f64; 3]>, forward: [f64; 3]) -> Result<(), String> {
+        if point.is_some_and(|p| p.iter().any(|v| !((*v * 128.) as f32).is_finite()))
+            || forward.iter().any(|v| !v.is_finite())
+        {
+            return Err("Visée et hauteur de domaine finies et représentables requises.".into());
+        }
+        Ok(())
+    }
+
+    fn step(&mut self) {
+        let count = self.approx_tools.len();
+        if let Some(source) = self.recipe.brushes.first() {
+            let height = self.recipe.world_height;
+            let jets = [
+                self.can.jet(source, height, SIMULATION_DT),
+                self.bellows.jet(source, height, SIMULATION_DT),
+            ];
+            let room = crate::cpu::brushes::MAX_BRUSHES
+                .saturating_sub(self.state.recipe_brushes().len() + count);
+            for brush in jets.iter().flatten().take(room) {
+                let mut tool = Self::approx_brush(brush);
+                // The Canvas bellows brush leaves the default emitter speed at zero.
+                tool.speed = 0.;
+                self.approx_tools.push(tool);
+            }
+            if source.id == "nappe" {
+                let time = self.state.time();
+                let mut impacts = self.tools.clone();
+                impacts.extend(jets.into_iter().flatten().take(room));
+                if self
+                    .wet
+                    .water(source, &impacts, height, SIMULATION_DT, time)
+                {
+                    self.state.wet_bed = Some(self.wet.bed);
+                }
+            }
+        }
+        self.state
+            .step_with_tools(SIMULATION_DT, &self.approx_tools);
+        self.approx_tools.truncate(count);
+    }
+}

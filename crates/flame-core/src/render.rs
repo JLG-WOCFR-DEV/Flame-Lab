@@ -11,7 +11,7 @@ pub mod embers;
 #[cfg(not(target_arch = "wasm32"))]
 mod heat_haze;
 mod params;
-mod post;
+pub(crate) mod post;
 use crate::{
     context::*,
     field::{Field, SimFields},
@@ -1085,29 +1085,7 @@ impl Render {
     }
     pub fn copy_image(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Buffer {
         assert!(!self.disposed);
-        let size = self.output.texture.size();
-        let row = (size.width * 4).div_ceil(256) * 256;
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("explicit image readback"),
-            size: u64::from(row * size.height),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            self.output.texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(size.height),
-                },
-            },
-            size,
-        );
-        queue.submit([encoder.finish()]);
-        buffer
+        copy_output(&self.output, device, queue)
     }
     pub fn dispose(&mut self) {
         if self.disposed {
@@ -1190,8 +1168,37 @@ fn draw_pass_in(
     }
 }
 
+pub(crate) fn copy_output(
+    output: &crate::field::Field,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> wgpu::Buffer {
+    let size = output.texture.size();
+    let row = (size.width * 4).div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("explicit image readback"),
+        size: u64::from(row * size.height),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        output.texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row),
+                rows_per_image: Some(size.height),
+            },
+        },
+        size,
+    );
+    queue.submit([encoder.finish()]);
+    buffer
+}
 /// Rust façade delegates live here so sim.rs retains only render lifecycle calls.
-impl crate::sim::Core {
+impl crate::sim::VolumetricCore {
     pub fn set_render_params(&mut self, patch: &serde_json::Value) -> Result<(), String> {
         self.render.set_render_params(&self.device, patch)?;
         #[cfg(not(target_arch = "wasm32"))]

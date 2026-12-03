@@ -432,7 +432,7 @@ const EXPORT_FRAGMENT: &str = r#"
 }
 "#;
 
-impl crate::sim::Core {
+impl crate::sim::VolumetricCore {
     /// Explicit frozen-time export of one visual frame (straight sRGB RGBA8).
     /// The volume sees the whole box; only the particles test the opaque scene.
     /// Resizing restores the ordinary viewport and invalidates temporal history.

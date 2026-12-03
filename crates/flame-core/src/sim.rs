@@ -36,7 +36,14 @@ impl SubmitMode {
         }
     }
 }
-pub struct Core {
+#[cfg(target_arch = "wasm32")]
+pub use VolumetricCore as Core;
+#[cfg(not(target_arch = "wasm32"))]
+mod basic;
+#[cfg(not(target_arch = "wasm32"))]
+pub use basic::Core;
+
+pub struct VolumetricCore {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub scalars: Field,
@@ -81,7 +88,7 @@ pub struct Core {
     pub(crate) quality: Option<crate::render::profiles::AdaptiveProfile>,
     pub submit_mode: SubmitMode,
 }
-impl Core {
+impl VolumetricCore {
     pub fn new(
         device: wgpu::Device,
         queue: wgpu::Queue,
@@ -586,18 +593,15 @@ impl Core {
         };
         #[cfg(target_arch = "wasm32")]
         let recipe = recipe::get(id)?;
-        let grid = recipe.grid(tier);
-        let (device, queue, format) = (self.device.clone(), self.queue.clone(), self.output_format);
-        #[cfg(target_arch = "wasm32")]
-        let mut replacement =
-            Self::with_grid(device, queue, format, recipe, grid)?.with_recipe_scene()?;
-        #[cfg(not(target_arch = "wasm32"))]
-        let mut replacement = if self.native_embers {
-            Self::with_native_grid(device, queue, format, recipe, grid)?
-        } else {
-            Self::with_grid(device, queue, format, recipe, grid)?
-        }
-        .with_recipe_scene()?;
+        let mut replacement = Self::allocate_recipe(
+            self.device.clone(),
+            self.queue.clone(),
+            self.output_format,
+            recipe,
+            tier,
+            #[cfg(not(target_arch = "wasm32"))]
+            self.native_embers,
+        )?;
         // C138: the decor light mode survives a recipe change, with the new recipe's gain.
         #[cfg(not(target_arch = "wasm32"))]
         if self.decor_light().is_some() {
@@ -626,6 +630,27 @@ impl Core {
         replacement.submit_mode = self.submit_mode;
         std::mem::swap(self, &mut replacement);
         Ok(())
+    }
+    fn allocate_recipe(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        recipe: Recipe,
+        tier: Tier,
+        #[cfg(not(target_arch = "wasm32"))] native_embers: bool,
+    ) -> Result<Self, String> {
+        let grid = recipe.grid(tier);
+        #[cfg(target_arch = "wasm32")]
+        let replacement =
+            Self::with_grid(device, queue, format, recipe, grid)?.with_recipe_scene()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let replacement = if native_embers {
+            Self::with_native_grid(device, queue, format, recipe, grid)?
+        } else {
+            Self::with_grid(device, queue, format, recipe, grid)?
+        }
+        .with_recipe_scene()?;
+        Ok(replacement)
     }
     /// Change the recipe grid without replacing the authored scene. Grid-bound
     /// interactive effects cannot be resampled, so refuse before allocation.
@@ -1044,22 +1069,7 @@ impl Core {
         if self.disposed {
             return Err("Core détruit".into());
         }
-        let mut next = self.recipe.clone();
-        let object = patch.as_object().ok_or("Surcharges invalides")?;
-        for (section, values) in object {
-            let target = match section.as_str() {
-                "combustion" => &mut next.combustion,
-                "flow" => &mut next.flow,
-                _ => return Err("Section inconnue".into()),
-            };
-            for (key, value) in values.as_object().ok_or("Surcharge objet requise")? {
-                if target.get(key).is_none() {
-                    return Err(format!("Paramètre inconnu: {key}"));
-                }
-                target[key] = value.clone();
-            }
-        }
-        next.validate()?;
+        let next = Self::patched_simulation(&self.recipe, patch)?;
         let u = recipe::uniforms(&next, &self.grid);
         self.queue
             .write_buffer(&self.sim_uniform, 16, bytemuck::cast_slice(&u[4..28]));
@@ -1075,6 +1085,25 @@ impl Core {
         }
         self.recipe = next;
         Ok(())
+    }
+    fn patched_simulation(recipe: &Recipe, patch: &serde_json::Value) -> Result<Recipe, String> {
+        let mut next = recipe.clone();
+        let object = patch.as_object().ok_or("Surcharges invalides")?;
+        for (section, values) in object {
+            let target = match section.as_str() {
+                "combustion" => &mut next.combustion,
+                "flow" => &mut next.flow,
+                _ => return Err("Section inconnue".into()),
+            };
+            for (key, value) in values.as_object().ok_or("Surcharge objet requise")? {
+                if target.get(key).is_none() {
+                    return Err(format!("Paramètre inconnu: {key}"));
+                }
+                target[key] = value.clone();
+            }
+        }
+        next.validate()?;
+        Ok(next)
     }
     pub fn bind_scene(&mut self) -> Result<(), String> {
         #[cfg(not(target_arch = "wasm32"))]
@@ -1117,6 +1146,13 @@ impl Core {
     }
     /// Web keeps this estimate in TS; native frames use C42's tested CPU mirror.
     pub fn set_fire_light(&mut self, light: crate::scene::cpu::FireLight) -> Result<(), String> {
+        Self::validate_fire_light(&light)?;
+        if let Some(scene) = &mut self.scene {
+            scene.external_light = Some(light);
+        }
+        Ok(())
+    }
+    fn validate_fire_light(light: &crate::scene::cpu::FireLight) -> Result<(), String> {
         if light
             .position
             .iter()
@@ -1125,9 +1161,6 @@ impl Core {
             || light.intensity < 0.
         {
             return Err("Lumière invalide".into());
-        }
-        if let Some(scene) = &mut self.scene {
-            scene.external_light = Some(light);
         }
         Ok(())
     }
@@ -1349,7 +1382,7 @@ impl Core {
         // Its last wgpu handle releases it; do not invalidate a successor here.
     }
 }
-impl Drop for Core {
+impl Drop for VolumetricCore {
     fn drop(&mut self) {
         self.dispose();
     }

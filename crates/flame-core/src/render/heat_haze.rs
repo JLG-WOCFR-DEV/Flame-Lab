@@ -1,6 +1,6 @@
 //! C126 profile switch. The frozen renderer has neither these pipelines nor a target.
 use super::{Render, draw_pass, post};
-use crate::{field::Field, pipeline::*, sim::Core};
+use crate::{field::Field, pipeline::*, sim::VolumetricCore as Core};
 
 pub(super) struct HeatHaze {
     pub field: Field,

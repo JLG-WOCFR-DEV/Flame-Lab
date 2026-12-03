@@ -4,7 +4,7 @@ use flame_core::{
     field::Field,
     grid::Tier,
     render::PostEffect,
-    sim::Core,
+    sim::VolumetricCore as Core,
 };
 use std::{fs, path::Path};
 use wgpu::util::DeviceExt;

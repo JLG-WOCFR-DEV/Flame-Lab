@@ -1,6 +1,6 @@
 #[path = "paddle_probe.rs"]
 mod paddle_probe;
-use super::*;
+use super::{VolumetricCore as Core, *};
 use crate::{bar::PaddleShape, context, grid::Tier};
 fn core() -> Core {
     core_with_recipe(recipe::get("brasier").unwrap())

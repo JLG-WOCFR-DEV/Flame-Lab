@@ -1,6 +1,6 @@
 //! Native scene lighting. Point mode owns no field resources or dispatches.
 use super::{Render, buf, compute, group, sampler, tex};
-use crate::{field::Field, pipeline::Compute, scene::ScenePass, sim::Core};
+use crate::{field::Field, pipeline::Compute, scene::ScenePass, sim::VolumetricCore as Core};
 use wgpu::util::DeviceExt;
 
 pub const SHADER: &str = include_str!("../../shaders/decor_light.wgsl");

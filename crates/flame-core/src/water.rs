@@ -222,7 +222,7 @@ pub(crate) struct Watering {
     pub reaction: crate::pipeline::Compute,
 }
 impl Watering {
-    pub fn new(core: &crate::sim::Core) -> Self {
+    pub fn new(core: &crate::sim::VolumetricCore) -> Self {
         use crate::pipeline::*;
         use wgpu::util::DeviceExt;
         let device = &core.device;

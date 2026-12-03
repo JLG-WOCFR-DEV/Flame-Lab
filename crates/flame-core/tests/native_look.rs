@@ -381,6 +381,7 @@ fn isolated_cost(core: &mut Core) -> serde_json::Value {
     for effect in effects {
         for f in 0..9_u32 {
             let mut encoder = core.device.create_command_encoder(&Default::default());
+            let core: &mut flame_core::sim::VolumetricCore = &mut *core;
             core.render.encode_post_profile(
                 &mut encoder,
                 &core.queue,
@@ -894,5 +895,130 @@ fn basic_particle_images() {
             "{id}: particules absentes"
         );
         assert_eq!(fnv1a64(&image), fnv1a64(&capture(60)), "{id}");
+    }
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn bascule_basique_memoire() {
+    use flame_core::render::decor_light::DecorLightMode;
+    let _lock = campaign_lock().unwrap();
+    let (instance, device, queue) = metal_context();
+    let live = || {
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let hub = instance.generate_report().unwrap().hub;
+        [
+            hub.textures,
+            hub.buffers,
+            hub.texture_views,
+            hub.bind_groups,
+            hub.compute_pipelines,
+            hub.render_pipelines,
+            hub.query_sets,
+        ]
+        .map(|report| report.num_kept_from_user)
+    };
+    let memory = || {
+        let hal = device.get_internal_counters().hal;
+        [hal.texture_memory.read(), hal.buffer_memory.read()]
+    };
+    let initial = live();
+    for recipe in ["bois", "torche", "brasier"] {
+        let make = || {
+            let recipe_id = recipe;
+            let recipe = flame_core::recipe::native(recipe_id).unwrap();
+            let grid = recipe.grid(Tier::S);
+            let mut core = Core::with_native_grid(
+                device.clone(),
+                queue.clone(),
+                wgpu::TextureFormat::Rgba8Unorm,
+                recipe,
+                grid,
+            )
+            .unwrap();
+            core.reconfigure(recipe_id, Tier::S).unwrap();
+            core.resize(256, 192).unwrap();
+            let _ = core.set_render_profile("balanced").unwrap();
+            core.set_heat_haze_profile("balanced", Some("on"), false)
+                .unwrap();
+            core.set_decor_light(DecorLightMode::Field).unwrap();
+            core.set_ember_rate(37.).unwrap();
+            let mut camera = core.get_camera_pose();
+            camera.position[0] += 0.125;
+            core.set_camera_pose(camera).unwrap();
+            core.reset();
+            core
+        };
+        let mut core = make();
+        let camera = serde_json::to_value(core.get_camera_pose()).unwrap();
+        core.frame(None, true, true, None);
+        let _ = core.set_render_profile("basic").unwrap();
+        assert!(core.is_basic());
+        assert!(core.volumetric().is_none());
+        core.set_obstacle_mask(&[255]).unwrap();
+        core.set_props(&[]).unwrap();
+        core.set_tool_brushes(&[]).unwrap();
+        core.water_at(Some([0., 0.1, 0.])).unwrap();
+        core.blow_at(Some([0., 0.1, 0.]), [0., 0., -1.]).unwrap();
+        core.blow_at(None, [0., 0., -1.]).unwrap();
+        assert_eq!(
+            core.water_at(Some([f64::NAN, 0., 0.])).unwrap_err(),
+            "Visée et hauteur de domaine finies et représentables requises."
+        );
+        assert_eq!(core.dispatches_per_step(), 0);
+        let basic = live();
+        println!("{recipe} basic hal_octets={:?}", memory());
+        println!(
+            "{recipe} basic textures={} buffers={} vues={} groupes={} compute={} render={} queries={}",
+            basic[0], basic[1], basic[2], basic[3], basic[4], basic[5], basic[6]
+        );
+        assert_eq!(
+            basic,
+            std::array::from_fn(|i| initial[i] + [1, 1, 1, 1, 0, 1, 0][i]),
+            "{recipe}: ressources Basique"
+        );
+        for _ in 0..60 {
+            core.frame(None, true, true, None);
+        }
+        let pixels = map(&device, &core.copy_image(), 256 * 192 * 4);
+        let hot = pixels.chunks_exact(4).filter(|p| p[0] > 80).count();
+        assert!(hot > 0, "{recipe}: image Basique");
+        let _ = core.set_render_profile("balanced").unwrap();
+        assert!(!core.is_basic());
+        assert_eq!(
+            serde_json::to_value(core.get_camera_pose()).unwrap(),
+            camera
+        );
+        assert_eq!(
+            core.render.ember_capacity(),
+            flame_core::cpu::embers::capacity(37.).unwrap()
+        );
+        assert!(core.decor_light().is_some());
+        assert!(core.render.heat_haze_field().is_some());
+        assert_eq!(core.heat_haze_request().unwrap().1.as_deref(), Some("on"));
+        core.frame(None, true, true, None);
+        let mut fresh = make();
+        fresh.frame(None, true, true, None);
+        let first = image(&core);
+        let reference = image(&fresh);
+        let delta = first
+            .iter()
+            .zip(reference)
+            .map(|(a, b)| a.abs_diff(b))
+            .max()
+            .unwrap();
+        println!("{recipe} basic pixels_rouges={hot} retour_ecart_max={delta}");
+        assert_eq!(delta, 0, "{recipe}: retour Équilibré");
+        drop(fresh);
+        let _ = core.set_render_profile("fluid").unwrap();
+        let fluid = live();
+        println!("{recipe} fluid hal_octets={:?}", memory());
+        println!(
+            "{recipe} fluid textures={} buffers={} vues={} groupes={} compute={} render={} queries={}",
+            fluid[0], fluid[1], fluid[2], fluid[3], fluid[4], fluid[5], fluid[6]
+        );
+        core.dispose();
+        core.dispose();
+        assert_eq!(live(), initial, "{recipe}: ressources après double dispose");
     }
 }

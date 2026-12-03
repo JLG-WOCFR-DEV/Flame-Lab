@@ -747,7 +747,13 @@ impl Core {
     }
 
     pub fn set_simulation_params(&mut self, patch: &serde_json::Value) -> Result<(), String> {
+        let wind = self.playback_wind.as_ref().map(|wind| wind.effective);
         self.set_playback_wind(None)?;
+        let result = self.patch_simulation_params(patch);
+        result.and(self.set_playback_wind(wind))
+    }
+
+    fn patch_simulation_params(&mut self, patch: &serde_json::Value) -> Result<(), String> {
         let Some(basic) = &mut self.basic else {
             return self.volume_mut()?.set_simulation_params(patch);
         };

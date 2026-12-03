@@ -46,6 +46,11 @@ impl ShowControls {
         self.start("Source simulée")
     }
 
+    #[cfg(test)]
+    pub(crate) fn keeps_simulated_source(&self, ticket: u64) -> bool {
+        self.accepts(ticket)
+    }
+
     fn accepts(&self, ticket: u64) -> bool {
         matches!(self.request, Request::Starting(current, _) if current == ticket)
     }
@@ -162,13 +167,16 @@ impl Shell {
         if !self.show_available() {
             return;
         }
-        let vj_busy = self.show_controls.request != Request::Idle
+        self.message = None;
+        let focus = if self.show_controls.request == Request::Choose {
+            self.show_controls.request = Request::Idle;
+            "pyro-vj"
+        } else if self.show_controls.request != Request::Idle
             || self
                 .viewport
                 .as_ref()
-                .is_some_and(|view| view.audio.input_name().is_some());
-        self.message = None;
-        let focus = if vj_busy {
+                .is_some_and(|view| view.audio.input_name().is_some())
+        {
             self.stop_show(false);
             "pyro-vj"
         } else {
@@ -459,6 +467,7 @@ impl Shell {
                             available.then_some(Action::Sound(Some(5))),
                             cx,
                         )
+                        .debug_selector(|| "volume-up".to_owned())
                         .aria_label(format!("Monter le volume du feu, {volume} %"))
                         .when(shortcuts, |button| button.aria_keyshortcuts("=")),
                     ),

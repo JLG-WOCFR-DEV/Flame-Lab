@@ -524,7 +524,12 @@ impl Shell {
             Action::Spectacle => self.toggle_spectacle(),
             Action::PyroVj => self.toggle_vj(window, cx),
             Action::PickVj(mic) => self.pick_vj(*mic, window, cx),
-            Action::Sound(volume) => self.set_sound(*volume, cx),
+            Action::Sound(volume) => {
+                if volume.is_some() {
+                    self.yield_spectacle();
+                }
+                self.set_sound(*volume, cx);
+            }
             Action::WindPanel => {
                 self.yield_spectacle();
                 self.settings_view.wind_open = !self.settings_view.wind_open;
@@ -758,8 +763,13 @@ impl Shell {
         after: &SceneDocument,
     ) -> Result<(), String> {
         let commands = settings_commands(before, after)?;
-        if !commands.is_empty() {
+        if commands
+            .iter()
+            .any(|command| matches!(command, crate::Command::Wind { .. }))
+        {
             self.stop_show(false);
+        } else if !commands.is_empty() {
+            self.yield_spectacle();
         }
         #[cfg(test)]
         if let Some(events) = self.test_commands.as_mut() {
@@ -1195,6 +1205,77 @@ mod gpui_tests {
     }
 
     #[gpui::test]
+    fn closing_pyro_vj_picker_keeps_the_spectacle(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 330.);
+        cx.simulate_keystrokes(window.into(), "k j j");
+        focused(cx, window, "pyro-vj");
+        window
+            .update(cx, |shell, _, _| {
+                assert!(
+                    shell.show_controls.test_spectacle,
+                    "J J a arrêté le Spectacle"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn clicking_volume_yields_the_spectacle(cx: &mut TestAppContext) {
+        let window = shell(cx, 650., 680.);
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        context.simulate_keystrokes("tab enter shift-tab k");
+        let at = context.debug_bounds("volume-up").unwrap().center();
+        context.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        context.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        focused(cx, window, "volume-up");
+        window
+            .update(cx, |shell, _, _| {
+                assert!(
+                    !shell.show_controls.test_spectacle,
+                    "le volume a laissé jouer le Spectacle"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn p_is_handled_on_pyro_vj_but_not_on_an_unrelated_control(cx: &mut TestAppContext) {
+        let window = shell(cx, 650., 680.);
+        use gpui::{AppContext, KeyDownEvent, Keystroke, PlatformInput};
+        window
+            .update(cx, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+        let dispatch = |cx: &mut TestAppContext, id, key: &'static str| {
+            window
+                .update(cx, |shell, window, cx| {
+                    shell.settings_view.focus(id).focus(window, cx);
+                })
+                .unwrap();
+            cx.run_until_parked();
+            focused(cx, window, id);
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_event(
+                    PlatformInput::KeyDown(KeyDownEvent {
+                        keystroke: Keystroke::parse(key).unwrap(),
+                        is_held: false,
+                        prefer_character_input: false,
+                    }),
+                    cx,
+                )
+            })
+            .unwrap()
+            .default_prevented
+        };
+        assert!(!dispatch(cx, "toggle-settings", "p"));
+        assert!(!dispatch(cx, "pyro-vj", "shift-p"));
+        assert!(
+            dispatch(cx, "pyro-vj", "p"),
+            "P ignoré sur le bouton Pyro-VJ"
+        );
+    }
+
+    #[gpui::test]
     fn denied_mic_is_visible_with_settings_folded(cx: &mut TestAppContext) {
         let window = shell(cx, 360., 330.);
         let mut context = VisualTestContext::from_window(window.into(), cx);
@@ -1211,6 +1292,64 @@ mod gpui_tests {
             .debug_bounds("settings-message")
             .expect("refus du micro invisible");
         assert!(bounds.size.height > px(0.) && bounds.bottom() <= px(330.));
+    }
+
+    #[gpui::test]
+    fn non_wind_slider_keeps_the_pyro_vj_source_on_keyboard_edit(cx: &mut TestAppContext) {
+        let window = shell(cx, 650., 680.);
+        for (slider, id) in [
+            (Slider::Size, "slider-taille"),
+            (Slider::Smoke, "slider-fumee"),
+            (Slider::Color, "slider-couleur"),
+            (Slider::Liveliness, "slider-nervosite"),
+        ] {
+            let ticket = window
+                .update(cx, |shell, window, cx| {
+                    shell.settings_view.focus(id).focus(window, cx);
+                    shell.show_controls.start_simulated_source()
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), "right");
+            window
+                .update(cx, |shell, _, _| {
+                    assert_eq!(shell.studio.position(slider), Some(1));
+                    assert!(
+                        shell.show_controls.keeps_simulated_source(ticket),
+                        "{id} a annulé la source"
+                    );
+                })
+                .unwrap();
+        }
+    }
+
+    #[gpui::test]
+    fn non_wind_slider_keeps_the_pyro_vj_source_during_pointer_preview(cx: &mut TestAppContext) {
+        let window = shell(cx, 680., 700.);
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        for slider in [Slider::Size, Slider::Smoke, Slider::Color] {
+            let (ticket, track) = window
+                .update(&mut context, |shell, window, _| {
+                    window.activate_window();
+                    (
+                        shell.show_controls.start_simulated_source(),
+                        shell.settings_view.bounds[slider as usize].get(),
+                    )
+                })
+                .unwrap();
+            let at = point(track.left() + track.size.width * 0.75, track.center().y);
+            context.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+            window
+                .update(&mut context, |shell, _, _| {
+                    assert!(shell.settings_view.drag.is_some());
+                    assert_eq!(shell.studio.position(slider), Some(0));
+                    assert!(
+                        shell.show_controls.keeps_simulated_source(ticket),
+                        "{slider:?} a annulé la source"
+                    );
+                })
+                .unwrap();
+            context.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        }
     }
 
     #[gpui::test]

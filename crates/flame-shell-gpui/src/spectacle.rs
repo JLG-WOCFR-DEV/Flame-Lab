@@ -453,6 +453,17 @@ mod tests {
             tools.step(&mut core, &document, None).unwrap();
             assert!(tools.jet_active());
             assert!(core.studio_fire_activity() > fire_at_rest);
+            let wind = core.effective_studio_wind();
+            core.apply_commands(&[Command::Simulation {
+                patch: serde_json::json!({"combustion":{"sootYield":0.41}}),
+            }])
+            .unwrap();
+            assert_eq!(
+                core.effective_studio_wind(),
+                wind,
+                "le réglage conserve le vent du VJ"
+            );
+            vj.step(&mut core, &mut tools, Some(observation)).unwrap();
             assert_ne!(
                 core.effective_studio_wind(),
                 Some(authored_recipe.wind_at(paused_at as f64 * DT))

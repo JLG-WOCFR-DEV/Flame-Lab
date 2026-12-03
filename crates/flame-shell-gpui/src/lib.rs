@@ -394,7 +394,9 @@ impl Shell {
         }
         let switching =
             matches!(&edit, Edit::Select(selection) if selection != self.studio.selected());
-        if matches!(edit, Edit::ToolRadius(..)) {
+        if matches!(edit, Edit::ToolRadius(..))
+            || matches!(edit, Edit::Slider(slider, _) if slider != controls::Slider::Wind)
+        {
             self.yield_spectacle();
         } else {
             self.stop_show(switching);
@@ -609,10 +611,12 @@ impl Shell {
         {
             let shortcuts = self.studio.document().value()["shortcutsEnabled"] != false;
             let scene_focused = self.focus.is_focused(window) || window.focused(cx).is_none();
-            if scene_focused
-                && (self.scene_key(event) || (key == "p" && shortcuts && !modifiers.shift))
-            {
-                if key == "p" && !event.is_held {
+            let pause_key = key == "p"
+                && shortcuts
+                && !modifiers.shift
+                && (scene_focused || self.settings_view.focus("pyro-vj").is_focused(window));
+            if pause_key || (scene_focused && self.scene_key(event)) {
+                if pause_key && !event.is_held {
                     self.toggle_pause();
                 }
                 self.input(cx);

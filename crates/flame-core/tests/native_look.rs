@@ -1059,5 +1059,15 @@ fn bascule_basique_rejoue_les_maillages() {
     );
     let _ = core.set_render_profile("basic").unwrap();
     let _ = core.set_render_profile("balanced").unwrap();
+    assert_eq!(core.scene.as_ref().unwrap().pass.mesh_count(), 1);
     assert_eq!(frame(&mut core), custom);
+
+    // Rebuilding the Basic recipe clears the cached props, reproducing the
+    // old return path without modifying the production switch.
+    let _ = core.set_render_profile("basic").unwrap();
+    core.reconfigure("bois", Tier::S).unwrap();
+    let _ = core.set_render_profile("balanced").unwrap();
+    let without_replay = frame(&mut core);
+    assert_eq!(without_replay, default);
+    assert_ne!(without_replay, custom);
 }

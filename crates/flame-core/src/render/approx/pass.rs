@@ -2,7 +2,7 @@ use super::{ApproxLayer, ApproxState};
 use crate::render::camera::{Camera, dot, sub};
 
 type Sprite = [[f32; 4]; 5];
-const CAPACITY: usize = 1 + super::MAX_PUFFS * 3 + super::MAX_EMBERS;
+const CAPACITY: usize = 1 + super::MAX_PUFFS * 3 + super::MAX_EMBERS + super::MAX_DECOR_SPRITES;
 
 pub struct ApproxPass {
     pipeline: wgpu::RenderPipeline,
@@ -116,6 +116,85 @@ impl ApproxPass {
                 [0.; 4],
                 [0.45, 1., 0., 0.],
             ]);
+        }
+        let project = |point| {
+            let d = sub(point, camera.pose.position);
+            let z = dot(d, forward);
+            let xy = [
+                dot(d, right) * focal / z,
+                dot(d, up) * focal / z + h * camera.framing_offset,
+            ];
+            (xy, z, dot(d, d).sqrt())
+        };
+        let visible = |z| z >= camera.near && z <= camera.far;
+        let pixel_bounds = |[x, y]: [f64; 2], [rx, ry]: [f64; 2]| {
+            [2. * x / w, 2. * y / h, 2. * rx / w, 2. * ry / h].map(|v| v as f32)
+        };
+        let mut shape = |center, extent, fill, geometry, kind| {
+            self.sprites.push([
+                pixel_bounds(center, extent),
+                fill,
+                geometry,
+                [extent[0] as f32, extent[1] as f32, 0., 0.],
+                [0., 0., kind, 0.],
+            ]);
+        };
+        let (coals, props) = state.decor();
+        for (i, &[x, y, z, size, ash]) in coals.iter().enumerate() {
+            let ([x, y], depth, _) = project([x, y, z]);
+            if !visible(depth) {
+                continue;
+            }
+            let r = size * focal / depth;
+            let heat = state.coal_heat[i];
+            let hot = [
+                (35. + 215. * heat).round() as u8,
+                (22. + 75. * heat.powi(3)).round() as u8,
+                20,
+            ];
+            shape([x, y], [r * 1.3, r * 0.8], color(hot, 1.), [0.; 4], 1.);
+            let rgb = if ash > 0.7 {
+                [86, 81, 75]
+            } else {
+                [66, 61, 57]
+            };
+            shape(
+                [x, y + r * 0.25],
+                [r * ash, r * ash * 0.7],
+                color(rgb, 1.),
+                [0.; 4],
+                1.,
+            );
+        }
+        for prop in props {
+            let ([x, y], depth, distance) = project(prop.a);
+            match prop.shape {
+                super::BrushShape::Capsule => {
+                    let ([bx, by], end_depth, _) = project(prop.b);
+                    if (depth > camera.far && end_depth > camera.far)
+                        || ![x, y, bx, by].iter().all(|v| v.is_finite())
+                    {
+                        continue;
+                    }
+                    let center = std::array::from_fn(|i| (prop.a[i] + prop.b[i]) * 0.5);
+                    let (_, _, distance) = project(center);
+                    let r = (prop.radius * focal / distance.max(0.05)).max(1.);
+                    let [dx, dy] = [(bx - x) * 0.5, (by - y) * 0.5];
+                    shape(
+                        [x + dx, y + dy],
+                        [dx.abs() + r, dy.abs() + r],
+                        color(prop.rgb, 1.),
+                        [dx as f32, dy as f32, r as f32, 0.],
+                        2.,
+                    );
+                }
+                super::BrushShape::Box if visible(depth) => {
+                    let extent =
+                        [prop.b[0], prop.b[1]].map(|v| (v * focal / distance.max(0.1)).max(2.));
+                    shape([x, y], extent, color(prop.rgb, 0.65), [0.; 4], 3.);
+                }
+                _ => {}
+            }
         }
         let mut particles = state.primitives();
         let group = |l| match l {

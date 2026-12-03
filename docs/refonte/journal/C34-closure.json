@@ -17,6 +17,7 @@
     "crates/flame-bench/src/render_cost.rs",
     "crates/flame-core/Cargo.toml",
     "crates/flame-core/README.md",
+    "crates/flame-core/assets/approx-coals.json",
     "crates/flame-core/assets/approx-fixture.json",
     "crates/flame-core/assets/approx-recipes.json",
     "crates/flame-core/assets/blackbody.rgba32",

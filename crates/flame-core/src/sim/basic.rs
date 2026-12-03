@@ -710,5 +710,9 @@ impl Basic {
         self.state
             .step_with_tools(SIMULATION_DT, &self.approx_tools);
         self.approx_tools.truncate(count);
+        if self.state.wet_bed.is_some() {
+            let time = self.state.time();
+            self.state.coal_heat = std::array::from_fn(|i| self.wet.heat_at(i, time));
+        }
     }
 }

@@ -83,6 +83,18 @@ struct Show {
 }
 
 #[derive(Deserialize)]
+pub(super) struct DecorProp {
+    pub shape: BrushShape,
+    pub a: [f64; 3],
+    pub b: [f64; 3],
+    pub radius: f64,
+    pub rgb: [u8; 3],
+}
+
+pub(super) const MAX_DECOR_SPRITES: usize = APPROX_BED_SIZE * APPROX_BED_SIZE * 2 + 57;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Recipe {
     height: f64,
     embers: bool,
@@ -91,6 +103,9 @@ struct Recipe {
     combustion: ApproxCombustion,
     render: ApproxShading,
     show: Option<Show>,
+    props: Vec<DecorProp>,
+    #[serde(default)]
+    coal_bed: bool,
 }
 
 static RECIPES: LazyLock<BTreeMap<String, Recipe>> = LazyLock::new(|| {
@@ -132,7 +147,48 @@ pub struct ApproxPrimitive {
     pub radius_scale: f32,
 }
 
+fn coal_layout(source: &ApproxBrush) -> Vec<[f64; 5]> {
+    let bed = APPROX_BED_SIZE as f64;
+    let grain = |i: usize| {
+        let n = (73.3 * i as f64 + 8.7).sin() * 43973.13;
+        n - n.floor()
+    };
+    (0..APPROX_BED_SIZE * APPROX_BED_SIZE)
+        .map(|i| {
+            let size = (0.75 + 0.35 * grain(i + 1)) * source.b[0] / bed;
+            let x = source.a[0]
+                + (((i % APPROX_BED_SIZE) as f64 + 0.25 + 0.5 * grain(i)) / bed * 2. - 1.)
+                    * source.b[0];
+            let z = source.a[2]
+                + (((i / APPROX_BED_SIZE) as f64 + 0.25 + 0.5 * grain(i + 5)) / bed * 2. - 1.)
+                    * source.b[2];
+            [
+                x,
+                source.a[1] + size * 0.15,
+                z,
+                size,
+                0.4 + grain(i + 3) * 0.55,
+            ]
+        })
+        .collect()
+}
+
+#[test]
+fn canvas_coal_fixture() {
+    let expected: Vec<[f64; 5]> =
+        serde_json::from_str(include_str!("../../../assets/approx-coals.json")).unwrap();
+    let state = ApproxState::new("brasier", DEFAULT_APPROX_SEED).unwrap();
+    assert_eq!(expected.len(), state.coals.len());
+    for (actual, expected) in state.coals.iter().zip(expected) {
+        for (actual, expected) in actual.iter().zip(expected) {
+            assert!((actual - expected).abs() < 1e-10);
+        }
+    }
+}
+
 pub struct ApproxState {
+    coals: Vec<[f64; 5]>,
+    pub(crate) coal_heat: [f64; APPROX_BED_SIZE * APPROX_BED_SIZE],
     recipe: &'static Recipe,
     seed: u32,
     rng: u32,
@@ -158,6 +214,12 @@ impl ApproxState {
             .ok_or_else(|| format!("Recette inconnue : {recipe}"))?;
         Ok(Self {
             recipe: config,
+            coal_heat: [1.; APPROX_BED_SIZE * APPROX_BED_SIZE],
+            coals: if config.coal_bed {
+                coal_layout(&config.brushes[0])
+            } else {
+                Vec::new()
+            },
             seed,
             rng: seed,
             time: 0.0,
@@ -193,6 +255,7 @@ impl ApproxState {
         self.embers.fill(None);
         self.puff_cursor = 0;
         self.ember_cursor = 0;
+        self.coal_heat.fill(1.);
         self.time = 0.0;
         self.show_step = 0;
         self.rng = self.seed;
@@ -203,6 +266,10 @@ impl ApproxState {
         next.paused = self.paused;
         *self = next;
         Ok(())
+    }
+
+    pub(super) fn decor(&self) -> (&[[f64; 5]], &[DecorProp]) {
+        (&self.coals, &self.recipe.props)
     }
 
     pub fn recipe_brushes(&self) -> &[ApproxBrush] {

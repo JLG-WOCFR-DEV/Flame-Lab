@@ -22,6 +22,18 @@ struct Vertex {
 @fragment fn fragment(in: Vertex) -> @location(0) vec4f {
     let s = sprites[in.index];
     let r = length(in.local);
+    if s.style.z == 1 {
+        if r > 1 { discard; }
+        return s.inner;
+    }
+    if s.style.z == 2 {
+        let p = in.local * s.outer.xy;
+        let axis = s.middle.xy;
+        let t = clamp(dot(p, axis) / max(dot(axis, axis), 1e-8), -1, 1);
+        if length(p - axis * t) > s.middle.z { discard; }
+        return s.inner;
+    }
+    if s.style.z == 3 { return s.inner; }
     if r > 1 { discard; }
     let split = s.style.x;
     var c = mix(s.inner, s.middle, min(r / split, 1));

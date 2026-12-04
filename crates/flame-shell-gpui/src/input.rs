@@ -11,7 +11,10 @@ use flame_core::{
     sim::{Core, SIMULATION_DT},
 };
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
+
+// Keep the oldest 32 triggers if a presentation gap fills the queue.
+const MAX_PENDING_SHOTS: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tool {
@@ -455,7 +458,7 @@ impl Shot {
 #[derive(Default)]
 pub(crate) struct ManualTools {
     press: Option<(Tool, Aim)>,
-    pending: Option<Shot>,
+    pending: VecDeque<Shot>,
     shots: [Option<Shot>; 2],
     held: [Option<(Aim, f64)>; 4],
     water_left: Option<f64>,
@@ -474,6 +477,7 @@ impl ManualTools {
 
     pub(crate) fn explosion_pending(&self) -> bool {
         self.pending
+            .front()
             .is_some_and(|shot| shot.tool == Tool::Explosion)
     }
 
@@ -490,8 +494,8 @@ impl ManualTools {
         let Some((tool, aim)) = self.press else {
             return;
         };
-        if tool.duration().is_some() {
-            self.pending = Some(Shot { tool, aim, age: 0. });
+        if tool.duration().is_some() && self.pending.len() < MAX_PENDING_SHOTS {
+            self.pending.push_back(Shot { tool, aim, age: 0. });
         }
     }
 
@@ -508,7 +512,7 @@ impl ManualTools {
     pub fn release(&mut self, cancel: bool) {
         self.press = None;
         if cancel {
-            self.pending = None;
+            self.pending.clear();
             self.corridor_keys.clear();
         }
     }
@@ -586,7 +590,7 @@ impl ManualTools {
 
     fn sample(&mut self, room: usize, out: &mut Vec<Brush>) {
         let dt = SIMULATION_DT;
-        if let Some(shot) = self.pending.take() {
+        if let Some(shot) = self.pending.pop_front() {
             if self.shots[0].is_none_or(|current| current.tool != shot.tool) {
                 self.shots[1] = self.shots[0];
             }
@@ -1076,8 +1080,8 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::{
-        Aim, Camera, ManualTools, Metal, PaddleDrag, Piece, StudioView, Tool, V3, aim, ndc,
-        normalize, pick_world, sub,
+        Aim, Camera, MAX_PENDING_SHOTS, ManualTools, Metal, PaddleDrag, Piece, StudioView, Tool,
+        V3, aim, ndc, normalize, pick_world, sub,
     };
     use flame_core::{grid::Tier, render::CameraPose};
 
@@ -1448,6 +1452,68 @@ mod tests {
             height: 2.,
             radius,
         }
+    }
+
+    #[test]
+    fn c158a2_two_explosions_between_slow_steps_keep_their_aim_and_order() {
+        use flame_core::sim::SIMULATION_DT;
+
+        let mut clock = crate::clock::Clock::default();
+        clock.set_speed(0.02, Tier::S);
+        let mut tools = ManualTools::default();
+        let first = test_aim(1.);
+        let second = Aim {
+            point: [0.2, 0.5, 0.1],
+            ..first
+        };
+        assert_eq!(clock.advance(SIMULATION_DT), 0);
+        tools.press(Tool::Explosion, first);
+        tools.release(false);
+        assert_eq!(clock.advance(SIMULATION_DT), 0);
+        tools.press(Tool::Explosion, second);
+        tools.release(false);
+        for _ in 2..49 {
+            assert_eq!(clock.advance(SIMULATION_DT), 0);
+        }
+
+        for aim in [first, second] {
+            assert_eq!(clock.advance(SIMULATION_DT), 1);
+            assert!(tools.explosion_pending());
+            let mut brushes = Vec::new();
+            tools.sample(8, &mut brushes);
+            assert_eq!(brushes.len(), 7);
+            assert_eq!(brushes[0].a, aim.point);
+            for _ in 0..49 {
+                assert_eq!(clock.advance(SIMULATION_DT), 0);
+            }
+        }
+        assert!(!tools.explosion_pending());
+    }
+
+    #[test]
+    fn c158a2_full_shot_queue_keeps_the_oldest_triggers_and_cancels_pending() {
+        let mut tools = ManualTools::default();
+        let origin = test_aim(1.);
+        for i in 0..=MAX_PENDING_SHOTS {
+            let aim = Aim {
+                point: [i as f64 * 0.01, origin.point[1], 0.],
+                ..origin
+            };
+            tools.press(Tool::Explosion, aim);
+            tools.release(false);
+        }
+        for i in 0..MAX_PENDING_SHOTS {
+            assert!(tools.explosion_pending());
+            let mut brushes = Vec::new();
+            tools.sample(8, &mut brushes);
+            assert_eq!(brushes[0].a[0], i as f64 * 0.01);
+        }
+        assert!(!tools.explosion_pending());
+        tools.press(Tool::Spark, origin);
+        tools.press(Tool::Explosion, origin);
+        assert!(!tools.explosion_pending(), "l’étincelle est en tête");
+        tools.release(true);
+        assert!(tools.pending.is_empty());
     }
 
     #[test]

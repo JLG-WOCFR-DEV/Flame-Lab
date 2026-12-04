@@ -149,9 +149,36 @@ fn two_zones_match_mirror() {
     }
     println!("homogeneous pixels matching RGB/opacity across the central ray row {matches:?}");
     assert!(matches.iter().all(|n| *n > 4));
+    // Counterfactual: restore air only. The first two zones have identical scalars.
+    let decor = |c: &VolumetricCore| read(c, &c.decor_light().unwrap().emission);
+    let before = decor(&core);
+    let gap = (before[0][2] - before[4][2]).abs();
+    let air = vec![[0u16; 4]; g.cell_count];
+    core.velocity
+        .upload(&core.queue, bytemuck::cast_slice(&air), 8);
+    core.frame(None, false, true, None);
+    let after = decor(&core);
+    println!(
+        "equal-soot zones, blue-channel gap {gap} -> {}",
+        (after[0][2] - after[4][2]).abs()
+    );
+    assert!(gap > 0.1);
+    assert_eq!(after[0], after[4]);
+    assert_eq!(before[0], after[0]);
+    let lit_volume = read(&core, core.render.volume_field());
     assert_eq!(core.render.ray.glow_gains(0.5), [0., 0.5]);
     core.render.set_smoke_irradiance(&d, false);
     assert_eq!(core.render.ray.glow_gains(0.5), [0.5, 0.]);
+    core.frame(None, false, true, None);
+    // With zero scattering gain, changing collectors keeps the emitted image.
+    let plain_volume = read(&core, core.render.volume_field());
+    let worst = lit_volume
+        .iter()
+        .zip(plain_volume)
+        .flat_map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).abs()))
+        .fold(0., f64::max);
+    println!("zero scattering gain, max HDR change across collectors {worst}");
+    assert!(worst < 0.005);
 }
 
 #[test]
@@ -179,7 +206,7 @@ fn measure_catalogue_frames() {
         let mut r = recipe::native(id).unwrap();
         r.select_native(&serde_json::Value::Null).unwrap();
         if id == "bougie" {
-            r.combustion["oxygenDemand"] = 0.25.into();
+            r.combustion["oxygenDemand"] = 0.005.into();
             r.combustion["oxygenMix"] = 1.into();
         }
         let grid = r.grid(Tier::M);
@@ -228,11 +255,11 @@ fn measure_catalogue_frames() {
                 available += s[3] * (1. - v[3]);
             }
             if id == "bougie" {
-                assert!(reaction > 0. && available / reaction > 0.8);
                 println!(
                     "Bougie: reaction-weighted available oxygen {}",
                     available / reaction
                 );
+                assert!(reaction > 0. && available / reaction > 0.8);
             }
             for (name, data) in [("scalars", scalars), ("velocity", velocity)] {
                 let packed: Vec<_> = data

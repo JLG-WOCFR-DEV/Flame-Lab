@@ -26,14 +26,16 @@ export function readStudioScene(url: string, storage?: SceneStorage, options?: {
     // A placed decor found in an old recipe slot opens the decor slot. The
     // old document supplies the initial view until the decor has its own save.
     const saved = moved ? saves.inspect(moved.preset, moved) : source;
+    const resolved = scene ?? moved;
+    const projected = moved ? source.document : scene && !saved.document ? saves.inspect(scene.preset).document : null;
+    const placed = projected && movedStudioScene(projected) === resolved ? projected : null;
     const slot = options?.saves ? { slot: saved } : {};
     // A tier detected on an earlier visit is reused, never re-detected.
-    const eligible = !saved.document && !saved.message && !query.has('tier');
+    const eligible = !saved.document && !placed && !saved.message && !query.has('tier');
     const previousStartupTier = eligible ? loadStartupTier(storage) : null;
-    const fallback = saved.document ?? (moved ? source.document : null) ?? createSceneDocument(preset,
+    const fallback = saved.document ?? placed ?? createSceneDocument(preset,
       GRID_TIERS.find((t) => t === query.get('tier')) ?? previousStartupTier ?? 'M');
-    const resolved = scene ?? moved;
-    const admitted = resolved && (saved.document || moved)
+    const admitted = resolved && (saved.document || placed)
       ? { document: fallback, scene: resolved, message: '' } : admitStudioScene(url, fallback);
     return { ...admitted, ...slot, message: [!options?.saves && saved.message &&
       (saved.document ? saved.message : `${saved.message} Scène par défaut chargée.`), admitted.message].filter(Boolean).join(' '),

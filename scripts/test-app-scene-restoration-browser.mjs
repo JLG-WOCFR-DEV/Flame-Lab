@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
-import { createSceneDocument, createShareUrl } from '../src/core/persistence/index.ts';
+import { AUTOSAVE_KEY, createSceneDocument, createShareUrl } from '../src/core/persistence/index.ts';
 import { sceneSlotKey } from '../src/app/sceneSaves.ts';
 
 const base = process.env.APP_URL ?? 'http://127.0.0.1:5662/';
@@ -66,6 +66,24 @@ test('C84 garde la scène et son moteur si la préparation échoue', () => inStu
 }));
 
 const movedPiece = { ...createSceneDocument('bois', 'S'), obstacles: { 'decor-piece': [0.21, 0.17, -0.15], 'solide-0': [0.25, 0.12, 0] } };
+
+test('le studio recharge la luminosité éditée dans le slot du décor résolu', () => inStudio(async (page) => {
+  const document = { ...movedPiece, render: { ...movedPiece.render, exposure: 2 } };
+  await page.addInitScript(({ key, document }) => localStorage.setItem(key, JSON.stringify(document)), { key: AUTOSAVE_KEY, document });
+  await page.goto(new URL('?preset=bois', base).href);
+  await ready(page);
+  assert.equal(new URL(page.url()).searchParams.get('scene'), 'piece');
+  await page.reload();
+  await ready(page);
+  await page.locator('button[aria-controls="expert-drawer"]').evaluate(button => button.click());
+  await page.getByRole('searchbox').fill('Luminosité');
+  const brightness = page.getByRole('slider', { name: 'Luminosité' });
+  assert.equal(await brightness.inputValue(), '2');
+  await brightness.fill('3');
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.renderParams.exposure), 3);
+}));
 
 test('quitter le décor via Bois garde toutes les poses sauf son ancre', () => inStudio(async (page) => {
   await page.goto(createShareUrl(movedPiece, base));

@@ -431,6 +431,8 @@ test('un autosave Bois avec une ancre de décor ouvre le slot Pièce et y relit 
   assert.equal(restored.scene, scene);
   assert.equal(restored.slot.key, sceneSlotKey('bois', scene));
   assert.equal(restored.document.render.exposure, 2);
+  assert.equal(restored.startupTierEligible, false);
+  assert.equal(readStudioScene(`${base}?scene=piece`, storage).document.render.exposure, 2);
   saves.accept(restored.slot);
   const edited = { ...restored.document, render: { ...restored.document.render, exposure: 3 } };
   assert.equal(saves.save(edited, restored.scene).status, 'saved');

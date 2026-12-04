@@ -1,23 +1,20 @@
 //! Surface Metal wgpu attachée à la vue native `gpui-fast` et pilotant `flame_core::sim::Core`.
 //! Aucun readback GPU -> CPU dans la boucle de frame.
 
+use crate::audio::FireAudio;
 use flame_core::{
     bar::PaddleShape,
     grid::Tier,
     recipe,
-    render::CameraPose,
+    render::{CameraPose, decor_light::DecorLightMode},
     scene::CoreScene,
-    session::{Command, SpellAim, SpellId},
+    session::{Command, Playback, Score, Session, SpellAim, SpellId},
     sim::{Core, export_photo},
     species::Palette,
 };
+use serde::Serialize;
 use serde_json::{Value, json};
-use std::{
-    fs::File,
-    io::BufWriter,
-    path::Path,
-    time::Instant,
-};
+use std::{fs::File, io::BufWriter, path::Path, time::Instant};
 
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 const FIXED_DT: f64 = 1.0 / 60.0;
@@ -39,6 +36,14 @@ impl ToolMode {
             "paddle" => Self::Paddle,
             _ => Self::Orbit,
         }
+    }
+}
+
+pub fn parse_tier(id: &str) -> Tier {
+    match id {
+        "S" | "s" => Tier::S,
+        "L" | "l" => Tier::L,
+        _ => Tier::M,
     }
 }
 
@@ -64,6 +69,12 @@ pub fn parse_spell(id: &str) -> Option<SpellId> {
         "etouffement" => Some(SpellId::Etouffement),
         _ => None,
     }
+}
+
+fn festival_session(id: &str) -> Option<Session> {
+    (id == "festival")
+        .then(|| Score::festival().ok().map(|s| Session::new(s, Playback::Loop)))
+        .flatten()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -124,6 +135,9 @@ pub struct FlameViewport {
     pub palette: Palette,
     pub tier: Tier,
     pub last_frame_ms: f64,
+    decor_light: DecorLightMode,
+    festival: Option<Session>,
+    audio: FireAudio,
     paddle_active: bool,
     accumulator: f64,
     last_tick: Option<Instant>,
@@ -212,6 +226,7 @@ impl FlameViewport {
         let grid = initial.grid(Tier::M);
         let mut core = Core::with_native_grid(device, queue, format, initial, grid)?;
         Self::attach_scene(&mut core)?;
+        let _ = core.set_decor_light(DecorLightMode::Field);
         core.resize(w, h)?;
         let _ = core.set_render_profile("balanced");
         let _ = core.set_heat_haze_profile("balanced", None, false);
@@ -233,6 +248,9 @@ impl FlameViewport {
             palette: Palette::Neutral,
             tier: Tier::M,
             last_frame_ms: 0.0,
+            decor_light: DecorLightMode::Field,
+            festival: None,
+            audio: FireAudio::new(),
             paddle_active: false,
             accumulator: 0.0,
             last_tick: None,
@@ -254,31 +272,47 @@ impl FlameViewport {
         Ok(())
     }
 
-    pub fn set_recipe(&mut self, id: &str) {
-        if self.core.recipe_id() == id {
-            return;
-        }
+    fn rebuild_core(&mut self, recipe_id: &str, tier: Tier) {
         self.release_tools();
-        let Ok(next_recipe) = recipe::native(id) else {
+        let Ok(next_recipe) = recipe::native(recipe_id) else {
             return;
         };
-        let grid = next_recipe.grid(self.tier);
+        let grid = next_recipe.grid(tier);
         let device = self.core.device.clone();
         let queue = self.core.queue.clone();
         let format = self.config.format;
         if let Ok(mut next) = Core::with_native_grid(device, queue, format, next_recipe, grid) {
             let _ = Self::attach_scene(&mut next);
+            let _ = next.set_decor_light(self.decor_light);
             let _ = next.resize(self.config.width, self.config.height);
             let _ = next.set_render_profile(&self.profile);
             let _ = next.set_heat_haze_profile(&self.profile, None, false);
             let pose = next.get_camera_pose();
             self.core.dispose();
             self.core = next;
+            self.tier = tier;
+            self.festival = festival_session(recipe_id);
             self.home = pose.clone();
             self.orbit = Orbit::from_pose(&pose);
             self.accumulator = 0.0;
             self.apply_palette_to_sources(self.palette);
         }
+    }
+
+    pub fn set_recipe(&mut self, id: &str) {
+        if self.core.recipe_id() == id {
+            return;
+        }
+        self.rebuild_core(id, self.tier);
+    }
+
+    pub fn set_tier(&mut self, id: &str) {
+        let next = parse_tier(id);
+        if self.tier == next {
+            return;
+        }
+        let recipe_id = self.core.recipe_id().to_owned();
+        self.rebuild_core(&recipe_id, next);
     }
 
     pub fn set_profile(&mut self, id: &str) {
@@ -402,6 +436,24 @@ impl FlameViewport {
             let mode = if haze { None } else { Some("off") };
             let _ = self.core.set_heat_haze_profile(&self.profile, mode, false);
         }
+
+        if let Some(mode_str) = map.get("decorLight").and_then(Value::as_str) {
+            let mode = match mode_str {
+                "point" => DecorLightMode::Point,
+                _ => DecorLightMode::Field,
+            };
+            if self.decor_light != mode {
+                self.decor_light = mode;
+                let _ = self.core.set_decor_light(mode);
+            }
+        }
+
+        if let Some(enabled) = map.get("audioEnabled").and_then(Value::as_bool) {
+            self.audio.set_enabled(enabled);
+        }
+        if let Some(vol) = map.get("audioVolume").and_then(Value::as_f64) {
+            self.audio.set_volume(vol as f32);
+        }
     }
 
     pub fn orbit(&mut self, dx: f32, dy: f32) {
@@ -424,6 +476,7 @@ impl FlameViewport {
     pub fn reset(&mut self) {
         self.release_tools();
         self.core.reset();
+        self.festival = festival_session(self.core.recipe_id());
         self.accumulator = 0.0;
     }
 
@@ -432,6 +485,15 @@ impl FlameViewport {
         let (size, readback) = export_photo(&self.core)?;
         write_readback_png(&self.core.device, size, readback, path)?;
         Ok(path.display().to_string())
+    }
+
+    fn tick_festival(&mut self) {
+        if let Some(session) = self.festival.as_mut() {
+            let step = self.core.simulation_step();
+            if let Some(timed) = session.tick(step) {
+                let _ = self.core.apply_commands(&[timed.command]);
+            }
+        }
     }
 
     pub fn resize_and_draw(&mut self, width: u32, height: u32) {
@@ -482,13 +544,105 @@ impl FlameViewport {
             self.core.frame(None, false, false, Some(&view));
         } else {
             for _ in 0..(steps_to_run - 1) {
+                self.tick_festival();
                 self.core.step();
             }
+            self.tick_festival();
             self.core.frame(None, true, false, Some(&view));
         }
         self.core.queue.present(frame);
+        self.audio
+            .update(self.playing, self.speed, self.core.studio_fire_activity());
         self.last_frame_ms = t0.elapsed().as_secs_f64() * 1000.0;
     }
+}
+
+#[derive(Serialize)]
+pub struct BenchRow {
+    pub recipe: String,
+    pub profile: String,
+    pub width: u32,
+    pub height: u32,
+    pub p50_ms: f64,
+    pub p95_ms: f64,
+    pub fps_p50: f64,
+}
+
+#[derive(Serialize)]
+pub struct BenchReport {
+    pub adapter: String,
+    pub backend: String,
+    pub rows: Vec<BenchRow>,
+}
+
+/// Mesure hors écran sur Metal (simulation + rendu, zéro readback dans la boucle).
+pub fn run_headless_metal_bench() -> Result<BenchReport, String> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        ..Default::default()
+    }))
+    .map_err(|e| format!("request_adapter : {e}"))?;
+    let info = adapter.get_info();
+    let required_features =
+        wgpu::Features::FLOAT32_FILTERABLE | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("flame-nsh-bench"),
+        required_features,
+        required_limits: adapter.limits(),
+        memory_hints: wgpu::MemoryHints::Performance,
+        trace: wgpu::Trace::Off,
+        experimental_features: wgpu::ExperimentalFeatures::disabled(),
+    }))
+    .map_err(|e| format!("request_device : {e}"))?;
+
+    let (w, h) = (960u32, 600u32);
+    let mut rows = Vec::new();
+
+    for recipe_id in ["bois", "brasier"] {
+        let rec = recipe::native(recipe_id)?;
+        let grid = rec.grid(Tier::M);
+        let mut core = Core::with_native_grid(device.clone(), queue.clone(), FORMAT, rec, grid)?;
+        if let Ok(v) = core.volumetric_mut() {
+            v.scene = Some(CoreScene::new(&v.device, &v.queue, v.recipe_id(), [w, h])?);
+            v.bind_scene()?;
+        }
+        core.resize(w, h)?;
+        for profile in ["fluid", "balanced", "detailed", "ultra"] {
+            let _ = core.set_render_profile(profile)?;
+            for _ in 0..15 {
+                core.frame(None, true, false, None);
+            }
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+
+            let mut samples = Vec::with_capacity(30);
+            for _ in 0..30 {
+                let t0 = Instant::now();
+                core.frame(None, true, false, None);
+                let _ = device.poll(wgpu::PollType::wait_indefinitely());
+                samples.push(t0.elapsed().as_secs_f64() * 1000.0);
+            }
+            samples.sort_by(|a, b| a.total_cmp(b));
+            let p50 = samples[samples.len() / 2];
+            let p95 = samples[(samples.len() * 95 / 100).min(samples.len() - 1)];
+            rows.push(BenchRow {
+                recipe: recipe_id.into(),
+                profile: profile.into(),
+                width: w,
+                height: h,
+                p50_ms: p50,
+                p95_ms: p95,
+                fps_p50: if p50 > 0.0 { 1000.0 / p50 } else { 0.0 },
+            });
+        }
+        core.dispose();
+    }
+
+    Ok(BenchReport {
+        adapter: info.name,
+        backend: format!("{:?}", info.backend),
+        rows,
+    })
 }
 
 pub fn write_readback_png(
@@ -515,7 +669,6 @@ pub fn write_readback_png(
     for y in 0..height as usize {
         let row = &mapped[y * stride..y * stride + (width * 4) as usize];
         for px in row.chunks_exact(4) {
-            // BGRA -> RGBA
             rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
         }
     }
@@ -540,7 +693,7 @@ pub fn write_readback_png(
 /// Rendu hors écran sur Metal pour les tests d’intégration natifs.
 #[cfg(test)]
 pub fn render_flame_offscreen(
-    recipe: &str,
+    recipe_id: &str,
     width: u32,
     height: u32,
     steps: u32,
@@ -563,7 +716,9 @@ pub fn render_flame_offscreen(
     }))
     .map_err(|e| format!("request_device : {e}"))?;
 
-    let mut core = Core::for_recipe(device, queue, FORMAT, recipe, Tier::S)?;
+    let rec = recipe::native(recipe_id)?;
+    let grid = rec.grid(Tier::S);
+    let mut core = Core::with_native_grid(device, queue, FORMAT, rec, grid)?;
     if let Ok(v) = core.volumetric_mut() {
         v.scene = Some(CoreScene::new(
             &v.device,
@@ -607,7 +762,7 @@ pub fn render_flame_offscreen(
     Ok(rgba)
 }
 
-/// Vérifie hors écran sur Metal : outils (arrosoir/soufflet), sort Boule, profil Basique et export PNG.
+/// Vérifie hors écran sur Metal : outils Brasier, export PNG, Festival (partition), Arène (sort), profil Basique.
 #[cfg(test)]
 pub fn exercise_tools_and_export_offscreen(png_path: &Path) -> Result<usize, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -636,7 +791,6 @@ pub fn exercise_tools_and_export_offscreen(png_path: &Path) -> Result<usize, Str
     core.resize(320, 200)?;
     let _ = core.set_render_profile("balanced");
 
-    // 1. Outils Brasier : pick_world + arrosoir + soufflet + export PNG natif
     if let Some(pt) = core.pick_world([0.0, 0.0]) {
         core.water_at(Some(pt))?;
         core.step();
@@ -655,11 +809,23 @@ pub fn exercise_tools_and_export_offscreen(png_path: &Path) -> Result<usize, Str
         .map_err(|e| format!("metadata : {e}"))?
         .len() as usize;
 
-    // 2. Passage vers la recette native Arène + sort Boule
-    let arene_recipe = recipe::native("arene")?;
-    let arene_grid = arene_recipe.grid(Tier::S);
+    // 2. Partition Festival
+    let fest_recipe = recipe::native("festival")?;
+    let fest_grid = fest_recipe.grid(Tier::S);
     let dev = core.device.clone();
     let q = core.queue.clone();
+    core.dispose();
+    let mut core = Core::with_native_grid(dev.clone(), q.clone(), FORMAT, fest_recipe, fest_grid)?;
+    if let Some(mut session) = festival_session("festival")
+        && let Some(timed) = session.tick(0)
+    {
+        core.apply_commands(&[timed.command])?;
+    }
+    core.frame(None, true, true, None);
+
+    // 3. Arène + sort Boule + profil Basique
+    let arene_recipe = recipe::native("arene")?;
+    let arene_grid = arene_recipe.grid(Tier::S);
     core.dispose();
     let mut core = Core::with_native_grid(dev, q, FORMAT, arene_recipe, arene_grid)?;
     if let Ok(v) = core.volumetric_mut() {
@@ -678,7 +844,6 @@ pub fn exercise_tools_and_export_offscreen(png_path: &Path) -> Result<usize, Str
     }])?;
     core.frame(None, true, true, None);
 
-    // 3. Bascule vers profil Basique
     let _ = core.set_render_profile("basic")?;
     core.frame(None, true, false, None);
     core.dispose();

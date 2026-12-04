@@ -26,6 +26,8 @@ pub struct ViewportSlot {
     pub recipe_dirty: bool,
     pub profile: Option<String>,
     pub profile_dirty: bool,
+    pub tier: Option<String>,
+    pub tier_dirty: bool,
     pub tool: Option<String>,
     pub tool_dirty: bool,
     pub palette: Option<String>,
@@ -73,6 +75,13 @@ impl NativeComponent for ViewportComponent {
                 if slot.profile != next {
                     slot.profile = next;
                     slot.profile_dirty = true;
+                }
+            }
+            "tier" => {
+                let next = value.and_then(JsonValue::as_str).map(str::to_owned);
+                if slot.tier != next {
+                    slot.tier = next;
+                    slot.tier_dirty = true;
                 }
             }
             "tool" => {

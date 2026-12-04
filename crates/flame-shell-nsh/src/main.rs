@@ -1,5 +1,6 @@
 //! Point d’entrée natif Flame Lab : Native Shell 0.8 + wgpu 30 + gpui-kit 0.12 (gpui-fast).
 
+mod audio;
 mod nsh_host;
 mod shell;
 mod viewport;
@@ -9,19 +10,51 @@ use gpui_kit::{
     *,
 };
 use shell::FlameNshHost;
+use std::{env, fs, path::Path, process};
 
 actions!(flame_nsh, [Quit]);
 
 fn main() {
-    // Active par défaut les espèces chimiques (C152) et régimes flamme bleue/suie (C153)
-    // avant la création des threads GPUI/wgpu, si l’utilisateur ne les a pas surchargés.
-    if std::env::var_os("FLAME_NATIVE_SPECIES").is_none() {
-        // SAFETY: appelé sur le thread principal avant le démarrage de tout autre thread.
-        unsafe { std::env::set_var("FLAME_NATIVE_SPECIES", "on") };
+    // Active par défaut espèces chimiques (C152), régimes bleu/suie (C153) et irradiance fumée (C151)
+    // avant le démarrage des threads GPUI/wgpu, sauf surcharge explicite.
+    for key in [
+        "FLAME_NATIVE_SPECIES",
+        "FLAME_NATIVE_FLAME_REGIMES",
+        "FLAME_NATIVE_SMOKE_IRRADIANCE",
+    ] {
+        if env::var_os(key).is_none() {
+            // SAFETY: appelé sur le thread principal avant la création de tout thread.
+            unsafe { env::set_var(key, "on") };
+        }
     }
-    if std::env::var_os("FLAME_NATIVE_FLAME_REGIMES").is_none() {
-        // SAFETY: appelé sur le thread principal avant le démarrage de tout autre thread.
-        unsafe { std::env::set_var("FLAME_NATIVE_FLAME_REGIMES", "on") };
+
+    let args: Vec<String> = env::args().collect();
+    if args.iter().any(|a| a == "--bench-headless") {
+        let out_path = args
+            .iter()
+            .position(|a| a == "--bench-headless")
+            .and_then(|i| args.get(i + 1))
+            .map(String::as_str);
+
+        let report = viewport::run_headless_metal_bench().unwrap_or_else(|e| {
+            eprintln!("Bench Metal hors écran échoué : {e}");
+            process::exit(1);
+        });
+        println!("Adaptateur : {} ({})", report.adapter, report.backend);
+        for r in &report.rows {
+            println!(
+                "  {:<8} {:<10} {}x{} | p50={:>5.2} ms  p95={:>5.2} ms  (~{:>5.1} i/s)",
+                r.recipe, r.profile, r.width, r.height, r.p50_ms, r.p95_ms, r.fps_p50
+            );
+        }
+        if let Some(path) = out_path {
+            if let Some(parent) = Path::new(path).parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            fs::write(path, serde_json::to_string_pretty(&report).unwrap())
+                .expect("écriture rapport bench");
+        }
+        return;
     }
 
     gpui_kit::application()
@@ -108,6 +141,7 @@ mod tests {
                     );
                     assert_eq!(slot.recipe.as_deref(), Some("bois"));
                     assert_eq!(slot.profile.as_deref(), Some("balanced"));
+                    assert_eq!(slot.tier.as_deref(), Some("M"));
                     assert_eq!(slot.tool.as_deref(), Some("orbit"));
                     assert_eq!(slot.palette.as_deref(), Some("neutral"));
                     assert_eq!(slot.playing, Some(true));
@@ -141,7 +175,7 @@ mod tests {
         let path = std::env::temp_dir().join("flame-shell-nsh-test-export.png");
         let _ = std::fs::remove_file(&path);
         let bytes = viewport::exercise_tools_and_export_offscreen(&path)
-            .expect("outils, sort Boule, profil Basique et export PNG");
+            .expect("outils, Festival, sort Boule, profil Basique et export PNG");
         assert!(bytes > 1_000, "PNG exporté trop petit ({bytes} octets)");
         let _ = std::fs::remove_file(&path);
     }

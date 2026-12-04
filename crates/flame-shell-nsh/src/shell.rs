@@ -137,6 +137,7 @@ impl Render for FlameNshHost {
             speed,
             recipe_change,
             profile_change,
+            tier_change,
             tool_change,
             palette_change,
             settings_patch,
@@ -155,6 +156,11 @@ impl Render for FlameNshHost {
             };
             let profile_change = if std::mem::take(&mut slot.profile_dirty) {
                 slot.profile.clone()
+            } else {
+                None
+            };
+            let tier_change = if std::mem::take(&mut slot.tier_dirty) {
+                slot.tier.clone()
             } else {
                 None
             };
@@ -179,6 +185,7 @@ impl Render for FlameNshHost {
                 slot.speed,
                 recipe_change,
                 profile_change,
+                tier_change,
                 tool_change,
                 palette_change,
                 patch,
@@ -206,6 +213,9 @@ impl Render for FlameNshHost {
             }
             if let Some(recipe) = recipe_change {
                 vp.set_recipe(&recipe);
+            }
+            if let Some(tier) = tier_change {
+                vp.set_tier(&tier);
             }
             if let Some(profile) = profile_change {
                 vp.set_profile(&profile);
@@ -237,7 +247,14 @@ impl Render for FlameNshHost {
             if export_photo {
                 let path = default_photo_path(vp.core.recipe_id());
                 match vp.export_photo_png(&path) {
-                    Ok(_) => pending_notice = Some(format!("PNG enregistré : {}", path.file_name().and_then(|n| n.to_str()).unwrap_or("photo.png"))),
+                    Ok(_) => {
+                        pending_notice = Some(format!(
+                            "PNG enregistré : {}",
+                            path.file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("photo.png")
+                        ))
+                    }
                     Err(e) => pending_notice = Some(format!("Export PNG : {e}")),
                 }
             }

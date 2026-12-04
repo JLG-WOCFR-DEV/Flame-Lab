@@ -22,6 +22,7 @@ import {
 type ViewportProps = {
   recipe: string;
   profile: string;
+  tier: string;
   tool: string;
   palette: string;
   playing: boolean;
@@ -44,7 +45,7 @@ type ViewportEvents = {
 };
 
 const Viewport = nativeComponent<ViewportProps, ViewportEvents>("flame/viewport", {
-  props: ["recipe", "profile", "tool", "palette", "playing", "speed", "settings"],
+  props: ["recipe", "profile", "tier", "tool", "palette", "playing", "speed", "settings"],
   events: ["stats"],
 });
 
@@ -68,6 +69,8 @@ const PROFILES: { id: string; label: string }[] = [
   { id: "detailed", label: "Détaillé" },
   { id: "ultra", label: "Ultra" },
 ];
+
+const TIERS = ["S", "M", "L"] as const;
 
 const TOOLS: { id: string; label: string; key: string }[] = [
   { id: "orbit", label: "Orbite", key: "1" },
@@ -95,6 +98,13 @@ const PALETTES: { id: string; label: string }[] = [
   { id: "lycopodium", label: "Lycopode" },
 ];
 
+const WIND_PRESETS: { label: string; x: number; z: number }[] = [
+  { label: "Calme", x: 0, z: 0 },
+  { label: "Brise", x: 0.45, z: 0.15 },
+  { label: "Fort", x: 1.1, z: -0.3 },
+  { label: "Tempête", x: 1.85, z: 0.65 },
+];
+
 const SPEEDS = [0.02, 0.25, 0.5, 1, 2, 4] as const;
 
 function formatSpeed(s: number): string {
@@ -104,6 +114,7 @@ function formatSpeed(s: number): string {
 function App() {
   const recipe = signal("bois");
   const profile = signal("balanced");
+  const tier = signal<string>("M");
   const tool = signal("orbit");
   const palette = signal("neutral");
   const playing = signal(true);
@@ -118,6 +129,9 @@ function App() {
   const multiScatter = signal(0.35);
   const detailStrength = signal(0.45);
   const heatHaze = signal(true);
+  const decorLight = signal<"field" | "point">("field");
+  const audioEnabled = signal(false);
+  const audioVolume = signal(0.45);
 
   const stats = signal<ViewportStats>({
     fps: 0,
@@ -139,6 +153,9 @@ function App() {
       multiScatter: multiScatter(),
       detailStrength: detailStrength(),
       heatHaze: heatHaze(),
+      decorLight: decorLight(),
+      audioEnabled: audioEnabled(),
+      audioVolume: audioVolume(),
     });
   }
 
@@ -177,6 +194,8 @@ function App() {
       inspectorOpen.set(!inspectorOpen());
     } else if (k === "g") {
       grimoireOpen.set(!grimoireOpen());
+    } else if (k === "m") {
+      audioEnabled.set(!audioEnabled());
     } else if (k === "p") {
       exportPhoto();
     } else if (k === "0") {
@@ -205,6 +224,7 @@ function App() {
         class="absolute inset-0"
         recipe={recipe()}
         profile={profile()}
+        tier={tier()}
         tool={tool()}
         palette={palette()}
         playing={playing()}
@@ -227,7 +247,7 @@ function App() {
         </View>
       ) : (
         <View class="pointer-events-none absolute inset-0 flex-col justify-between p-4">
-          {/* Barre supérieure : Recettes + Profils qualité */}
+          {/* Barre supérieure : Recettes + Profils qualité + Grille S/M/L */}
           <View class="flex-col gap-2">
             <View class="flex-row items-start justify-between gap-3">
               <View
@@ -265,10 +285,22 @@ function App() {
                     </Text>
                   </View>
                 ))}
+                <View class="mx-1 h-[14px] w-[1px] bg-[rgba(255,255,255,0.18)]" />
+                {TIERS.map((t) => (
+                  <View
+                    key={t}
+                    class={tier() === t ? chipActive : chipIdle}
+                    onClick={() => tier.set(t)}
+                  >
+                    <Text class="text-[11px] font-semibold text-[#f7f5f0]">
+                      {t}
+                    </Text>
+                  </View>
+                ))}
               </View>
             </View>
 
-            {/* Pilule outils directs + Grimoire + Photo */}
+            {/* Pilule outils directs + Grimoire + Photo + Son */}
             <View class="flex-row items-center justify-between gap-3">
               <View
                 class={`pointer-events-auto flex-row items-center gap-1 px-2 py-1 ${liquidPillClass}`}
@@ -297,6 +329,14 @@ function App() {
                 <View class={pillBtnIdle} onClick={exportPhoto}>
                   <Text class="text-[11px] font-medium text-[#f7f5f0]">
                     Photo PNG (P)
+                  </Text>
+                </View>
+                <View
+                  class={audioEnabled() ? chipActive : pillBtnIdle}
+                  onClick={() => audioEnabled.set(!audioEnabled())}
+                >
+                  <Text class="text-[11px] font-medium text-[#f7f5f0]">
+                    {audioEnabled() ? "Son : Actif (M)" : "Son : Coupé (M)"}
                   </Text>
                 </View>
               </View>
@@ -356,7 +396,7 @@ function App() {
 
             {inspectorOpen() ? (
               <View
-                class={`pointer-events-auto w-[300px] flex-col gap-3 p-4 ${liquidGlassClass}`}
+                class={`pointer-events-auto w-[312px] flex-col gap-2.5 p-4 ${liquidGlassClass}`}
                 style={liquidGlassStyle}
               >
                 <View class="flex-row items-center justify-between">
@@ -371,7 +411,7 @@ function App() {
                   </View>
                 </View>
 
-                <View class="flex-col gap-1.5">
+                <View class="flex-col gap-1">
                   <Text class="text-[11px] text-[#d8dce6]">
                     Chimie des flammes (C152)
                   </Text>
@@ -391,10 +431,30 @@ function App() {
                 </View>
 
                 <View class="flex-col gap-1">
+                  <Text class="text-[11px] text-[#d8dce6]">
+                    Préréglages de vent
+                  </Text>
+                  <View class="flex-row flex-wrap gap-1">
+                    {WIND_PRESETS.map((w) => (
+                      <View
+                        key={w.label}
+                        class={chipIdle}
+                        onClick={() => {
+                          windX.set(w.x);
+                          windZ.set(w.z);
+                        }}
+                      >
+                        <Text class="text-[10px] text-[#f7f5f0]">{w.label}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+
+                <View class="flex-col gap-1">
                   <View class="flex-row justify-between">
-                    <Text class="text-[11px] text-[#d8dce6]">Vent X</Text>
+                    <Text class="text-[11px] text-[#d8dce6]">Vent X / Z</Text>
                     <Text class="text-[11px] text-[#ffb068]">
-                      {windX().toFixed(2)}
+                      {`${windX().toFixed(2)} / ${windZ().toFixed(2)}`}
                     </Text>
                   </View>
                   <Slider
@@ -404,15 +464,6 @@ function App() {
                     value={windX()}
                     onValueChange={(v) => windX.set(v)}
                   />
-                </View>
-
-                <View class="flex-col gap-1">
-                  <View class="flex-row justify-between">
-                    <Text class="text-[11px] text-[#d8dce6]">Vent Z</Text>
-                    <Text class="text-[11px] text-[#ffb068]">
-                      {windZ().toFixed(2)}
-                    </Text>
-                  </View>
                   <Slider
                     min={-2}
                     max={2}
@@ -474,7 +525,23 @@ function App() {
                   />
                 </View>
 
-                <View class="flex-row items-center justify-between pt-1">
+                <View class="flex-col gap-1">
+                  <View class="flex-row justify-between">
+                    <Text class="text-[11px] text-[#d8dce6]">Volume du feu</Text>
+                    <Text class="text-[11px] text-[#ffb068]">
+                      {`${Math.round(audioVolume() * 100)} %`}
+                    </Text>
+                  </View>
+                  <Slider
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={audioVolume()}
+                    onValueChange={(v) => audioVolume.set(v)}
+                  />
+                </View>
+
+                <View class="flex-row items-center justify-between pt-0.5">
                   <Text class="text-[11px] text-[#d8dce6]">
                     Distorsion de chaleur
                   </Text>
@@ -482,6 +549,26 @@ function App() {
                     checked={heatHaze()}
                     onCheckedChange={(c) => heatHaze.set(c)}
                   />
+                </View>
+
+                <View class="flex-row items-center justify-between pt-0.5">
+                  <Text class="text-[11px] text-[#d8dce6]">
+                    Éclairage décor (C125)
+                  </Text>
+                  <View class="flex-row gap-1">
+                    <View
+                      class={decorLight() === "field" ? chipActive : chipIdle}
+                      onClick={() => decorLight.set("field")}
+                    >
+                      <Text class="text-[10px] text-[#f7f5f0]">Champ GPU</Text>
+                    </View>
+                    <View
+                      class={decorLight() === "point" ? chipActive : chipIdle}
+                      onClick={() => decorLight.set("point")}
+                    >
+                      <Text class="text-[10px] text-[#f7f5f0]">Ponctuel</Text>
+                    </View>
+                  </View>
                 </View>
               </View>
             ) : null}

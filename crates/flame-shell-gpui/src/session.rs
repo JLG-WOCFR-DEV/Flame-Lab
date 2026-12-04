@@ -308,11 +308,10 @@ impl Studio {
                 return Ok(None);
             }
             Edit::Profile(id) => {
-                if profile_for_document(self.document(), id) != id {
-                    return Ok(Some(
-                        "Les positions de cette scène requièrent un profil volumique.".into(),
-                    ));
-                }
+                let effective = profile_for_document(self.document(), id);
+                let fallback = (effective != id)
+                    .then(|| "Les positions de cette scène requièrent un profil volumique.".into());
+                let id = effective;
                 if profile != id {
                     let command =
                         if profile == "basic" && Piece::equipped(self.document(), id).is_some() {
@@ -326,7 +325,7 @@ impl Studio {
                     apply(&[command])?;
                     self.profile = id;
                 }
-                return Ok(None);
+                return Ok(fallback);
             }
             Edit::Select(selection) => {
                 if selection == self.selected {
@@ -491,6 +490,14 @@ mod tests {
         studio
             .apply(Edit::Profile("basic"), None, |commands| {
                 assert!(commands.is_empty(), "Basique perd les poses de la Bougie");
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(studio.profile, "balanced");
+        perform(&mut studio, Edit::Profile("detailed"));
+        studio
+            .apply(Edit::Profile("basic"), None, |commands| {
+                assert!(matches!(commands, [Command::Profile { id }] if id == "balanced"));
                 Ok(())
             })
             .unwrap();

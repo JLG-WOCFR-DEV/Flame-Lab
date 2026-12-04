@@ -21,7 +21,7 @@ import { sceneWithSimplePatch, SIMPLE_CONTROLS } from '../src/app/simpleControls
 import * as shortcutsModule from '../src/app/keyboardShortcuts.ts';
 
 const { studioHistoryShortcut } = shortcutsModule;
-import { movedStudioScene, studioSceneUrl } from '../src/app/scenes/catalogue.ts';
+import { movedStudioScene, studioSceneUrl, withoutStudioDecorAnchor } from '../src/app/scenes/catalogue.ts';
 import { hasScenePositions, preparePlacedRecipe } from '../src/app/placedRecipe.ts';
 import { prepareMovedDecor } from '../src/app/scenes/session.ts';
 import { ScenePaddle } from '../src/core/ScenePaddle.ts';
@@ -140,7 +140,7 @@ let failDecor = false;
 let startupSelections = 0;
 const savedStartupTiers = [];
 const context = {
-  movedStudioScene, hasScenePositions, prepareMovedDecor, preparePlacedRecipe,
+  movedStudioScene, withoutStudioDecorAnchor, hasScenePositions, prepareMovedDecor, preparePlacedRecipe,
   DEFAULT_DOMAIN_STEPS,
   createCoreHost, createSceneDocument, applyStudioScene, studioRenderOverrides, saveStudioProfile, getPreset, presetSupportsPaddle,
   profileRef: { current: 'balanced' }, setProfile() {},
@@ -174,6 +174,7 @@ const context = {
     return core;
   },
   canvasRef: { current: {} }, coreRef: { current: null }, hostRef: { current: null },
+  engineRestoreRef: { current: null },
   simplePreviewRef: { current: null },
   stopSpectacle() {},
   // The VM runs individual studio callbacks without mounting the audio hook.

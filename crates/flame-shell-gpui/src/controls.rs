@@ -1323,6 +1323,30 @@ mod gpui_tests {
     }
 
     #[gpui::test]
+    fn c158a2_slider_displaying_unity_selects_exact_unity(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 600.);
+        for (offset, unity) in [(73., false), (74., true), (75., false)] {
+            window
+                .update(cx, |shell, _, cx| {
+                    shell.settings_view.speed_bounds.set(gpui::Bounds {
+                        origin: point(px(0.), px(0.)),
+                        size: size(px(300.), px(23.)),
+                    });
+                    shell.speed_at(px(offset), cx);
+                    let speed = shell.settings_view.test_clock.speed();
+                    let label = format!("{speed:.2}×");
+                    assert_eq!(label == "1.00×", unity, "à {offset} px : {label}");
+                    assert_eq!(
+                        speed == 1.,
+                        unity,
+                        "à {offset} px : {speed} affiché {label}"
+                    );
+                })
+                .unwrap();
+        }
+    }
+
+    #[gpui::test]
     fn pyro_vj_shortcut_opens_and_dismisses_sources_with_focus(cx: &mut TestAppContext) {
         let window = shell(cx, 360., 330.);
         cx.simulate_keystrokes(window.into(), "j");

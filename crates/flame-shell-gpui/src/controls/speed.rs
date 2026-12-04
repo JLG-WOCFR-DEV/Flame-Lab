@@ -25,6 +25,12 @@ impl Shell {
     }
 
     fn set_speed(&mut self, value: f64, cx: &mut Context<Self>) {
+        // Match the hundredth shown by the slider and the exact audio gate.
+        let value = if (0.995..=1.005).contains(&value) {
+            1.
+        } else {
+            value
+        };
         #[cfg(test)]
         if self.test_commands.is_some() {
             self.settings_view

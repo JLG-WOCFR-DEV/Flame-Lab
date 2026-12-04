@@ -130,9 +130,9 @@ edf68d6803aebc6241b8125cc80b4fc5e0832577f4a646433647d52f799e50a1  crates/flame-c
 129e33ca2607f22f4b5465ec9f1cfd63f7c7124c767f2cb7be20474ccff38859  crates/flame-core/src/render/capture.rs
 a394fdbe24e579fb53027831c9efed94332770dce129c785d9dc259ef4e84c86  crates/flame-core/src/render/decor_light.rs
 4377bf0144604353088e96ed10000df0c37702f3aed40602db5419cc3915d2c5  crates/flame-core/src/render/detail_metal.rs
-c49c665409614758a384c5d3d9975c9fd8c1ef3b41655443fc27f9e599210a8a  crates/flame-core/src/render/emission.rs
+dfcd99645611ce4522c626aa0cbcdf084195296d4195b02e1fa27ace178ea6dc  crates/flame-core/src/render/emission.rs
 2282630e5c9c1a377419d4cf6cea1a3d0e6ccd263f34d4c276592a90b96bbe4c  crates/flame-core/src/render/emission/tests.rs
-e0809a22198f75201fac948673bb8e863d57aa3cc5e28d2de70c91e94203b476  crates/flame-core/src/render/export_scene.rs
+fd8cbc787108cc80acc2bf972e4cc896dea42b0a39e99c1da485ddb9975a2694  crates/flame-core/src/render/export_scene.rs
 4c587b1a8307bc81e13872cd6db974aa20c72e5b299df89c48196eb85e6f1e1a  crates/flame-core/src/render/heat_haze.rs
 ae9d76df00abc8ccfbb6d7d42911c37714370d78f07d53960fe54d0d26d17db3  crates/flame-core/src/render/irradiance.rs
 d2723bea4c5b6821483c44099b731e8fd1788a6548d33e2a9924475633171084  crates/flame-core/src/render/irradiance/tests.rs
@@ -219,7 +219,7 @@ a2c539ddccdb2b03faeed8865c6cf5f2c952a76288da82f0db99d9b5d303d2ba  crates/flame-s
 1c5168fa07ed6da921f950cd057bd462d8ae3db961e0747487792c1a8190bfb7  crates/flame-shell-gpui/probe.mjs
 8f28f4ca958e98f1560f44cd788dbbff182acda7a5707142b9f842b4a877c75f  crates/flame-shell-gpui/src/audio.rs
 e518ab89b679e6fea8cca6935739f449d8495c3b9f1b29596885963bdea93e75  crates/flame-shell-gpui/src/audio/analyser.rs
-3dfc7e5d93f04c1cd089047e3af2b41341e65f8601e677f333e12a25f77430ee  crates/flame-shell-gpui/src/audio/device.rs
+02020835f20c8e6a77171f24b72ccbbf93cf3298d9e28341479c3d242070aeff  crates/flame-shell-gpui/src/audio/device.rs
 cc8fba00ba19300541963f21a99faa68342badfca19051c6e6c287028e29f98f  crates/flame-shell-gpui/src/audio/realtime.rs
 182f2cbaecf4f8e7f3d261b7cbe16c64b57c68c36c464678efefa9bf43056d70  crates/flame-shell-gpui/src/bench.rs
 1a9f40649d3f5bc0c6f5a5b429c3d8c156bc943059ece2915881fe5c076f666a  crates/flame-shell-gpui/src/clock.rs
@@ -237,7 +237,7 @@ bd5eb4deb85e14d193389043aa1ba793efa03e285b2e95b42a5b86f2f6f1b438  crates/flame-s
 c5701ae231bbf964c57c8c6aabcbaa02e75b9e91f768702b2f638aa22a7fb05b  crates/flame-shell-gpui/src/inspector.rs
 73fbf2a9a8f0e9d4c67ea6b9de75ed642b2d29c279f1e04a95e21fe4b15d4bba  crates/flame-shell-gpui/src/lib.rs
 8b0b8634ff9e8306dd52a429b53c8cc61db545ba4406d6f3272f97aaff059842  crates/flame-shell-gpui/src/main.rs
-338f6af7783bdbe299ab5fd1eb5441e72b8d934486468e94d333c144fb15b2bf  crates/flame-shell-gpui/src/native.rs
+6658840b753607aa45274bc8cba7a489aba5fc11c1fc43aa685ce1c5404fd94a  crates/flame-shell-gpui/src/native.rs
 0ce51f8f29ad3cc9bc070b4ba8ef9295c8f72bf7c76a432c2b07221e5a83720c  crates/flame-shell-gpui/src/preferences.rs
 534be947cbb5c893d09132b08b203811e39eb79fbeb41e5a489ca8f18b5b721e  crates/flame-shell-gpui/src/session.rs
 abdc3993d719a56bc7e37c104258e05b74a3745454412e6cc5120f5917df2b03  crates/flame-shell-gpui/src/show_controls.rs

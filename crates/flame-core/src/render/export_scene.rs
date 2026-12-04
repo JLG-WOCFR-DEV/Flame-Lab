@@ -35,6 +35,7 @@ pub fn export_copy(source: &Core, profile: &str, size: [u32; 2]) -> Result<Core,
             fire_light: b.fire_light,
             submit_mode: b.submit_mode,
             accumulator: b.accumulator,
+            source_palettes: b.source_palettes.clone(),
         };
         return Ok(Core {
             device: source.device.clone(),

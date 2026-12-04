@@ -442,6 +442,7 @@ impl NativeViewport {
         self.core.reset();
         self.festival = festival(self.core.recipe_id()).expect("partition Festival versionnée");
         self.clock.restart(self.tier);
+        self.last = None;
         Ok(())
     }
 

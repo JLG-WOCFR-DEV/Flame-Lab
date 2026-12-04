@@ -33,6 +33,9 @@ fn local_source(ray: bool, species: bool, strength: f32) -> (String, String) {
 }
 
 pub(super) fn ray_shader(source: String, species: bool, strength: f32) -> String {
+    if !species && strength == 0. {
+        return source;
+    }
     let (emission, definitions) = local_source(true, species, strength);
     let base = "chroma*intensity+blue";
     assert_eq!(source.matches(base).count(), 1);

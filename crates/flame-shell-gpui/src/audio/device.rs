@@ -299,6 +299,11 @@ fn mix(
         synth.silence();
     }
     if signal.paused {
+        gain.level = if signal.variable_speed {
+            0
+        } else {
+            gain.frames
+        };
         out.fill(0.);
         return;
     }

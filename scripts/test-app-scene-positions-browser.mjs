@@ -60,7 +60,7 @@ try {
   }));
   assert.deepEqual(dressed.position, decor.obstacles['decor-piece']);
   assert.deepEqual(dressed.admission.slice(0, 2), ['mask', 'adapter']);
-  console.log('[C156a] Décor v2 retrouvé sans query, maillage et Worker déplacés.');
+  console.log('[C156a] Décor v2 retrouvé sans paramètre scene, maillage et masque déplacés.');
 
   await page.evaluate((document) => localStorage.setItem('flame-core:scene:v1', JSON.stringify(document)), source);
   await page.goto(new URL('/?preset=bougie&tier=S', base).href);

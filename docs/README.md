@@ -177,6 +177,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C151a](refonte/journal/C151.md) — Irradiance RGB et auto-ombres de la fumée, sur option dans les profils natifs Détaillé et Ultra.
 - [C152a](refonte/journal/C152.md) — Palettes natives par foyer, transport et mélange des couleurs, lumière reçue par la paroi et mesures sur Apple M4.
 - [C153a](refonte/journal/C153.md) — Régimes locaux bleu et corps noir en natif, miroir CPU, comparaison Metal et planche de trois recettes.
+- [C156](refonte/journal/C156.md) — Format de scène v2 pour enregistrer les positions des foyers et des obstacles. La manipulation 3D relève de C156b.
 - [C158a](refonte/journal/C158.md) — Vitesse de simulation du studio GPUI de 0,02× à 4×. Le replay de cinq secondes reste à réaliser.
 - [C166](refonte/journal/C166.md) — Rejet commun des clés JSON dupliquées et protection des enveloppes de sauvegarde hors taille.
 - [Feuille de route C132–C165](refonte/FEUILLE_DE_ROUTE_TOUT_2026_12_02.md) — Studio natif Rust/wgpu dans GPUI et effets visuels, trois vagues.

@@ -253,7 +253,8 @@
         "C36": "brief only: npm run e2e not delivered",
         "C64": "brief only (pyrotechnic festival: full show and studio playback), not started",
         "C65": "trial on refonte/C65, not merged (three r188dev: no measured gain; resume when r188 is released)",
-        "C69-C71": "brief only (directed fire: wooden house, optional sixteen brushes), not started"
+        "C69-C71": "brief only (directed fire: wooden house, optional sixteen brushes), not started",
+        "C156": "blocked: scene document v1 has no fields for emitter or static obstacle positions"
       },
       "knownIssues": [
         {
@@ -285,7 +286,7 @@
     "url": "https://github.com/JLG-WOCFR-DEV/Flame-Lab/tree/legacy-final"
   },
   "formats": {
-    "coreSceneDocumentSchema": 1,
+    "coreSceneDocumentSchema": 2,
     "buildManifestSchema": 1
   },
   "validation": {
@@ -378,6 +379,7 @@
     "C151a": "docs/refonte/journal/C151.md",
     "C152a": "docs/refonte/journal/C152.md",
     "C153a": "docs/refonte/journal/C153.md",
+    "C156": "docs/refonte/journal/C156.md",
     "C158a": "docs/refonte/journal/C158.md",
     "C166": "docs/refonte/journal/C166.md"
   },

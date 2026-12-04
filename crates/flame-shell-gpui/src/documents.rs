@@ -32,7 +32,7 @@ impl OpenScene {
     pub fn initial(tier: Tier) -> Self {
         let recipe = recipe::get("bois").expect("versioned recipe");
         let look = NativeLook::reference("bois").expect("versioned native look");
-        let value = json!({"version":1,"preset":"bois","tier":tier,"camera":recipe.camera,
+        let value = json!({"version":document::SCENE_VERSION,"preset":"bois","tier":tier,"camera":recipe.camera,
             "combustion":{},"flow":{},"render":look});
         Self::new(
             document::parse(&value.to_string()).expect("versioned camera"),
@@ -353,12 +353,15 @@ mod tests {
     fn corpus_transports() {
         let mut tested = 0;
         let mut browser = Vec::new();
-        for category in ["share", "autosave"] {
+        for category in ["share", "autosave", "positions"] {
             let path = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join(format!("../../scripts/fixtures/scene-v1/{category}.json"));
             let fixture: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
             for entry in fixture["cases"].as_array().unwrap() {
                 let input = &entry["input"];
+                if matches!(input["kind"].as_str(), Some("scene" | "scene-text")) {
+                    continue;
+                }
                 let id = entry["id"].as_str().unwrap();
                 if input["kind"] == "studio-start" || input.get("decor").is_some() {
                     browser.push(id.to_owned());
@@ -371,11 +374,15 @@ mod tests {
                     }
                     json!({"reject":reject})
                 });
-                assert_eq!(actual, entry["expected"], "{id}");
+                let mut expected = entry["expected"].clone();
+                if expected["document"].is_object() {
+                    expected["document"]["version"] = 2.into();
+                }
+                assert_eq!(actual, expected, "{id}");
                 tested += 1;
             }
         }
-        assert_eq!(tested, 39);
+        assert_eq!(tested, 44);
         assert_eq!(
             browser,
             [

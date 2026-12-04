@@ -1,5 +1,8 @@
 import type { GridSpec } from '../sim/gridSpec.ts';
 import type { Vec3 } from '../sim/emitters.ts';
+import type { CollapseGroup, CollapseLayout } from '../sim/collapse.ts';
+import type { WoodBox } from '../sim/solidFuel.ts';
+import type { SolidShape } from '../sim/solids.ts';
 
 /** Hard limits, shared by extraction and the Worker; no silent truncation. */
 export const OBSTACLE_LIMITS = Object.freeze({
@@ -22,10 +25,24 @@ export interface ObstacleRequest {
   readonly grid: GridSpec;
   readonly floorCenter: Vec3;
   readonly meshes: readonly ObstacleMeshSnapshot[];
+  readonly recipe?: {
+    readonly solids: readonly SolidShape[];
+    readonly collapse?: { groups: readonly CollapseGroup[]; woodLoad: number };
+  };
+}
+
+export interface PreparedFuel {
+  readonly woodBox: WoodBox | null;
+  readonly collapse: CollapseLayout | null;
+}
+
+export interface BuiltObstacles {
+  readonly mask: Uint8Array;
+  readonly fuel?: PreparedFuel;
 }
 
 export type ObstacleResponse =
-  | { readonly mask: Uint8Array }
+  | BuiltObstacles
   | { readonly error: string; readonly name: string };
 
 /** Validate before copying geometry or allocating a mask; repeat in Worker. */

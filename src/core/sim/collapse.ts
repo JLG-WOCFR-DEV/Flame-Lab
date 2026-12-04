@@ -63,12 +63,13 @@ const tagged = (solids: readonly SolidShape[], tags: readonly string[]) => solid
 
 /** CPU layout of a recipe's collapse groups (bounded by the grid and ≤ 8 groups). */
 export function buildCollapseLayout(
-  grid: GridSpec, solids: readonly SolidShape[], groups: readonly CollapseGroup[], woodLoad: number,
+  grid: GridSpec, solids: readonly SolidShape[], groups: readonly CollapseGroup[], woodLoad: number, candidateLimit = Infinity,
 ): CollapseLayout | null {
   if (groups.length > MAX_COLLAPSE_GROUPS) throw new RangeError(`Au plus ${MAX_COLLAPSE_GROUPS} groupes d'effondrement.`);
-  const occupancy = rasterizeSolids(grid, [0, 0, 0], solids);
-  const debris = groups.map((group) => rasterizeSolids(grid, [0, 0, 0], group.debris));
-  const combustible = rasterizeSolids(grid, [0, 0, 0], solids.filter((solid) => solid.combustible === true));
+  const raster = (shapes: readonly SolidShape[]) => rasterizeSolids(grid, [0, 0, 0], shapes, candidateLimit);
+  const occupancy = raster(solids);
+  const debris = groups.map((group) => raster(group.debris));
+  const combustible = raster(solids.filter((solid) => solid.combustible === true));
   for (const layer of debris) for (let i = 0; i < layer.length; i += 1) combustible[i] = Math.max(combustible[i], layer[i]);
   const box = woodBoxOf(grid.dims, combustible);
   if (!box) return null;
@@ -81,8 +82,8 @@ export function buildCollapseLayout(
   };
   const data = new Uint8Array(bx * by * bz * 4);
   groups.forEach((group, g) => {
-    const members = rasterizeSolids(grid, [0, 0, 0], tagged(solids, group.members));
-    const supports = rasterizeSolids(grid, [0, 0, 0], tagged(solids, group.supports));
+    const members = raster(tagged(solids, group.members));
+    const supports = raster(tagged(solids, group.supports));
     for (let i = 0; i < members.length; i += 1) {
       const b = toBox(i);
       if (b < 0) continue;

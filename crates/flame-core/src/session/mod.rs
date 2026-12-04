@@ -100,15 +100,25 @@ mod corridor {
     impl CorridorSession {
         pub fn new(grid: Grid) -> Result<Self, String> {
             let recipe = crate::recipe::native("couloir")?;
+            Self::with_recipe(grid, &recipe)
+        }
+
+        pub(crate) fn with_recipe(
+            grid: Grid,
+            recipe: &crate::recipe::Recipe,
+        ) -> Result<Self, String> {
+            if recipe.id != "couloir" {
+                return Err("Recette Couloir requise".into());
+            }
             let camera: CameraPose =
-                serde_json::from_value(recipe.camera).map_err(|error| error.to_string())?;
+                serde_json::from_value(recipe.camera.clone()).map_err(|error| error.to_string())?;
             let settings = crate::scene::catalogue::catalogue()
                 .corridor
                 .session
                 .clone();
             Ok(Self {
                 settings,
-                solids: recipe.solids,
+                solids: recipe.solids.clone(),
                 grid,
                 eye: camera.position,
                 fov: camera.fov,

@@ -65,10 +65,11 @@ export function changedSettings(a: SceneDocument, b: SceneDocument): Path[] {
   return paths;
 }
 
-/** Grid and domain changes go through the cancellable rebuild path. */
+/** Grid, domain and authored positions go through the cancellable rebuild path. */
 export function settingsNeedRebuild(a: SceneDocument, b: SceneDocument): boolean {
   return a.tier !== b.tier || (a.domainScale ?? 1) !== (b.domainScale ?? 1)
-    || !same(a.domainSteps ?? DEFAULT_DOMAIN_STEPS, b.domainSteps ?? DEFAULT_DOMAIN_STEPS);
+    || !same(a.domainSteps ?? DEFAULT_DOMAIN_STEPS, b.domainSteps ?? DEFAULT_DOMAIN_STEPS)
+    || !same(a.emitters, b.emitters) || !same(a.obstacles, b.obstacles);
 }
 
 export function createSceneHistory({ limit = HISTORY_LIMIT, keyGroupMs = HISTORY_KEY_GROUP_MS, pointerStaleMs = HISTORY_POINTER_STALE_MS, now = () => performance.now() } = {}) {

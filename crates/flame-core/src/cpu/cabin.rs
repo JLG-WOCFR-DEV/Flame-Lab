@@ -144,8 +144,21 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(grid: &Grid) -> Self {
-        let cabin: Cabin =
+        let cabin = serde_json::from_str(include_str!("../../assets/native-cabin.json")).unwrap();
+        Self::from_cabin(grid, cabin)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn with_solids(grid: &Grid, solids: &[Solid]) -> Self {
+        let mut cabin: Cabin =
             serde_json::from_str(include_str!("../../assets/native-cabin.json")).unwrap();
+        assert_eq!(solids.len(), cabin.solids.len());
+        for (entry, solid) in cabin.solids.iter_mut().zip(solids) {
+            entry.solid = solid.clone();
+        }
+        Self::from_cabin(grid, cabin)
+    }
+
+    fn from_cabin(grid: &Grid, cabin: Cabin) -> Self {
         let n = grid.cell_count;
         let mut layout = Self {
             occupancy: vec![0; n],

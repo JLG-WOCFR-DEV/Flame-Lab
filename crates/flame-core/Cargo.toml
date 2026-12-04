@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+test-scene-preparation = []
+
 [dependencies]
 wgpu.workspace = true
 bytemuck.workspace = true

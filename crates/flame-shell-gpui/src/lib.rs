@@ -164,6 +164,7 @@ impl Shell {
         bench: Option<bench::Bench>,
     ) -> Result<(), String> {
         self.stop_show(false);
+        let profile_id = session::profile_for_document(&scene.document, self.studio.profile);
         let description = match scene.preview {
             Ok(plan) => {
                 let retained = plan
@@ -172,12 +173,12 @@ impl Shell {
                     .filter(|field| match field.as_str() {
                         "toolRadii" | "shortcutsEnabled" | "carriedPilot" => false,
                         "paddleSettings" | "paddleEquipped" => {
-                            !Metal::available(&scene.document, self.studio.profile)
+                            !Metal::available(&scene.document, profile_id)
                         }
                         "selectedTool" => {
                             let selected = &scene.document.value()["selectedTool"];
                             selected != Tool::selected(&scene.document).id()
-                                && Piece::equipped(&scene.document, self.studio.profile).is_none()
+                                && Piece::equipped(&scene.document, profile_id).is_none()
                         }
                         _ => true,
                     })
@@ -196,10 +197,10 @@ impl Shell {
                         patch: plan.render_overrides(&scene.document)?,
                     },
                     Command::Profile {
-                        id: self.studio.profile.into(),
+                        id: profile_id.into(),
                     },
                 ];
-                if let Some(piece) = Piece::equipped(&scene.document, self.studio.profile) {
+                if let Some(piece) = Piece::equipped(&scene.document, profile_id) {
                     profile.push(piece.place());
                 }
                 if let Some(v) = &mut self.viewport {
@@ -230,6 +231,7 @@ impl Shell {
         };
         self.release_scene(true);
         self.studio.admit(scene.document, scene.path);
+        self.studio.profile = profile_id;
         self.scene_aim = [0.; 2];
         self.pending_camera = None;
         self.camera_settle = None;

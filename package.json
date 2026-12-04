@@ -75,6 +75,7 @@
     "app:mobile": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-mobile.mjs",
     "app:a11y": "node scripts/test-app-a11y.mjs",
     "app:browser": "node scripts/test-app-browser.mjs",
+    "app:positions:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-scene-positions-browser.mjs",
     "app:wind:browser": "node scripts/test-app-wind-presets-browser.mjs",
     "app:spectacle:browser": "node scripts/test-app-spectacle-browser.mjs",
     "app:studio": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-studio.mjs",
@@ -153,7 +154,8 @@
     "palette:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c74-palette-browser.mjs",
     "studio:palette:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c84-palette-browser.mjs",
     "pyro-vj:check": "node --test scripts/refonte/c134-pyro-vj.mjs",
-    "pyro-vj:browser": "node scripts/refonte/c134-browser.mjs"
+    "pyro-vj:browser": "node scripts/refonte/c134-browser.mjs",
+    "app:restoration:browser": "node scripts/test-app-scene-restoration-browser.mjs"
   },
   "dependencies": {
     "dialkit": "1.4.3",

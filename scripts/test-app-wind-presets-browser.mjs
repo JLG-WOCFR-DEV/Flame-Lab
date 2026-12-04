@@ -84,7 +84,7 @@ try {
       const state = await read();
       assert.equal(state.writes.length, ++writeCount, `${name}: une écriture`);
       saved = state.writes.at(-1);
-      assert.equal(saved.version, 1);
+      assert.equal(saved.version, 2);
       assert.deepEqual(state.wind, saved.flow.wind);
       assert.deepEqual(state.pose, initial.pose);
       assert.deepEqual(state.view, initial.view);

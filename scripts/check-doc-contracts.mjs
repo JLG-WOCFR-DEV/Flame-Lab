@@ -33,7 +33,7 @@ assert.equal(status.backends.FlameCoreV2.planar2dEntry, 'flamme2d.html');
 assert.equal(status.backends.FlameCoreV2.perFrameReadback, false);
 assert.equal(status.backends.FlameCoreV2.effects, 'visual');
 assert.equal(status.legacyArchive.tag, 'legacy-final');
-assert.equal(status.formats.coreSceneDocumentSchema, 1);
+assert.equal(status.formats.coreSceneDocumentSchema, 2);
 assert.equal(Number((await text('src/core/persistence/sceneDocument.ts')).match(/SCENE_DOCUMENT_VERSION = (\d+) as const/)?.[1]), status.formats.coreSceneDocumentSchema);
 assert.equal(status.formats.buildManifestSchema, 1);
 assert.match(await text('scripts/build-provenance/identity.mjs'), /schemaVersion: 1/);
@@ -70,4 +70,4 @@ if (missingEvidence.length) {
   console.warn(`[docs:check] ${missingEvidence.length} preuves locales ignorées absentes (aucune qualification déduite) :`);
   for (const entry of missingEvidence) console.warn(`  - ${entry}`);
 }
-console.log(`[docs:check] ${docs.length} documents v2, version ${pkg.version}, schémas état 21/scène 1/build 1 et ${checked} liens vérifiés.`);
+console.log(`[docs:check] ${docs.length} documents v2, version ${pkg.version}, schémas état 21/scène ${status.formats.coreSceneDocumentSchema}/build 1 et ${checked} liens vérifiés.`);

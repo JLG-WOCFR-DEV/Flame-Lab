@@ -359,7 +359,7 @@
       "input": {
         "kind": "scene",
         "value": {
-          "version": 2,
+          "version": 3,
           "preset": "bois",
           "tier": "M",
           "combustion": {},

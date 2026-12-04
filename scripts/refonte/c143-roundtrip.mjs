@@ -10,7 +10,7 @@ const dir = mkdtempSync(join(tmpdir(), 'flame-c143-'));
 try {
   const output = join(dir, 'roundtrip.json');
   const documents = {};
-  for (const category of ['valid', 'legacy', 'neutral', 'edited', 'corrupt', 'share', 'autosave']) {
+  for (const category of ['valid', 'legacy', 'neutral', 'edited', 'corrupt', 'share', 'autosave', 'positions']) {
     const file = new URL(`../fixtures/scene-v1/${category}.json`, import.meta.url);
     for (const { id, expected } of JSON.parse(readFileSync(file, 'utf8')).cases) {
       if (expected.document) documents[id] = serializeSceneDocument(expected.document);

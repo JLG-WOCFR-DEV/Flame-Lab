@@ -117,3 +117,7 @@ pub use integration::CoreScene;
 pub(crate) mod catalogue;
 #[cfg(not(target_arch = "wasm32"))]
 pub use catalogue::{StudioDecor, studio_decors};
+#[cfg(not(target_arch = "wasm32"))]
+mod voxelize;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use integration::placed_recipe_props;

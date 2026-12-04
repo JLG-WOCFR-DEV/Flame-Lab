@@ -4,9 +4,9 @@ API publique : `index.ts`. Les paramètres décrivent des effets **visuels**.
 Ces helpers n'importent pas la façade, ne créent aucun renderer/device et
 n'installent ni timer, ni écouteur, ni sauvegarde dans la boucle de frame.
 
-## Document v1 et admission
+## Document v2 et admission
 
-Le document contient `version: 1`, `preset`, `combustion`, `flow`,
+Le document contient `version: 2`, `preset`, `combustion`, `flow`,
 `render`, `camera: { position, target, fov }` et `tier`. Le champ facultatif `domainScale` multiplie les trois dimensions physiques de la recette. Les valeurs acceptées sont 1, 1.15, 1.3, 1.5 et 2. Le format canonique omet la valeur 1, également utilisée pour les anciennes scènes. Le triplet facultatif `domainSteps` applique de −0,5 à 2 blocs de 16 cellules par quarts de bloc en largeur, hauteur et profondeur. Le format canonique omet le triplet nul. Les trois groupes sont
 des surcharges partielles de la recette, `{}` conservant celle-ci. Aucun champ
 de simulation, outil transitoire ou asset n'est exporté.
@@ -15,7 +15,7 @@ Exception (C75, C76) : les clés de rendu `fireGlow`, `fireGlowRadius`, `edgeFad
 `edgeFadeCells` et `sharpen` (`SCENE_RENDER_NEUTRAL`) sont toujours explicites
 dans un document validé. Absentes d'un document lu, elles prennent leur valeur
 neutre (gains à 0, largeurs par défaut du moteur), jamais celle de la recette :
-une scène enregistrée avant ces réglages garde son image. Le document reste v1.
+une scène enregistrée avant ces réglages garde son image.
 
 `createSceneDocument(preset = 'bois', tier = 'M')` crée le document initial ;
 il porte les valeurs de la recette pour ces cinq clés, si bien qu'une scène
@@ -30,11 +30,32 @@ Les bornes complètes sont exportées par `SCENE_PARAMETER_LIMITS`. Les entiers
 de rendu sont stricts ; les divisions et portes de l'effet ont un seuil non
 nul. La caméra accepte un FOV de 10 à 100°, des coordonnées de ±1 000 unités
 et une distance cible de 0,01 à 50 hauteurs de recette. JSON limité à 16 384
-caractères. Ce document n'est pas un bundle legacy `.flame-scene`.
+unités UTF-16. Les lecteurs refusent les clés dupliquées à toute profondeur.
 
-**Ordre d'intégration :** lire/valider le lien, sinon l'autosave, sinon créer le
-document par défaut ; traiter les erreurs ; ensuite seulement appeler
-`FlameCore.create({ canvas, preset: document.preset, tier: document.tier, domainScale: document.domainScale, domainSteps: document.domainSteps })`.
+### Positions de recette
+
+- `emitters` associe jusqu’à 8 identifiants de brosse de la recette à des
+  positions monde XYZ en mètres. Chaque position fixe l’origine `a` de la
+  brosse.
+- `obstacles` associe jusqu’à 64 identifiants à des positions monde XYZ en
+  mètres. `solide-N` identifie le solide de recette et son maillage associé.
+  `N` est son numéro dans le catalogue de référence à partir de zéro. Garder
+  cette correspondance lors de l’évolution du catalogue. La position fixe
+  l’ancre `a` du solide. `decor-piece` (Bois) et `decor-bougie` (Bougie)
+  fixent la position du groupe racine du décor assemblé.
+
+Les ancres respectent les bornes inclusives de la grille du document,
+avec `x ∈ [−largeur/2, largeur/2]`, `y ∈ [0, hauteur]` et
+`z ∈ [−profondeur/2, profondeur/2]`. La grille tient compte du tier, de
+`domainScale` et de `domainSteps`. Le déplacement conserve les dimensions
+et l’orientation de la forme d’origine. Le domaine délimite le masque.
+
+À la lecture, v1 produit un document v2 avec ses paramètres et les poses
+de recette. En v2, les maps absentes ou vides ont ce même effet. Les deux
+lecteurs omettent les maps vides et les écrivains émettent la version 2.
+
+**Ordre d'intégration**. Valider le lien ou l’autosave, résoudre les poses
+et préparer les masques déplacés, puis créer le moteur.
 Conserver le document logique côté UI et ses surcharges explicites, plutôt que
 les valeurs de rendu temporairement abaissées par le gouverneur de qualité.
 Un document corrompu n'est jamais transmis à un constructeur GPU.

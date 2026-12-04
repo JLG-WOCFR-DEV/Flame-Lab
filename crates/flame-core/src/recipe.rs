@@ -557,6 +557,8 @@ pub struct DocumentRecipe {
     pub recipe: Recipe,
     pub grid: Grid,
     pub retained: Vec<String>,
+    pub(crate) prop_positions: Option<Vec<crate::scene::PropMesh>>,
+    pub(crate) decor: Option<crate::scene::catalogue::PreparedDecor>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -593,7 +595,14 @@ impl DocumentRecipe {
         ))
     }
 
-    pub fn prepare(document: &crate::document::SceneDocument) -> Result<Self, String> {
+    /// Validate the combined settings edit without rebuilding the scene geometry.
+    pub fn validate_settings(document: &crate::document::SceneDocument) -> Result<(), String> {
+        let plan = Self::project_settings(document)?;
+        plan.recipe.validate()?;
+        crate::render::Render::validate_recipe(&plan.recipe)
+    }
+
+    fn project_settings(document: &crate::document::SceneDocument) -> Result<Self, String> {
         let doc = document.value();
         let mut recipe = native(document.preset())?;
         recipe.select_native(doc)?;
@@ -642,6 +651,8 @@ impl DocumentRecipe {
                     | "windOrientation"
                     | "domainScale"
                     | "domainSteps"
+                    | "emitters"
+                    | "obstacles"
             ) {
                 retained.push(key.clone());
             }
@@ -660,14 +671,68 @@ impl DocumentRecipe {
         } else {
             base
         };
-        recipe.validate()?;
-        crate::render::Render::validate_recipe(&recipe)?;
         Ok(Self {
             recipe,
             grid,
             retained,
+            prop_positions: None,
+            decor: None,
         })
     }
+
+    pub fn prepare(document: &crate::document::SceneDocument) -> Result<Self, String> {
+        let mut plan = Self::project_settings(document)?;
+        let doc = document.value();
+        let recipe = &mut plan.recipe;
+        if let Some(emitters) = doc["emitters"].as_object() {
+            for brush in &mut recipe.brushes {
+                if let Some(position) = emitters.get(&brush.id) {
+                    let position = xyz(position);
+                    move_capsule(&brush.shape, &mut brush.a, &mut brush.b, position);
+                }
+            }
+        }
+        let mut offsets = Vec::new();
+        if let Some(obstacles) = doc["obstacles"].as_object() {
+            offsets.resize(recipe.solids.len(), None);
+            for (index, solid) in recipe.solids.iter_mut().enumerate() {
+                if let Some(position) = obstacles.get(&format!("solide-{index}")) {
+                    let position = xyz(position);
+                    offsets[index] =
+                        Some(std::array::from_fn(|axis| position[axis] - solid.a[axis]));
+                    move_capsule(&solid.shape, &mut solid.a, &mut solid.b, position);
+                }
+            }
+        }
+        plan.prop_positions = if offsets.iter().any(Option::is_some) {
+            Some(crate::scene::placed_recipe_props(&recipe.id, &offsets)?)
+        } else {
+            None
+        };
+        plan.decor = document
+            .moved_decor()
+            .map(|decor| {
+                let position = xyz(&doc["obstacles"][format!("decor-{}", decor.id)]);
+                decor.prepare(&plan.grid, Some(position), plan.prop_positions.as_deref())
+            })
+            .transpose()?;
+        recipe.validate()?;
+        crate::render::Render::validate_recipe(recipe)?;
+        Ok(plan)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn xyz(value: &Value) -> [f64; 3] {
+    std::array::from_fn(|axis| value[axis].as_f64().expect("position validée"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn move_capsule(shape: &Shape, a: &mut [f64; 3], b: &mut [f64; 3], position: [f64; 3]) {
+    if *shape == Shape::Capsule {
+        *b = std::array::from_fn(|axis| b[axis] - a[axis] + position[axis]);
+    }
+    *a = position;
 }
 
 #[cfg(not(target_arch = "wasm32"))]

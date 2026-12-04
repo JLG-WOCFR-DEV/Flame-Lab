@@ -562,11 +562,11 @@ impl ManualTools {
         }
     }
 
-    fn corridor(&mut self, grid: &Grid) -> Result<&mut CorridorSession, String> {
+    fn corridor(&mut self, core: &Core) -> Result<&mut CorridorSession, String> {
         if let Some(corridor) = &mut self.corridor {
             Ok(corridor)
         } else {
-            Ok(self.corridor.insert(CorridorSession::new(grid.clone())?))
+            Ok(self.corridor.insert(core.corridor_session()?))
         }
     }
 
@@ -590,11 +590,11 @@ impl ManualTools {
     }
 
     fn steer_corridor(&mut self, core: &mut Core, movement: V3, dt: f64) -> Result<(), String> {
-        let grid = core.active_grid().ok_or("Cœur détruit")?;
+        core.active_grid().ok_or("Cœur détruit")?;
         let camera = core.studio_camera().ok_or("Caméra absente")?;
         let look = self.corridor_look;
         let pose = self
-            .corridor(grid)?
+            .corridor(core)?
             .steer_studio(&camera.pose, look, movement, dt)?;
         core.set_camera_pose(pose)
     }
@@ -678,7 +678,7 @@ impl ManualTools {
         document: &SceneDocument,
         scripted_tools: Option<&mut Self>,
     ) -> Result<bool, String> {
-        let grid = core.active_grid().ok_or("Cœur détruit")?;
+        core.active_grid().ok_or("Cœur détruit")?;
         let camera = core.studio_camera().ok_or("Caméra absente")?;
         let selected = Tool::selected(document);
         let mut brushes = Vec::new();
@@ -691,7 +691,7 @@ impl ManualTools {
             let trigger = self.carried_trigger();
             let pilot = selected == Tool::Carried && document.value()["carriedPilot"] != false;
             brushes =
-                self.corridor(grid)?
+                self.corridor(core)?
                     .sample_tool(&camera.pose, SIMULATION_DT, trigger, pilot)?;
         }
         let carried_firing = brushes

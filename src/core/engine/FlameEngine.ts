@@ -6,7 +6,7 @@ import type * as THREE from 'three/webgpu';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { DomainSteps, GridSpec, GridTier } from '../sim/gridSpec.ts';
 import type { FlameBrush, Vec3 } from '../sim/emitters.ts';
-import type { PresetId } from '../presets.ts';
+import type { FlamePreset, PresetId } from '../presets.ts';
 import type { ShowPosition } from '../show/session.ts';
 import type { FlameRenderParams } from '../render/flameShading.ts';
 import type { CombustionParams } from '../sim/combustion.ts';
@@ -17,6 +17,14 @@ import type { RenderProfileId } from '../renderProfiles.ts';
 import type { SpellAim, SpellId } from '../spells/grimoire.ts';
 import type { SpellBookState, SpellCastResult } from '../spells/book.ts';
 import type { MetalShape, PaddlePose, ScenePaddle } from '../ScenePaddle.ts';
+import type { PreparedFuel } from '../obstacles/contracts.ts';
+
+export interface PreparedRecipe {
+  readonly preset: FlamePreset;
+  readonly grid: GridSpec;
+  readonly mask?: Uint8Array;
+  readonly fuel?: PreparedFuel;
+}
 
 export interface FlameCoreOptions {
   canvas: HTMLCanvasElement;
@@ -24,6 +32,7 @@ export interface FlameCoreOptions {
   domainScale?: number;
   domainSteps?: DomainSteps;
   preset?: PresetId;
+  preparedRecipe?: PreparedRecipe;
   renderProfile?: RenderProfileId;
   maxPixelRatio?: number;
   onDeviceLost?: (message: string) => void;
@@ -175,6 +184,7 @@ export interface FlameEngine {
   /** C84: TSL only. Rebuild once on the current renderer, then call warmup(). */
   setMetalShape?(shape: MetalShape): void;
   configurePaddle?(preset: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose | null, domainScale?: number, steps?: DomainSteps): void;
+  configurePlacedRecipe?(recipe: PreparedRecipe, enabled: boolean, pose: PaddlePose | null, domainScale: number, steps: DomainSteps): void;
   readonly paddle?: Pick<ScenePaddle, 'mesh' | 'pose' | 'target' | 'targetAngle' | 'depthLimit' | 'setTarget'> | null;
   resetSimulation(): void;
   setDebugField?(field: 0 | 1 | 2): void;

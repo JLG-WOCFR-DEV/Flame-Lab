@@ -337,7 +337,7 @@
       "id": "fragment-version-document-inconnue",
       "input": {
         "kind": "hash",
-        "text": "#flame-core-v1=eyJ2ZXJzaW9uIjoyLCJwcmVzZXQiOiJib2lzIiwidGllciI6Ik0iLCJjb21idXN0aW9uIjp7fSwiZmxvdyI6e30sInJlbmRlciI6e30sImNhbWVyYSI6eyJwb3NpdGlvbiI6WzEuNzgsMC45MiwyLjI1XSwidGFyZ2V0IjpbMCwwLjY2LDBdLCJmb3YiOjQwfX0"
+        "text": "#flame-core-v1=eyJ2ZXJzaW9uIjozLCJwcmVzZXQiOiJib2lzIiwidGllciI6Ik0iLCJjb21idXN0aW9uIjp7fSwiZmxvdyI6e30sInJlbmRlciI6e30sImNhbWVyYSI6eyJwb3NpdGlvbiI6WzEuNzgsMC45MiwyLjI1XSwidGFyZ2V0IjpbMCwwLjY2LDBdLCJmb3YiOjQwfX0"
       },
       "expected": {
         "reject": {

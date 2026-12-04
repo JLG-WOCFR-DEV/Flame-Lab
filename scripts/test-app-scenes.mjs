@@ -6,9 +6,10 @@ import { transformWithOxc } from 'vite';
 import { parseAst } from 'rolldown/parseAst';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { STUDIO_SCENES, admitStudioScene, getStudioScene, studioSceneEditState, studioSceneUrl } from '../src/app/scenes/catalogue.ts';
+import { STUDIO_SCENES, admitStudioScene, getStudioScene, movedStudioScene, studioSceneEditState, studioSceneUrl, withoutStudioDecorAnchor } from '../src/app/scenes/catalogue.ts';
+import { hasScenePositions } from '../src/app/placedRecipe.ts';
 import { assembleDecor, disposeDecor } from '../src/app/scenes/decor.ts';
-import { createSceneSession } from '../src/app/scenes/session.ts';
+import { createSceneSession, prepareSceneDecor } from '../src/app/scenes/session.ts';
 import { applyStudioScene } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
 import { readStudioScene } from '../src/app/sceneState.ts';
@@ -141,7 +142,7 @@ if (process.argv.includes('--browser')) {
       const navigations = [];
       const context = {
         DEFAULT_DOMAIN_STEPS,
-        applyStudioScene, createSceneDocument, studioSceneEditState, studioSceneUrl, getPreset, presetSupportsPaddle,
+        applyStudioScene, createSceneDocument, studioSceneEditState, studioSceneUrl, withoutStudioDecorAnchor, getPreset, presetSupportsPaddle, movedStudioScene, hasScenePositions, withoutStudioDecorAnchor,
         saves: createSceneSaves(storage),
         // C123: leaving a decor only refocuses the undo history.
         settingsHistory: createSceneHistory(), sceneSlotKey, slotRevision, setHistoryNotice() {},
@@ -309,6 +310,33 @@ if (process.argv.includes('--browser')) {
       assert.deepEqual(count, { geometry: 1, material: 1 });
       session.dispose();
     }
+  });
+
+  test('C156a : un masque de décor déplacé arrivé après annulation ne remplace pas le dernier', async () => {
+    const scene = STUDIO_SCENES[0], core = fakeCore();
+    const grid = core.solverForTools.grid;
+    const older = new AbortController();
+    const root = model(), released = releaseCount(root);
+    const pending = deferred(), started = deferred();
+    const previous = prepareSceneDecor(scene, grid, older.signal, [0.1, 0.1, 0], {
+      load: async () => root,
+      mask: () => { started.resolve(); return pending.promise; },
+    });
+    await started.promise;
+    older.abort();
+    const currentMask = new Uint8Array(grid.cellCount).fill(255);
+    const current = await prepareSceneDecor(scene, grid, new AbortController().signal, [0.2, 0.2, 0], {
+      load: async () => model(), mask: async () => currentMask,
+    });
+    const session = createSceneSession(core);
+    try {
+      session.adopt(current);
+      pending.resolve(new Uint8Array(grid.cellCount));
+      await assert.rejects(previous, { name: 'AbortError' });
+      assert.deepEqual(released, { geometry: 1, material: 1 });
+      assert.deepEqual(core.props[0].position.toArray(), [0.2, 0.2, 0]);
+      assert.equal(core.mask, currentMask);
+    } finally { session.dispose(); }
   });
 
   test('retains the loaded model and mask on a structurally identical solver rebuild', async () => {

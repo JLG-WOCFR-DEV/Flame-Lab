@@ -284,7 +284,7 @@ impl VolumetricCore {
         if core.recipe.id == "cabane" {
             let cabin = crate::cabin::CabinGpu::new(
                 &core.device,
-                &core.grid,
+                (&core.grid, &core.recipe.solids),
                 &core.sim_uniform,
                 &core.mask,
                 &core.scalars,

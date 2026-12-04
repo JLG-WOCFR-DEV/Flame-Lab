@@ -22,6 +22,13 @@ pub(crate) enum Selection {
     Decor(String),
 }
 impl Selection {
+    fn for_document(document: &SceneDocument) -> Self {
+        document.moved_decor().map_or_else(
+            || Self::Recipe(document.preset().into()),
+            |decor| Self::Decor(decor.id.clone()),
+        )
+    }
+
     pub fn label(&self) -> &str {
         match self {
             Self::Recipe(id) => recipe::native_catalogue()
@@ -62,12 +69,21 @@ pub(crate) enum Edit {
     History(Direction),
 }
 
+pub(crate) fn profile_for_document<'a>(document: &SceneDocument, profile: &'a str) -> &'a str {
+    let value = document.value();
+    if profile == "basic" && (value.get("emitters").is_some() || value.get("obstacles").is_some()) {
+        "balanced"
+    } else {
+        profile
+    }
+}
+
 pub(crate) fn settings_commands(
     before: &SceneDocument,
     after: &SceneDocument,
 ) -> Result<Vec<Command>, String> {
     // Validate the combined C78 edit before either group reaches the core.
-    DocumentRecipe::prepare(after)?;
+    DocumentRecipe::validate_settings(after)?;
     let (mut simulation, render) = controls::delta(before, after);
     let wind_changed = ["gust", "windOrientation"]
         .into_iter()
@@ -125,7 +141,7 @@ pub(crate) struct Studio {
 
 impl Studio {
     pub fn new(document: SceneDocument) -> Self {
-        let selected = Selection::Recipe(document.preset().into());
+        let selected = Selection::for_document(&document);
         let positions = Slider::ALL.map(|slider| slider.position(&document));
         let slots = BTreeMap::from([(selected.clone(), Slot::new(document, None))]);
         Self {
@@ -179,7 +195,7 @@ impl Studio {
     }
 
     pub fn admit(&mut self, document: SceneDocument, path: Option<PathBuf>) {
-        self.selected = Selection::Recipe(document.preset().into());
+        self.selected = Selection::for_document(&document);
         self.positions = Slider::ALL.map(|slider| slider.position(&document));
         self.slots
             .insert(self.selected.clone(), Slot::new(document, path));
@@ -292,6 +308,10 @@ impl Studio {
                 return Ok(None);
             }
             Edit::Profile(id) => {
+                let effective = profile_for_document(self.document(), id);
+                let fallback = (effective != id)
+                    .then(|| "Les positions de cette scène requièrent un profil volumique.".into());
+                let id = effective;
                 if profile != id {
                     let command =
                         if profile == "basic" && Piece::equipped(self.document(), id).is_some() {
@@ -305,7 +325,7 @@ impl Studio {
                     apply(&[command])?;
                     self.profile = id;
                 }
-                return Ok(None);
+                return Ok(fallback);
             }
             Edit::Select(selection) => {
                 if selection == self.selected {
@@ -319,6 +339,7 @@ impl Studio {
                     &fallback
                 };
                 let wire = document.value().clone();
+                let profile = profile_for_document(document, profile);
                 let command = match &selection {
                     Selection::Recipe(_) => Command::RecipeDocument {
                         document: wire,
@@ -337,6 +358,7 @@ impl Studio {
                         .insert(selection.clone(), Slot::new(document.clone(), None));
                 }
                 self.selected = selection;
+                self.profile = profile;
                 return Ok(None);
             }
             _ => {}
@@ -453,6 +475,101 @@ mod tests {
 
     fn perform(studio: &mut Studio, edit: Edit) {
         studio.apply(edit, None, |_| Ok(())).unwrap();
+    }
+
+    #[test]
+    fn basic_profile_cannot_hide_authored_positions() {
+        let candle = controls::default_document("bougie", Tier::S, None).unwrap();
+        let mut authored = candle.value().clone();
+        authored["emitters"] = serde_json::json!({"meche": [0.034, 0.075, 0.018]});
+        authored["obstacles"] = serde_json::json!({"solide-0": [0.035, 0.025, 0.]});
+        let document = flame_core::document::parse(&authored.to_string()).unwrap();
+        assert_eq!(profile_for_document(&document, "basic"), "balanced");
+        assert_eq!(profile_for_document(&candle, "basic"), "basic");
+        let mut studio = Studio::new(document.clone());
+        studio
+            .apply(Edit::Profile("basic"), None, |commands| {
+                assert!(commands.is_empty(), "Basique perd les poses de la Bougie");
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(studio.profile, "balanced");
+        perform(&mut studio, Edit::Profile("detailed"));
+        studio
+            .apply(Edit::Profile("basic"), None, |commands| {
+                assert!(matches!(commands, [Command::Profile { id }] if id == "balanced"));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(studio.profile, "balanced");
+
+        perform(&mut studio, Edit::Select(Selection::Recipe("bois".into())));
+        perform(&mut studio, Edit::Profile("basic"));
+        assert_eq!(
+            studio.profile, "basic",
+            "Basique reste disponible sans pose"
+        );
+        studio
+            .apply(
+                Edit::Select(Selection::Recipe("bougie".into())),
+                None,
+                |commands| {
+                    assert!(
+                        matches!(commands, [Command::RecipeDocument { profile, document: wire }] if
+                    profile == "balanced" && wire == document.value())
+                    );
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert_eq!(studio.profile, "balanced");
+    }
+
+    #[test]
+    fn sliders_reuse_the_prepared_decor_mask() {
+        let initial = controls::default_document("bois", Tier::S, None).unwrap();
+        let mut authored = initial.value().clone();
+        authored["obstacles"] = serde_json::json!({"decor-piece": [0.21, 0.17, -0.15]});
+        let document = flame_core::document::parse(&authored.to_string()).unwrap();
+        let count = flame_core::scene::StudioDecor::preparation_count;
+        let before = count();
+        DocumentRecipe::prepare(&document).unwrap();
+        assert_eq!(count(), before + 1);
+
+        let mut studio = Studio::new(document);
+        let drag = studio.gestures.start();
+        for position in [10, 30, 42] {
+            studio
+                .apply(
+                    Edit::Slider(Slider::Smoke, position),
+                    Some(drag),
+                    |commands| {
+                        assert!(
+                            commands
+                                .iter()
+                                .any(|command| matches!(command, Command::Render { .. }))
+                        );
+                        Ok(())
+                    },
+                )
+                .unwrap();
+        }
+        assert_eq!(count(), before + 1, "le curseur doit réutiliser le masque");
+        studio
+            .apply(Edit::Grid(Tier::M), None, |commands| {
+                let [Command::Grid { document, .. }] = commands else {
+                    panic!("commande de grille attendue")
+                };
+                let document = flame_core::document::parse(&document.to_string()).unwrap();
+                DocumentRecipe::prepare(&document)?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            count(),
+            before + 2,
+            "la nouvelle grille doit préparer son masque"
+        );
     }
 
     #[test]

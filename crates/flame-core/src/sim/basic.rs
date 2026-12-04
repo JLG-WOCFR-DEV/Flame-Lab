@@ -154,6 +154,53 @@ impl Core {
         VolumetricCore::with_native_grid(device, queue, format, recipe, grid).map(Self::from_volume)
     }
 
+    pub fn with_document_plan(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        mut plan: recipe::DocumentRecipe,
+        decor: Option<&crate::scene::StudioDecor>,
+    ) -> Result<Self, String> {
+        if let Some(decor) = decor {
+            if decor.preset != plan.recipe.id
+                || plan
+                    .decor
+                    .as_ref()
+                    .is_some_and(|placed| placed.id != decor.id)
+            {
+                return Err("Le décor ne correspond pas au document".into());
+            }
+            if plan.decor.is_none() {
+                plan.decor =
+                    Some(decor.prepare(&plan.grid, None, plan.prop_positions.as_deref())?);
+            }
+        }
+        let volume =
+            VolumetricCore::with_native_grid(device, queue, format, plan.recipe, plan.grid)?;
+        if let Some(decor) = plan.decor {
+            let mut core = Self::from_volume(volume);
+            core.apply_prepared_decor(decor)?;
+            Ok(core)
+        } else {
+            let mut core = Self::from_volume(volume.with_recipe_scene()?);
+            if let Some(props) = plan.prop_positions {
+                core.set_props(&props)?;
+            }
+            Ok(core)
+        }
+    }
+
+    pub(crate) fn apply_prepared_decor(
+        &mut self,
+        decor: crate::scene::catalogue::PreparedDecor,
+    ) -> Result<(), String> {
+        self.volumetric_mut()?
+            .set_catalogue_obstacle_mask(&decor.mask)?;
+        self.set_props(&decor.props)?;
+        self.studio_decor = Some(decor.id);
+        Ok(())
+    }
+
     pub fn is_basic(&self) -> bool {
         self.basic.is_some()
     }
@@ -396,6 +443,16 @@ impl Core {
             .or_else(|| self.volumetric().map(|volume| &volume.grid))
     }
 
+    pub fn corridor_session(&self) -> Result<crate::session::CorridorSession, String> {
+        let (grid, recipe) = if let Some(basic) = &self.basic {
+            (&basic.grid, &basic.recipe)
+        } else {
+            let volume = self.volumetric().ok_or("Cœur détruit")?;
+            (&volume.grid, &volume.recipe)
+        };
+        crate::session::CorridorSession::with_recipe(grid.clone(), recipe)
+    }
+
     pub(crate) fn apply_document_grid(
         &mut self,
         document: &crate::document::SceneDocument,
@@ -426,7 +483,7 @@ impl Core {
     ) -> Result<(), String> {
         let plan = recipe::DocumentRecipe::prepare(document)?;
         if profile == "basic" {
-            if decor.is_some() {
+            if decor.is_some() || plan.decor.is_some() {
                 return Err("Profil Basique indisponible avec le masque du décor actif".into());
             }
         } else {
@@ -448,20 +505,13 @@ impl Core {
             .and_then(|basic| basic.decor)
             .or_else(|| self.volumetric().and_then(|volume| volume.decor_override));
         let haze = self.heat_haze_request();
-        let mut next = if let Some(decor) = decor {
-            decor.open_prepared(self.device.clone(), self.queue.clone(), self.format, plan)?
-        } else {
-            Self::from_volume(
-                VolumetricCore::with_native_grid(
-                    self.device.clone(),
-                    self.queue.clone(),
-                    self.format,
-                    plan.recipe,
-                    plan.grid,
-                )?
-                .with_recipe_scene()?,
-            )
-        };
+        let mut next = Self::with_document_plan(
+            self.device.clone(),
+            self.queue.clone(),
+            self.format,
+            plan,
+            decor,
+        )?;
         if next.recipe_id() == self.recipe_id() {
             let palettes = self
                 .basic
@@ -473,7 +523,6 @@ impl Core {
                 });
             next.volumetric_mut()?.restore_palettes(&palettes);
         }
-        next.studio_decor = decor.map(|decor| decor.id.clone());
         next.resize(size[0], size[1])?;
         if let Some(mode) = decor_light {
             next.set_decor_light(mode)?;

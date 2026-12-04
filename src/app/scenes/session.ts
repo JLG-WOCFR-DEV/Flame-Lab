@@ -1,6 +1,9 @@
 import type { Group, Mesh, Object3D } from 'three';
-import type { GridSpec } from '../../core/sim/gridSpec.ts';
-import type { PresetId } from '../../core/presets.ts';
+import { createGridSpec, type GridSpec } from '../../core/sim/gridSpec.ts';
+import type { Vec3 } from '../../core/sim/emitters.ts';
+import { getPreset, type PresetId } from '../../core/presets.ts';
+import { decorPositionId } from '../../core/persistence/scenePositions.ts';
+import type { SceneDocument } from '../../core/persistence/sceneDocument.ts';
 import { buildObstacleMask } from '../../core/obstacles/index.ts';
 import { disposeDecor } from './disposeDecor.ts';
 import type { StudioScene } from './catalogue.ts';
@@ -31,12 +34,45 @@ interface SceneDependencies {
   mask: (grid: GridSpec, floor: readonly [number, number, number], meshes: readonly Mesh[], signal: AbortSignal) => Promise<Uint8Array>;
 }
 
+const sceneDependencies = { load: loadSceneModel, mask: buildObstacleMask };
+type PreparedDecor = { scene: StudioScene; grid: GridSpec; decor: Group; mask: Uint8Array };
+
+export async function prepareSceneDecor(scene: StudioScene, grid: GridSpec, signal: AbortSignal, position?: Vec3, dependencies: SceneDependencies = sceneDependencies): Promise<PreparedDecor> {
+  let pending = await dependencies.load(scene.asset, signal);
+  try {
+    signal.throwIfAborted();
+    const { assembleDecor } = await import('./decor.ts');
+    signal.throwIfAborted();
+    const assembled = assembleDecor(pending, scene);
+    pending = assembled.root;
+    if (position) pending.position.set(...position);
+    const mask = await dependencies.mask(grid, [0, 0, 0], assembled.meshes, signal);
+    signal.throwIfAborted();
+    return { scene, grid, decor: pending, mask };
+  } catch (error) {
+    disposeDecor(pending);
+    throw error;
+  }
+}
+
+function sameGrid(a: GridSpec, b: GridSpec): boolean {
+  return a.cellSize === b.cellSize && a.dims.every((dim, axis) => dim === b.dims[axis]);
+}
+
+export async function prepareMovedDecor(scene: StudioScene | null, document: SceneDocument, signal: AbortSignal) {
+  const position = scene && document.obstacles?.[decorPositionId(scene.id)];
+  if (!scene || !position) return undefined;
+  const preset = getPreset(document.preset);
+  const grid = createGridSpec(document.tier, preset.worldHeight * (document.domainScale ?? 1), preset.aspect, document.domainSteps);
+  return prepareSceneDecor(scene, grid, signal, position);
+}
+
 /** One structural build, never a metrics/frame subscription; no renderer/device. */
-export function createSceneSession(core: SceneCore, dependencies: SceneDependencies = { load: loadSceneModel, mask: buildObstacleMask }) {
+export function createSceneSession(core: SceneCore, dependencies: SceneDependencies = sceneDependencies) {
   let revision = 0;
   let disposed = false;
   let controller: AbortController | undefined;
-  let active: { scene: StudioScene; grid: GridSpec; decor: Group; mask: Uint8Array } | undefined;
+  let active: PreparedDecor | undefined;
   let restoreFloor: (() => void) | undefined;
   const clear = () => {
     revision++;
@@ -64,9 +100,17 @@ export function createSceneSession(core: SceneCore, dependencies: SceneDependenc
     reattach(scene: StudioScene): boolean {
       if (disposed || active?.scene !== scene || core.presetId !== scene.preset) return false;
       const grid = core.solverForTools.grid;
-      if (active.grid.cellSize !== grid.cellSize || !active.grid.dims.every((dim, axis) => dim === grid.dims[axis])) return false;
+      if (!sameGrid(active.grid, grid)) return false;
       attach(active.decor, active.mask);
       return true;
+    },
+    adopt(next: PreparedDecor): void {
+      if (disposed || core.presetId !== next.scene.preset || !sameGrid(core.solverForTools.grid, next.grid)) {
+        throw new Error('Décor préparé pour une autre scène.');
+      }
+      clear();
+      attach(next.decor, next.mask);
+      active = next;
     },
     clear: () => { if (!disposed) clear(); },
     async load(scene: StudioScene | null, signal?: AbortSignal): Promise<boolean> {
@@ -80,20 +124,14 @@ export function createSceneSession(core: SceneCore, dependencies: SceneDependenc
       const abort = () => request.abort();
       signal?.addEventListener('abort', abort, { once: true });
       if (signal?.aborted) abort();
-      let pending: Group | undefined;
+      let pending: PreparedDecor | undefined;
       const current = () => !disposed && !request.signal.aborted && ticket === revision
         && core.solverForTools.grid === grid && core.presetId === scene.preset;
       try {
-        pending = await dependencies.load(scene.asset, request.signal);
+        pending = await prepareSceneDecor(scene, grid, request.signal, undefined, dependencies);
         if (!current()) return false;
-        const { assembleDecor } = await import('./decor.ts');
-        if (!current()) return false;
-        const assembled = assembleDecor(pending, scene);
-        pending = assembled.root;
-        const mask = await dependencies.mask(grid, [0, 0, 0], assembled.meshes, request.signal);
-        if (!current()) return false;
-        attach(pending, mask);
-        active = { scene, grid, decor: pending, mask };
+        attach(pending.decor, pending.mask);
+        active = pending;
         pending = undefined;
         return true;
       } catch (error) {
@@ -102,7 +140,7 @@ export function createSceneSession(core: SceneCore, dependencies: SceneDependenc
         throw error;
       } finally {
         signal?.removeEventListener('abort', abort);
-        if (pending) disposeDecor(pending);
+        if (pending) disposeDecor(pending.decor);
       }
     },
     dispose() { if (!disposed) { clear(); disposed = true; } },

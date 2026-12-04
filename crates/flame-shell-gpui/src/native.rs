@@ -12,9 +12,7 @@ use crate::{
     spectacle,
 };
 use flame_core::session::{Command, Playback, Score, Session};
-use flame_core::{
-    grid::Tier, recipe::DocumentRecipe, render::CameraPose, scene::CoreScene, sim::Core,
-};
+use flame_core::{grid::Tier, recipe::DocumentRecipe, render::CameraPose, sim::Core};
 use gpui::Window;
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, rc::Retained};
 use objc2_app_kit::{NSApplication, NSView, NSWindowOrderingMode};
@@ -112,14 +110,7 @@ fn build_core(
     size: [u32; 2],
     reference_bench: bool,
 ) -> Result<Core, String> {
-    let mut core = Core::with_native_grid(device, queue, FORMAT, plan.recipe, plan.grid)?;
-    core.volumetric_mut()?.scene = Some(CoreScene::new(
-        &core.device,
-        &core.queue,
-        core.recipe_id(),
-        core.render.size(),
-    )?);
-    core.bind_scene()?;
+    let mut core = Core::with_document_plan(device, queue, FORMAT, plan, None)?;
     use flame_core::render::decor_light::DecorLightMode;
     let mode = match std::env::var("FLAME_DECOR_LIGHT").as_deref() {
         Ok("point") => Some(DecorLightMode::Point),

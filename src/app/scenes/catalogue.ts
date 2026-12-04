@@ -1,5 +1,6 @@
 import type { CameraPose } from '../../core/FlameCore.ts';
-import { createSceneDocument, serializeSceneDocument, validateSceneDocument, type SceneDocument } from '../../core/persistence/index.ts';
+import { createSceneDocument, parseSceneDocument, serializeSceneDocument, validateSceneDocument, type SceneDocument } from '../../core/persistence/index.ts';
+import { decorPositionId, positionableDecor } from '../../core/persistence/scenePositions.ts';
 import type { PresetId } from '../../core/presets.ts';
 import { GRID_TIERS, type GridTier } from '../../core/sim/gridSpec.ts';
 import type { Vec3 } from '../../core/sim/emitters.ts';
@@ -30,7 +31,7 @@ export function getStudioScene(id: string | null): StudioScene | null {
   return STUDIO_SCENES.find((scene) => scene.id === id) ?? null;
 }
 
-/** The id lives in the query only; C6's document remains version 1. */
+/** The query also identifies catalogue scenes with their default pose. */
 export function studioSceneUrl(baseUrl: string, scene: StudioScene | null, preset: PresetId, tier: GridTier): string {
   const url = new URL(baseUrl);
   if (scene) url.searchParams.set('scene', scene.id);
@@ -48,13 +49,30 @@ export function studioSceneEditState(scene: StudioScene | null, autosave: SceneD
 export function ownsAutosave(state: unknown, scene: StudioScene, document: SceneDocument): boolean {
   if (!state || typeof state !== 'object' || !('studioSceneEdit' in state)) return false;
   const edit = state.studioSceneEdit;
-  return !!edit && typeof edit === 'object' && 'id' in edit && edit.id === scene.id
-    && 'autosave' in edit && edit.autosave === serializeSceneDocument(document);
+  if (!edit || typeof edit !== 'object' || !('id' in edit) || edit.id !== scene.id
+    || !('autosave' in edit) || typeof edit.autosave !== 'string') return false;
+  try { return serializeSceneDocument(parseSceneDocument(edit.autosave)) === serializeSceneDocument(document); }
+  catch { return false; }
+}
+
+export function movedStudioScene(document: SceneDocument): StudioScene | null {
+  const id = positionableDecor(document.preset);
+  return id && document.obstacles?.[decorPositionId(id)] ? getStudioScene(id) : null;
+}
+
+export function withoutStudioDecorAnchor(document: SceneDocument): SceneDocument {
+  const scene = movedStudioScene(document);
+  if (!scene) return document;
+  const obstacles = { ...document.obstacles };
+  delete obstacles[decorPositionId(scene.id)];
+  return validateSceneDocument({ ...document, obstacles });
 }
 
 /** A new catalogue entry uses its defaults. An edited entry may recover its own save. */
 export function admitStudioScene(url: string, fallback: SceneDocument, entryState?: unknown): { document: SceneDocument; scene: StudioScene | null; message: string } {
   const parsed = new URL(url);
+  const moved = movedStudioScene(fallback);
+  if (moved) return { document: fallback, scene: moved, message: '' };
   const id = parsed.searchParams.get('scene');
   const scene = getStudioScene(id);
   if (!scene) return { document: fallback, scene: null, message: id === null ? '' : 'Scène inconnue. Recette visuelle chargée.' };

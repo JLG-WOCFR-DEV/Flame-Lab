@@ -1,0 +1,2413 @@
+{
+  "version": 2,
+  "category": "positions",
+  "cases": [
+    {
+      "id": "v2-neutre",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "v2-maps-vides",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "emitters": {},
+          "obstacles": {}
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "v2-foyers-et-solide",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "emitters": {
+            "buche-2": [
+              0.15,
+              0.3,
+              -0.1
+            ],
+            "buche-0": [
+              0.2,
+              0.15,
+              0.25
+            ]
+          },
+          "obstacles": {
+            "solide-1": [
+              0.25,
+              0.2,
+              0.1
+            ]
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "emitters": {
+            "buche-0": [
+              0.2,
+              0.15,
+              0.25
+            ],
+            "buche-2": [
+              0.15,
+              0.3,
+              -0.1
+            ]
+          },
+          "obstacles": {
+            "solide-1": [
+              0.25,
+              0.2,
+              0.1
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "v2-decor",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "obstacles": {
+            "decor-piece": [
+              0.1,
+              0.12,
+              -0.2
+            ]
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "obstacles": {
+            "decor-piece": [
+              0.1,
+              0.12,
+              -0.2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "v2-cabane-bois-deplace",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "cabane",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.95,
+              1.15,
+              2.45
+            ],
+            "target": [
+              0,
+              0.55,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "S",
+          "emitters": {
+            "allumage": [
+              -0.48,
+              0.15,
+              0.35
+            ]
+          },
+          "obstacles": {
+            "solide-1": [
+              -0.78,
+              0.2,
+              0.35
+            ]
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 2,
+          "preset": "cabane",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.95,
+              1.15,
+              2.45
+            ],
+            "target": [
+              0,
+              0.55,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "S",
+          "emitters": {
+            "allumage": [
+              -0.48,
+              0.15,
+              0.35
+            ]
+          },
+          "obstacles": {
+            "solide-1": [
+              -0.78,
+              0.2,
+              0.35
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "v2-couloir-caisse-deplacee",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "couloir",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 6,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              -2.4,
+              1.5,
+              -0.2
+            ],
+            "target": [
+              -1.4,
+              1.45,
+              -0.2
+            ],
+            "fov": 70
+          },
+          "tier": "S",
+          "obstacles": {
+            "solide-15": [
+              -1.4,
+              0.43,
+              -0.4
+            ]
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 2,
+          "preset": "couloir",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 6,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              -2.4,
+              1.5,
+              -0.2
+            ],
+            "target": [
+              -1.4,
+              1.45,
+              -0.2
+            ],
+            "fov": 70
+          },
+          "tier": "S",
+          "obstacles": {
+            "solide-15": [
+              -1.4,
+              0.43,
+              -0.4
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "v2-bords-inclusifs",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "emitters": {
+            "buche-0": [
+              -0.9,
+              1.8,
+              0.9
+            ]
+          },
+          "obstacles": {
+            "solide-0": [
+              0.9,
+              0,
+              -0.9
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "out-of-range",
+          "path": "emitters.buche-0[0]"
+        }
+      }
+    },
+    {
+      "id": "v2-bords-domaine-etendu",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "domainScale": 2,
+          "domainSteps": [
+            1,
+            1,
+            1
+          ],
+          "emitters": {
+            "buche-0": [
+              -1.125,
+              4.05,
+              1.125
+            ]
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "domainSteps": [
+            1,
+            1,
+            1
+          ],
+          "domainScale": 2,
+          "emitters": {
+            "buche-0": [
+              -1.125,
+              4.05,
+              1.125
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "v2-bord-domaine-retreci",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "domainSteps": [
+            -0.5,
+            0,
+            0
+          ],
+          "emitters": {
+            "buche-0": [
+              0.9,
+              0.4,
+              0
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "out-of-range",
+          "path": "emitters.buche-0[0]"
+        }
+      }
+    },
+    {
+      "id": "v2-hauteur-hors-domaine",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "emitters": {
+            "buche-0": [
+              0,
+              -0.001,
+              0
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "out-of-range",
+          "path": "emitters.buche-0[1]"
+        }
+      }
+    },
+    {
+      "id": "v2-profondeur-hors-domaine",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "obstacles": {
+            "solide-2": [
+              0,
+              0.3,
+              0.901
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "out-of-range",
+          "path": "obstacles.solide-2[2]"
+        }
+      }
+    },
+    {
+      "id": "v2-foyer-etranger",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "emitters": {
+            "meche": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-key",
+          "path": "emitters"
+        }
+      }
+    },
+    {
+      "id": "v2-solide-etranger",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "obstacles": {
+            "solide-3": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-key",
+          "path": "obstacles"
+        }
+      }
+    },
+    {
+      "id": "v2-decor-etranger",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "obstacles": {
+            "decor-bougie": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-key",
+          "path": "obstacles"
+        }
+      }
+    },
+    {
+      "id": "v2-cle-prototype",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "obstacles": {
+            "__proto__": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-key",
+          "path": "obstacles"
+        }
+      }
+    },
+    {
+      "id": "v2-foyers-trop-nombreux",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "emitters": {
+            "solide-0": [
+              0,
+              0,
+              0
+            ],
+            "solide-1": [
+              0,
+              0,
+              0
+            ],
+            "solide-2": [
+              0,
+              0,
+              0
+            ],
+            "solide-3": [
+              0,
+              0,
+              0
+            ],
+            "solide-4": [
+              0,
+              0,
+              0
+            ],
+            "solide-5": [
+              0,
+              0,
+              0
+            ],
+            "solide-6": [
+              0,
+              0,
+              0
+            ],
+            "solide-7": [
+              0,
+              0,
+              0
+            ],
+            "solide-8": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "out-of-range",
+          "path": "emitters"
+        }
+      }
+    },
+    {
+      "id": "v2-solides-trop-nombreux",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "obstacles": {
+            "solide-0": [
+              0,
+              0,
+              0
+            ],
+            "solide-1": [
+              0,
+              0,
+              0
+            ],
+            "solide-2": [
+              0,
+              0,
+              0
+            ],
+            "solide-3": [
+              0,
+              0,
+              0
+            ],
+            "solide-4": [
+              0,
+              0,
+              0
+            ],
+            "solide-5": [
+              0,
+              0,
+              0
+            ],
+            "solide-6": [
+              0,
+              0,
+              0
+            ],
+            "solide-7": [
+              0,
+              0,
+              0
+            ],
+            "solide-8": [
+              0,
+              0,
+              0
+            ],
+            "solide-9": [
+              0,
+              0,
+              0
+            ],
+            "solide-10": [
+              0,
+              0,
+              0
+            ],
+            "solide-11": [
+              0,
+              0,
+              0
+            ],
+            "solide-12": [
+              0,
+              0,
+              0
+            ],
+            "solide-13": [
+              0,
+              0,
+              0
+            ],
+            "solide-14": [
+              0,
+              0,
+              0
+            ],
+            "solide-15": [
+              0,
+              0,
+              0
+            ],
+            "solide-16": [
+              0,
+              0,
+              0
+            ],
+            "solide-17": [
+              0,
+              0,
+              0
+            ],
+            "solide-18": [
+              0,
+              0,
+              0
+            ],
+            "solide-19": [
+              0,
+              0,
+              0
+            ],
+            "solide-20": [
+              0,
+              0,
+              0
+            ],
+            "solide-21": [
+              0,
+              0,
+              0
+            ],
+            "solide-22": [
+              0,
+              0,
+              0
+            ],
+            "solide-23": [
+              0,
+              0,
+              0
+            ],
+            "solide-24": [
+              0,
+              0,
+              0
+            ],
+            "solide-25": [
+              0,
+              0,
+              0
+            ],
+            "solide-26": [
+              0,
+              0,
+              0
+            ],
+            "solide-27": [
+              0,
+              0,
+              0
+            ],
+            "solide-28": [
+              0,
+              0,
+              0
+            ],
+            "solide-29": [
+              0,
+              0,
+              0
+            ],
+            "solide-30": [
+              0,
+              0,
+              0
+            ],
+            "solide-31": [
+              0,
+              0,
+              0
+            ],
+            "solide-32": [
+              0,
+              0,
+              0
+            ],
+            "solide-33": [
+              0,
+              0,
+              0
+            ],
+            "solide-34": [
+              0,
+              0,
+              0
+            ],
+            "solide-35": [
+              0,
+              0,
+              0
+            ],
+            "solide-36": [
+              0,
+              0,
+              0
+            ],
+            "solide-37": [
+              0,
+              0,
+              0
+            ],
+            "solide-38": [
+              0,
+              0,
+              0
+            ],
+            "solide-39": [
+              0,
+              0,
+              0
+            ],
+            "solide-40": [
+              0,
+              0,
+              0
+            ],
+            "solide-41": [
+              0,
+              0,
+              0
+            ],
+            "solide-42": [
+              0,
+              0,
+              0
+            ],
+            "solide-43": [
+              0,
+              0,
+              0
+            ],
+            "solide-44": [
+              0,
+              0,
+              0
+            ],
+            "solide-45": [
+              0,
+              0,
+              0
+            ],
+            "solide-46": [
+              0,
+              0,
+              0
+            ],
+            "solide-47": [
+              0,
+              0,
+              0
+            ],
+            "solide-48": [
+              0,
+              0,
+              0
+            ],
+            "solide-49": [
+              0,
+              0,
+              0
+            ],
+            "solide-50": [
+              0,
+              0,
+              0
+            ],
+            "solide-51": [
+              0,
+              0,
+              0
+            ],
+            "solide-52": [
+              0,
+              0,
+              0
+            ],
+            "solide-53": [
+              0,
+              0,
+              0
+            ],
+            "solide-54": [
+              0,
+              0,
+              0
+            ],
+            "solide-55": [
+              0,
+              0,
+              0
+            ],
+            "solide-56": [
+              0,
+              0,
+              0
+            ],
+            "solide-57": [
+              0,
+              0,
+              0
+            ],
+            "solide-58": [
+              0,
+              0,
+              0
+            ],
+            "solide-59": [
+              0,
+              0,
+              0
+            ],
+            "solide-60": [
+              0,
+              0,
+              0
+            ],
+            "solide-61": [
+              0,
+              0,
+              0
+            ],
+            "solide-62": [
+              0,
+              0,
+              0
+            ],
+            "solide-63": [
+              0,
+              0,
+              0
+            ],
+            "solide-64": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "out-of-range",
+          "path": "obstacles"
+        }
+      }
+    },
+    {
+      "id": "v2-position-courte",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "emitters": {
+            "buche-0": [
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "vec3-required",
+          "path": "emitters.buche-0"
+        }
+      }
+    },
+    {
+      "id": "v2-coordonnee-texte",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "obstacles": {
+            "solide-0": [
+              0,
+              "0",
+              0
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "finite-number-required",
+          "path": "obstacles.solide-0[1]"
+        }
+      }
+    },
+    {
+      "id": "v2-obstacles-nuls",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "obstacles": null
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "object-required",
+          "path": "obstacles"
+        }
+      }
+    },
+    {
+      "id": "v2-foyers-tableau",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "emitters": []
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "object-required",
+          "path": "emitters"
+        }
+      }
+    },
+    {
+      "id": "v2-version-inconnue",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 3,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "emitters": {
+            "buche-2": [
+              0.15,
+              0.3,
+              -0.1
+            ],
+            "buche-0": [
+              0.2,
+              0.15,
+              0.25
+            ]
+          },
+          "obstacles": {
+            "solide-1": [
+              0.25,
+              0.2,
+              0.1
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-version",
+          "path": "version"
+        }
+      }
+    },
+    {
+      "id": "v1-avec-foyers-v2",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "emitters": {
+            "buche-2": [
+              0.15,
+              0.3,
+              -0.1
+            ],
+            "buche-0": [
+              0.2,
+              0.15,
+              0.25
+            ]
+          },
+          "obstacles": {
+            "solide-1": [
+              0.25,
+              0.2,
+              0.1
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-key",
+          "path": "document"
+        }
+      }
+    },
+    {
+      "id": "v1-avec-obstacles-v2",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "obstacles": {
+            "decor-piece": [
+              0.1,
+              0.12,
+              -0.2
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-key",
+          "path": "document"
+        }
+      }
+    },
+    {
+      "id": "v1-migre-avec-reglages",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {
+            "wind": [
+              -1,
+              0,
+              2
+            ]
+          },
+          "render": {
+            "exposure": 3
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {
+            "wind": [
+              -1,
+              0,
+              2
+            ]
+          },
+          "render": {
+            "exposure": 3,
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "v2-coordonnee-infinie",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":2,\"preset\":\"bois\",\"combustion\":{\"oxygenDemand\":0,\"sootFormation\":0,\"oxygenMix\":0},\"flow\":{},\"render\":{\"fireGlow\":0.25,\"fireGlowRadius\":14,\"edgeFade\":1,\"edgeFadeCells\":10,\"sharpen\":1,\"multiScatter\":0,\"detailOctaves\":1,\"lightUpdateStride\":1,\"floorShadow\":0},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40},\"tier\":\"M\",\"emitters\":{\"buche-2\":[0.15,1e309,-0.1],\"buche-0\":[0.2,0.15,0.25]},\"obstacles\":{\"solide-1\":[0.25,0.2,0.1]}}"
+      },
+      "expected": {
+        "reject": {
+          "code": "finite-number-required",
+          "path": "emitters.buche-2[1]"
+        }
+      }
+    },
+    {
+      "id": "v2-id-duplique",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":2,\"preset\":\"bois\",\"combustion\":{\"oxygenDemand\":0,\"sootFormation\":0,\"oxygenMix\":0},\"flow\":{},\"render\":{\"fireGlow\":0.25,\"fireGlowRadius\":14,\"edgeFade\":1,\"edgeFadeCells\":10,\"sharpen\":1,\"multiScatter\":0,\"detailOctaves\":1,\"lightUpdateStride\":1,\"floorShadow\":0},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40},\"tier\":\"M\",\"emitters\":{\"buche-2\":[0.15,0.3,-0.1],\"buche-0\":[0.2,0.15,0.25]},\"obstacles\":{\"solide-1\":[0,0,0],\"solide-\\u0031\":[0.25,0.2,0.1]}}"
+      },
+      "expected": {
+        "reject": {
+          "code": "duplicate-key",
+          "path": "obstacles"
+        }
+      }
+    },
+    {
+      "id": "v2-groupe-duplique",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":2,\"preset\":\"bois\",\"combustion\":{\"oxygenDemand\":0,\"sootFormation\":0,\"oxygenMix\":0},\"flow\":{},\"render\":{\"fireGlow\":0.25,\"fireGlowRadius\":14,\"edgeFade\":1,\"edgeFadeCells\":10,\"sharpen\":1,\"multiScatter\":0,\"detailOctaves\":1,\"lightUpdateStride\":1,\"floorShadow\":0},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40},\"tier\":\"M\",\"emitters\":{},\"emitters\":{\"buche-2\":[0.15,0.3,-0.1],\"buche-0\":[0.2,0.15,0.25]},\"obstacles\":{\"solide-1\":[0.25,0.2,0.1]}}"
+      },
+      "expected": {
+        "reject": {
+          "code": "duplicate-key",
+          "path": "document"
+        }
+      }
+    },
+    {
+      "id": "v2-texte-volumineux",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":2,\"preset\":\"bois\",\"combustion\":{\"oxygenDemand\":0,\"sootFormation\":0,\"oxygenMix\":0},\"flow\":{},\"render\":{\"fireGlow\":0.25,\"fireGlowRadius\":14,\"edgeFade\":1,\"edgeFadeCells\":10,\"sharpen\":1,\"multiScatter\":0,\"detailOctaves\":1,\"lightUpdateStride\":1,\"floorShadow\":0},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40},\"tier\":\"M\",\"emitters\":{\"buche-2\":[0.15,0.3,-0.1],\"buche-0\":[0.2,0.15,0.25]},\"obstacles\":{\"solide-1\":[0.25,0.2,0.1]}}",
+        "suffix": {
+          "unit": " ",
+          "count": 16384
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "json-size",
+          "path": "JSON"
+        }
+      }
+    },
+    {
+      "id": "v2-json-tronque",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":2,\"preset\":\"bois\",\"combustion\":{\"oxygenDemand\":0,\"sootFormation\":0,\"oxygenMix\":0},\"flow\":{},\"render\":{\"fireGlow\":0.25,\"fireGlowRadius\":14,\"edgeFade\":1,\"edgeFadeCells\":10,\"sharpen\":1,\"multiScatter\":0,\"detailOctaves\":1,\"lightUpdateStride\":1,\"floorShadow\":0},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40},\"tier\":\"M\",\"emitters\":{\"buche-2\":[0.15,0.3,-0.1],\"buche-0\":[0.2,0.15,0.25]},\"obstacles\":{\"solide-1\":[0.25,0.2,0.1]}"
+      },
+      "expected": {
+        "reject": {
+          "code": "json-syntax",
+          "path": "JSON"
+        }
+      }
+    },
+    {
+      "id": "v2-lien-transport-v1",
+      "input": {
+        "kind": "url",
+        "text": "https://studio.example/index.html#flame-core-v1=eyJ2ZXJzaW9uIjoyLCJwcmVzZXQiOiJib2lzIiwiY29tYnVzdGlvbiI6eyJveHlnZW5EZW1hbmQiOjAsInNvb3RGb3JtYXRpb24iOjAsIm94eWdlbk1peCI6MH0sImZsb3ciOnt9LCJyZW5kZXIiOnsiZmlyZUdsb3ciOjAuMjUsImZpcmVHbG93UmFkaXVzIjoxNCwiZWRnZUZhZGUiOjEsImVkZ2VGYWRlQ2VsbHMiOjEwLCJzaGFycGVuIjoxLCJtdWx0aVNjYXR0ZXIiOjAsImRldGFpbE9jdGF2ZXMiOjEsImxpZ2h0VXBkYXRlU3RyaWRlIjoxLCJmbG9vclNoYWRvdyI6MH0sImNhbWVyYSI6eyJwb3NpdGlvbiI6WzEuNzgsMC45MiwyLjI1XSwidGFyZ2V0IjpbMCwwLjY2LDBdLCJmb3YiOjQwfSwidGllciI6Ik0iLCJvYnN0YWNsZXMiOnsiZGVjb3ItcGllY2UiOlswLjEsMC4xMiwtMC4yXX19"
+      },
+      "expected": {
+        "document": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "obstacles": {
+            "decor-piece": [
+              0.1,
+              0.12,
+              -0.2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "v2-autosave-cle-v1",
+      "input": {
+        "kind": "autosave",
+        "entries": {
+          "flame-core:scene:v1": "{\"version\":2,\"preset\":\"bois\",\"combustion\":{\"oxygenDemand\":0,\"sootFormation\":0,\"oxygenMix\":0},\"flow\":{},\"render\":{\"fireGlow\":0.25,\"fireGlowRadius\":14,\"edgeFade\":1,\"edgeFadeCells\":10,\"sharpen\":1,\"multiScatter\":0,\"detailOctaves\":1,\"lightUpdateStride\":1,\"floorShadow\":0},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40},\"tier\":\"M\",\"emitters\":{\"buche-2\":[0.15,0.3,-0.1],\"buche-0\":[0.2,0.15,0.25]},\"obstacles\":{\"solide-1\":[0.25,0.2,0.1]}}"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "emitters": {
+            "buche-0": [
+              0.2,
+              0.15,
+              0.25
+            ],
+            "buche-2": [
+              0.15,
+              0.3,
+              -0.1
+            ]
+          },
+          "obstacles": {
+            "solide-1": [
+              0.25,
+              0.2,
+              0.1
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "v2-slot-prioritaire-sur-autosave-v1",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-studio:scene:v1:preset:bois": "{\"version\":1,\"revision\":{\"time\":12,\"tab\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"document\":{\"version\":2,\"preset\":\"bois\",\"combustion\":{\"oxygenDemand\":0,\"sootFormation\":0,\"oxygenMix\":0},\"flow\":{},\"render\":{\"fireGlow\":0.25,\"fireGlowRadius\":14,\"edgeFade\":1,\"edgeFadeCells\":10,\"sharpen\":1,\"multiScatter\":0,\"detailOctaves\":1,\"lightUpdateStride\":1,\"floorShadow\":0},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40},\"tier\":\"M\",\"emitters\":{\"buche-2\":[0.15,0.3,-0.1],\"buche-0\":[0.2,0.15,0.25]},\"obstacles\":{\"solide-1\":[0.25,0.2,0.1]}}}",
+          "flame-core:scene:v1": "{\"version\":1,\"preset\":\"bois\",\"combustion\":{\"oxygenDemand\":0,\"sootFormation\":0,\"oxygenMix\":0},\"flow\":{},\"render\":{\"fireGlow\":0.25,\"fireGlowRadius\":14,\"edgeFade\":1,\"edgeFadeCells\":10,\"sharpen\":1,\"multiScatter\":0,\"detailOctaves\":1,\"lightUpdateStride\":1,\"floorShadow\":0},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40},\"tier\":\"M\"}"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "emitters": {
+            "buche-0": [
+              0.2,
+              0.15,
+              0.25
+            ],
+            "buche-2": [
+              0.15,
+              0.3,
+              -0.1
+            ]
+          },
+          "obstacles": {
+            "solide-1": [
+              0.25,
+              0.2,
+              0.1
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "v2-slot-duplique-reprend-v1",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-studio:scene:v1:preset:bois": "{\"version\":1,\"revision\":{\"time\":12,\"tab\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"document\":{\"version\":2,\"preset\":\"bois\",\"combustion\":{\"oxygenDemand\":0,\"sootFormation\":0,\"oxygenMix\":0},\"flow\":{},\"render\":{\"fireGlow\":0.25,\"fireGlowRadius\":14,\"edgeFade\":1,\"edgeFadeCells\":10,\"sharpen\":1,\"multiScatter\":0,\"detailOctaves\":1,\"lightUpdateStride\":1,\"floorShadow\":0},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40},\"tier\":\"M\",\"emitters\":{\"buche-2\":[0.15,0.3,-0.1],\"buche-0\":[0.2,0.15,0.25]},\"obstacles\":{},\"obstacles\":{\"solide-1\":[0.25,0.2,0.1]}}}",
+          "flame-core:scene:v1": "{\"version\":1,\"preset\":\"bois\",\"combustion\":{\"oxygenDemand\":0,\"sootFormation\":0,\"oxygenMix\":0},\"flow\":{},\"render\":{\"fireGlow\":0.25,\"fireGlowRadius\":14,\"edgeFade\":1,\"edgeFadeCells\":10,\"sharpen\":1,\"multiScatter\":0,\"detailOctaves\":1,\"lightUpdateStride\":1,\"floorShadow\":0},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40},\"tier\":\"M\"}"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "v2-slot-trop-grand-reprend-v1",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-studio:scene:v1:preset:bois": {
+            "text": "{\"version\":1,\"revision\":{\"time\":12,\"tab\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"document\":{\"version\":2,\"preset\":\"bois\",\"combustion\":{\"oxygenDemand\":0,\"sootFormation\":0,\"oxygenMix\":0},\"flow\":{},\"render\":{\"fireGlow\":0.25,\"fireGlowRadius\":14,\"edgeFade\":1,\"edgeFadeCells\":10,\"sharpen\":1,\"multiScatter\":0,\"detailOctaves\":1,\"lightUpdateStride\":1,\"floorShadow\":0},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40},\"tier\":\"M\",\"emitters\":{\"buche-2\":[0.15,0.3,-0.1],\"buche-0\":[0.2,0.15,0.25]},\"obstacles\":{\"solide-1\":[0.25,0.2,0.1]}}}",
+            "suffix": {
+              "unit": " ",
+              "count": 16544
+            }
+          },
+          "flame-core:scene:v1": "{\"version\":1,\"preset\":\"bois\",\"combustion\":{\"oxygenDemand\":0,\"sootFormation\":0,\"oxygenMix\":0},\"flow\":{},\"render\":{\"fireGlow\":0.25,\"fireGlowRadius\":14,\"edgeFade\":1,\"edgeFadeCells\":10,\"sharpen\":1,\"multiScatter\":0,\"detailOctaves\":1,\"lightUpdateStride\":1,\"floorShadow\":0},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40},\"tier\":\"M\"}"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 2,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        },
+        "warning": "slot-size"
+      }
+    }
+  ]
+}

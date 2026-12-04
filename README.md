@@ -101,6 +101,8 @@ Electron ouvre le studio dans une fenêtre.
 Dans le navigateur, **Partager** copie une URL HTTP avec le document dans
 `#flame-core-v1=…`. Dans l’app Electron empaquetée, il copie un lien profond
 `flame-lab://app/index.html#flame-core-v1=…`, à ouvrir avec Flame Lab.
+Le préfixe désigne le transport. Le document écrit est en version 2 et les
+documents v1 dans les liens ou les sauvegardes se convertissent à la lecture.
 Les queries strictes `scene`, `preset` et `tier` sont admises ; en développement,
 un lien profond reçu est traduit vers l’origine locale autorisée en conservant
 query et fragment. [C24](docs/refonte/journal/C24.md) vérifie les liens et menus

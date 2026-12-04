@@ -114,7 +114,8 @@ for (const scene of STUDIO_SCENES) {
     }
     return { tier, dims: grid.dims, runs };
   });
-  decors.push({ ...scene, props: props.filter((_, i) => meshes[i].visible), masks });
+  const collision = obstacles.map(({ matrixWorld, triangles }) => ({ matrixWorld, triangles: [...triangles] }));
+  decors.push({ ...scene, props: props.filter((_, i) => meshes[i].visible), masks, collision });
 }
 const file = new URL('../../crates/flame-core/assets/native-recipes.json', import.meta.url);
 const corridor = PRESETS.find(p => p.id === 'couloir');

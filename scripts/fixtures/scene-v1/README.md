@@ -1,4 +1,4 @@
-# Corpus portable des scènes v1
+# Corpus portable des scènes v1 et v2
 
 Le lot C133 a établi le corpus de lecture du studio Flame Lab à partir de `01a3659`.
 C166 y fixe le rejet des doublons et la protection des enveloppes trop longues.
@@ -11,7 +11,7 @@ Relire leurs différences avant de valider une évolution du contrat.
 
 ## Fichiers et attendus
 
-Chaque fichier JSON UTF-8 porte `version: 1` (version du corpus), `category`
+Chaque fichier JSON UTF-8 porte `version` (version du corpus), `category`
 (nom du fichier sans extension) et un tableau `cases`. Chaque entrée contient
 `id` (unique dans le corpus), `input` et `expected`.
 
@@ -24,6 +24,7 @@ Chaque fichier JSON UTF-8 porte `version: 1` (version du corpus), `category`
 | `corrupt.json` | Refus de syntaxe et de schéma, borne de taille inclusive et doublons. |
 | `share.json` | Fragments, URL HTTPS et lien profond Electron, erreurs de transport. |
 | `autosave.json` | Ancienne sauvegarde, emplacements du studio, priorité de chargement et refus. |
+| `positions.json` | 35 cas C156a de version 2. Poses, dimensions, corruption et transports mixtes. |
 
 `expected.document` contient le document canonique complet, ou `null` si
 aucun document n'est fourni. Comparer les objets sans tenir compte de l'ordre
@@ -31,6 +32,9 @@ de leurs membres et conserver l'ordre des tableaux. Lors de cette comparaison,
 une clé absente diffère d'une clé présente à zéro. Les cas `studio-start` attendent
 aussi `decor` (id du catalogue ou `null`) et `startupTierEligible` (booléen).
 Le décor issu de la query est indépendant du document v1.
+Les 121 cas historiques comparent tous les champs après projection du numéro
+de version. Trois témoins de version inconnue utilisent désormais la version 3.
+Les cas C156a comparent le document v2 canonique complet.
 Un cas `studio-slot` peut aussi porter `expected.warning` (`future-slot` ou
 `slot-size`) à côté d'un document. L'enveloppe reste en lecture seule pendant
 qu'une ancienne sauvegarde de la même recette fournit le document.

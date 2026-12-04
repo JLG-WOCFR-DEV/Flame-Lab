@@ -608,7 +608,10 @@ mod tests {
                         }
                         assert_eq!(
                             actual.tool.map(|aim| aim.tool.id()),
-                            expected.tool.as_ref().map(|aim| aim.tool.as_str())
+                            expected.tool.as_ref().map(|aim| aim.tool.as_str()),
+                            "outil {} {} au pas {step}, à {speed}×",
+                            scenario.recipe,
+                            scenario.mode
                         );
                         if let (Some(a), Some(b)) = (actual.tool, &expected.tool) {
                             assert_vector(a.point, b.point);

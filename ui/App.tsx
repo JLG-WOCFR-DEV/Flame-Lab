@@ -1,0 +1,397 @@
+// Flame Lab — coque Liquid Glass Native Shell 0.8 (GPUI + gpui-fast + wgpu).
+import {
+  type KeyEvent,
+  mount,
+  nativeComponent,
+  type NativeComponentRef,
+  signal,
+  Text,
+  View,
+} from "nsh";
+import { Slider, Switch } from "nsh/base";
+import {
+  chipActive,
+  chipIdle,
+  liquidGlassClass,
+  liquidGlassStyle,
+  liquidPillClass,
+  pillBtnActive,
+  pillBtnIdle,
+} from "./glass";
+
+type ViewportProps = {
+  recipe: string;
+  profile: string;
+  playing: boolean;
+  speed: number;
+  settings: string;
+};
+
+type ViewportStats = {
+  fps: number;
+  frameMs: number;
+  steps: number;
+  recipe: string;
+  profile: string;
+  host: string;
+};
+
+type ViewportEvents = {
+  stats: ViewportStats;
+};
+
+const Viewport = nativeComponent<ViewportProps, ViewportEvents>("flame/viewport", {
+  props: ["recipe", "profile", "playing", "speed", "settings"],
+  events: ["stats"],
+});
+
+const RECIPES: { id: string; label: string }[] = [
+  { id: "bois", label: "Bois" },
+  { id: "bougie", label: "Bougie" },
+  { id: "torche", label: "Torche" },
+  { id: "brasier", label: "Brasier" },
+  { id: "lance", label: "Lance" },
+  { id: "fumee", label: "Fumée" },
+  { id: "couloir", label: "Couloir" },
+  { id: "cabane", label: "Cabane" },
+  { id: "arene", label: "Arène" },
+  { id: "festival", label: "Festival" },
+];
+
+const PROFILES: { id: string; label: string }[] = [
+  { id: "basic", label: "Basique" },
+  { id: "fluid", label: "Fluide" },
+  { id: "balanced", label: "Équilibré" },
+  { id: "detailed", label: "Détaillé" },
+  { id: "ultra", label: "Ultra" },
+];
+
+const SPEEDS = [0.02, 0.25, 0.5, 1, 2, 4] as const;
+
+function formatSpeed(s: number): string {
+  return s === 1 ? "1×" : `${s}×`;
+}
+
+function App() {
+  const recipe = signal("bois");
+  const profile = signal("balanced");
+  const playing = signal(true);
+  const speed = signal<number>(1);
+  const zen = signal(false);
+  const inspectorOpen = signal(false);
+
+  const windX = signal(0);
+  const windZ = signal(0);
+  const exposure = signal(1.0);
+  const multiScatter = signal(0.35);
+  const detailStrength = signal(0.45);
+  const heatHaze = signal(true);
+
+  const stats = signal<ViewportStats>({
+    fps: 0,
+    frameMs: 0,
+    steps: 0,
+    recipe: "bois",
+    profile: "balanced",
+    host: "wgpu · Metal",
+  });
+
+  let viewportRef: NativeComponentRef | null = null;
+
+  function settingsJson(): string {
+    return JSON.stringify({
+      windX: windX(),
+      windZ: windZ(),
+      exposure: exposure(),
+      multiScatter: multiScatter(),
+      detailStrength: detailStrength(),
+      heatHaze: heatHaze(),
+    });
+  }
+
+  function resetSim() {
+    viewportRef?.command("reset", {});
+  }
+
+  function stepOnce() {
+    playing.set(false);
+    viewportRef?.command("step", {});
+  }
+
+  function resetCamera() {
+    viewportRef?.command("cameraReset", {});
+  }
+
+  function onKeyDown(ev: KeyEvent) {
+    const k = ev.key?.toLowerCase() ?? "";
+    if (k === " " || k === "space") {
+      playing.set(!playing());
+    } else if (k === "s" || k === ".") {
+      stepOnce();
+    } else if (k === "r") {
+      resetSim();
+    } else if (k === "h") {
+      zen.set(!zen());
+    } else if (k === "i") {
+      inspectorOpen.set(!inspectorOpen());
+    } else if (k === "0") {
+      resetCamera();
+    } else if (k === "escape") {
+      if (zen()) zen.set(false);
+      else if (inspectorOpen()) inspectorOpen.set(false);
+    }
+  }
+
+  return (
+    <View class="flex-1" focusable onKeyDown={onKeyDown}>
+      <Viewport
+        ref={(r) => {
+          viewportRef = r;
+        }}
+        class="absolute inset-0"
+        recipe={recipe()}
+        profile={profile()}
+        playing={playing()}
+        speed={speed()}
+        settings={settingsJson()}
+        onStats={(s) => stats.set(s)}
+      />
+
+      {zen() ? (
+        <View class="absolute bottom-4 right-4">
+          <View
+            class={`${liquidPillClass} px-3.5 py-2`}
+            style={liquidGlassStyle}
+            onClick={() => zen.set(false)}
+          >
+            <Text class="text-[12px] font-medium text-[#f7f5f0]">
+              Afficher l’interface (H)
+            </Text>
+          </View>
+        </View>
+      ) : (
+        <View class="pointer-events-none absolute inset-0 flex-col justify-between p-4">
+          <View class="flex-row items-start justify-between gap-3">
+            <View
+              class={`pointer-events-auto flex-row flex-wrap items-center gap-1 px-2.5 py-1.5 ${liquidPillClass}`}
+              style={liquidGlassStyle}
+            >
+              <Text class="mr-1.5 text-[12px] font-semibold text-[#ffb068]">
+                Flame Lab
+              </Text>
+              {RECIPES.map((r) => (
+                <View
+                  key={r.id}
+                  class={recipe() === r.id ? chipActive : chipIdle}
+                  onClick={() => recipe.set(r.id)}
+                >
+                  <Text class="text-[12px] font-medium text-[#f7f5f0]">
+                    {r.label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            <View
+              class={`pointer-events-auto flex-row items-center gap-1 px-2 py-1.5 ${liquidPillClass}`}
+              style={liquidGlassStyle}
+            >
+              {PROFILES.map((p) => (
+                <View
+                  key={p.id}
+                  class={profile() === p.id ? pillBtnActive : pillBtnIdle}
+                  onClick={() => profile.set(p.id)}
+                >
+                  <Text class="text-[11px] font-medium text-[#f7f5f0]">
+                    {p.label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {inspectorOpen() ? (
+            <View class="flex-row justify-end">
+              <View
+                class={`pointer-events-auto w-[288px] flex-col gap-3 p-4 ${liquidGlassClass}`}
+                style={liquidGlassStyle}
+              >
+                <View class="flex-row items-center justify-between">
+                  <Text class="text-[13px] font-semibold text-[#f7f5f0]">
+                    Inspecteur physique & rendu
+                  </Text>
+                  <View
+                    class="rounded-full px-2 py-0.5 active:bg-[rgba(255,255,255,0.16)]"
+                    onClick={() => inspectorOpen.set(false)}
+                  >
+                    <Text class="text-[12px] text-[#cfd4e0]">✕</Text>
+                  </View>
+                </View>
+
+                <View class="flex-col gap-1">
+                  <View class="flex-row justify-between">
+                    <Text class="text-[11px] text-[#d8dce6]">Vent X</Text>
+                    <Text class="text-[11px] text-[#ffb068]">
+                      {windX().toFixed(2)}
+                    </Text>
+                  </View>
+                  <Slider
+                    min={-2}
+                    max={2}
+                    step={0.05}
+                    value={windX()}
+                    onValueChange={(v) => windX.set(v)}
+                  />
+                </View>
+
+                <View class="flex-col gap-1">
+                  <View class="flex-row justify-between">
+                    <Text class="text-[11px] text-[#d8dce6]">Vent Z</Text>
+                    <Text class="text-[11px] text-[#ffb068]">
+                      {windZ().toFixed(2)}
+                    </Text>
+                  </View>
+                  <Slider
+                    min={-2}
+                    max={2}
+                    step={0.05}
+                    value={windZ()}
+                    onValueChange={(v) => windZ.set(v)}
+                  />
+                </View>
+
+                <View class="flex-col gap-1">
+                  <View class="flex-row justify-between">
+                    <Text class="text-[11px] text-[#d8dce6]">Exposition</Text>
+                    <Text class="text-[11px] text-[#ffb068]">
+                      {exposure().toFixed(2)}
+                    </Text>
+                  </View>
+                  <Slider
+                    min={0.4}
+                    max={2.2}
+                    step={0.05}
+                    value={exposure()}
+                    onValueChange={(v) => exposure.set(v)}
+                  />
+                </View>
+
+                <View class="flex-col gap-1">
+                  <View class="flex-row justify-between">
+                    <Text class="text-[11px] text-[#d8dce6]">
+                      Diffusion multiple
+                    </Text>
+                    <Text class="text-[11px] text-[#ffb068]">
+                      {multiScatter().toFixed(2)}
+                    </Text>
+                  </View>
+                  <Slider
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={multiScatter()}
+                    onValueChange={(v) => multiScatter.set(v)}
+                  />
+                </View>
+
+                <View class="flex-col gap-1">
+                  <View class="flex-row justify-between">
+                    <Text class="text-[11px] text-[#d8dce6]">
+                      Détail turbulent
+                    </Text>
+                    <Text class="text-[11px] text-[#ffb068]">
+                      {detailStrength().toFixed(2)}
+                    </Text>
+                  </View>
+                  <Slider
+                    min={0}
+                    max={1.2}
+                    step={0.05}
+                    value={detailStrength()}
+                    onValueChange={(v) => detailStrength.set(v)}
+                  />
+                </View>
+
+                <View class="flex-row items-center justify-between pt-1">
+                  <Text class="text-[11px] text-[#d8dce6]">
+                    Distorsion de chaleur
+                  </Text>
+                  <Switch
+                    checked={heatHaze()}
+                    onCheckedChange={(c) => heatHaze.set(c)}
+                  />
+                </View>
+              </View>
+            </View>
+          ) : null}
+
+          <View class="flex-row items-end justify-between gap-3">
+            <View
+              class={`pointer-events-auto flex-row items-center gap-1.5 px-2.5 py-1.5 ${liquidPillClass}`}
+              style={liquidGlassStyle}
+            >
+              <View
+                class={playing() ? pillBtnActive : pillBtnIdle}
+                onClick={() => playing.set(!playing())}
+              >
+                <Text class="text-[12px] font-medium text-[#f7f5f0]">
+                  {playing() ? "Pause" : "Lecture"}
+                </Text>
+              </View>
+              <View class={pillBtnIdle} onClick={stepOnce}>
+                <Text class="text-[12px] text-[#f7f5f0]">Pas</Text>
+              </View>
+              <View class={pillBtnIdle} onClick={resetSim}>
+                <Text class="text-[12px] text-[#f7f5f0]">RAZ</Text>
+              </View>
+
+              <View class="mx-1 h-[16px] w-[1px] bg-[rgba(255,255,255,0.18)]" />
+
+              {SPEEDS.map((s) => (
+                <View
+                  key={String(s)}
+                  class={speed() === s ? chipActive : chipIdle}
+                  onClick={() => speed.set(s)}
+                >
+                  <Text class="text-[11px] text-[#f7f5f0]">
+                    {formatSpeed(s)}
+                  </Text>
+                </View>
+              ))}
+
+              <View class="mx-1 h-[16px] w-[1px] bg-[rgba(255,255,255,0.18)]" />
+
+              <View class={pillBtnIdle} onClick={resetCamera}>
+                <Text class="text-[12px] text-[#f7f5f0]">Caméra</Text>
+              </View>
+              <View
+                class={inspectorOpen() ? pillBtnActive : pillBtnIdle}
+                onClick={() => inspectorOpen.set(!inspectorOpen())}
+              >
+                <Text class="text-[12px] text-[#f7f5f0]">Inspecteur</Text>
+              </View>
+              <View class={pillBtnIdle} onClick={() => zen.set(true)}>
+                <Text class="text-[12px] text-[#f7f5f0]">Zen</Text>
+              </View>
+            </View>
+
+            <View
+              class={`pointer-events-auto flex-row items-center gap-2.5 px-3.5 py-2 ${liquidPillClass}`}
+              style={liquidGlassStyle}
+            >
+              <Text class="text-[11px] font-semibold text-[#ffb068]">
+                {stats().fps > 0 ? `${stats().fps.toFixed(0)} i/s` : "—"}
+              </Text>
+              <Text class="text-[11px] text-[#d8dce6]">
+                {stats().frameMs > 0 ? `${stats().frameMs.toFixed(1)} ms` : "—"}
+              </Text>
+              <Text class="text-[11px] text-[#9aa3b8]">{stats().host}</Text>
+            </View>
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+mount(App);

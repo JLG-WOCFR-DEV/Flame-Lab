@@ -15,7 +15,7 @@ function excluded(path, scope) {
   if (path === MANIFEST_NAME) return true;
   if (scope === 'package') return false;
   const parts = path.split('/');
-  if (parts.includes('target') || SOURCE_OUTPUT_ROOTS.has(parts[0])) return true;
+  if (parts.includes('target') || parts.includes('.nsh') || SOURCE_OUTPUT_ROOTS.has(parts[0])) return true;
   if (parts[0] === 'validation-artifacts' && parts.length > 1) {
     return path !== 'validation-artifacts/README.md';
   }

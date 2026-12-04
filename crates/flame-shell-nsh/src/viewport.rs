@@ -1,0 +1,386 @@
+//! Surface Metal wgpu attachée à la vue native `gpui-fast` et pilotant `flame_core::sim::Core`.
+//! Aucun readback GPU -> CPU dans la boucle de frame.
+
+use flame_core::{
+    grid::Tier,
+    render::CameraPose,
+    scene::CoreScene,
+    sim::Core,
+};
+use serde_json::{Value, json};
+use std::time::Instant;
+
+pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
+const FIXED_DT: f64 = 1.0 / 60.0;
+
+#[derive(Clone, Copy, Debug)]
+struct Orbit {
+    yaw: f64,
+    pitch: f64,
+    distance: f64,
+    target: [f64; 3],
+    fov: f64,
+}
+
+impl Orbit {
+    fn from_pose(pose: &CameraPose) -> Self {
+        let d = [0, 1, 2].map(|i| pose.position[i] - pose.target[i]);
+        let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(0.25);
+        Self {
+            yaw: d[0].atan2(d[2]),
+            pitch: (d[1] / distance).clamp(-1.0, 1.0).asin(),
+            distance,
+            target: pose.target,
+            fov: pose.fov,
+        }
+    }
+
+    fn to_pose(self) -> CameraPose {
+        let cp = self.pitch.cos();
+        CameraPose {
+            position: [
+                self.target[0] + self.distance * cp * self.yaw.sin(),
+                self.target[1] + self.distance * self.pitch.sin(),
+                self.target[2] + self.distance * cp * self.yaw.cos(),
+            ],
+            target: self.target,
+            fov: self.fov,
+        }
+    }
+}
+
+pub struct FlameViewport {
+    // Ordre de Drop : `core` avant `surface`.
+    pub core: Core,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    pub adapter_name: String,
+    pub backend_name: String,
+    pub playing: bool,
+    pub step_once: bool,
+    pub speed: f64,
+    pub profile: String,
+    pub tier: Tier,
+    pub last_frame_ms: f64,
+    accumulator: f64,
+    last_tick: Option<Instant>,
+    home: CameraPose,
+    orbit: Orbit,
+}
+
+impl FlameViewport {
+    /// Attache `wgpu::Surface` à la `NSView` fournie par `WindowCompositionSurface` (gpui-fast).
+    ///
+    /// # Safety
+    /// `ns_view_ptr` doit provenir de `MacNativeSurface` et rester vivant tant que `FlameViewport` existe.
+    pub unsafe fn attach_ns_view(
+        ns_view_ptr: usize,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, String> {
+        use raw_window_handle::{
+            AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle,
+        };
+        use std::{ffi::c_void, ptr::NonNull};
+
+        let ns_view = NonNull::new(ns_view_ptr as *mut c_void)
+            .ok_or_else(|| "handle NSView nul".to_string())?;
+        let raw_window_handle = RawWindowHandle::AppKit(AppKitWindowHandle::new(ns_view));
+        let raw_display_handle = RawDisplayHandle::AppKit(AppKitDisplayHandle::new());
+
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let surface = unsafe {
+            instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+                raw_display_handle: Some(raw_display_handle),
+                raw_window_handle,
+            })
+        }
+        .map_err(|e| format!("create_surface_unsafe : {e}"))?;
+
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+            ..Default::default()
+        }))
+        .map_err(|e| format!("request_adapter : {e}"))?;
+
+        let info = adapter.get_info();
+        let required_features =
+            wgpu::Features::FLOAT32_FILTERABLE | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY);
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("flame-nsh-viewport"),
+            required_features,
+            required_limits: adapter.limits(),
+            memory_hints: wgpu::MemoryHints::Performance,
+            trace: wgpu::Trace::Off,
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+        }))
+        .map_err(|e| format!("request_device : {e}"))?;
+
+        let caps = surface.get_capabilities(&adapter);
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| *f == FORMAT)
+            .unwrap_or(caps.formats[0]);
+        let present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Mailbox) {
+            wgpu::PresentMode::Mailbox
+        } else {
+            wgpu::PresentMode::Fifo
+        };
+        let w = width.max(1);
+        let h = height.max(1);
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width: w,
+            height: h,
+            present_mode,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+            view_formats: vec![],
+            color_space: Default::default(),
+        };
+        surface.configure(&device, &config);
+
+        let mut core = Core::for_recipe(device, queue, format, "bois", Tier::M)?;
+        Self::attach_scene(&mut core)?;
+        core.resize(w, h)?;
+        let _ = core.set_render_profile("balanced");
+        let _ = core.set_heat_haze_profile("balanced", None, false);
+
+        let home = core.get_camera_pose();
+        let orbit = Orbit::from_pose(&home);
+
+        Ok(Self {
+            core,
+            surface,
+            config,
+            adapter_name: info.name,
+            backend_name: format!("{:?}", info.backend),
+            playing: true,
+            step_once: false,
+            speed: 1.0,
+            profile: "balanced".into(),
+            tier: Tier::M,
+            last_frame_ms: 0.0,
+            accumulator: 0.0,
+            last_tick: None,
+            home,
+            orbit,
+        })
+    }
+
+    fn attach_scene(core: &mut Core) -> Result<(), String> {
+        if let Ok(v) = core.volumetric_mut() {
+            v.scene = Some(CoreScene::new(
+                &v.device,
+                &v.queue,
+                v.recipe_id(),
+                v.render.size(),
+            )?);
+            v.bind_scene()?;
+        }
+        Ok(())
+    }
+
+    pub fn set_recipe(&mut self, id: &str) {
+        if self.core.recipe_id() == id {
+            return;
+        }
+        if self.core.reconfigure(id, self.tier).is_ok() {
+            let _ = Self::attach_scene(&mut self.core);
+            let _ = self.core.resize(self.config.width, self.config.height);
+            let _ = self.core.set_render_profile(&self.profile);
+            let pose = self.core.get_camera_pose();
+            self.home = pose.clone();
+            self.orbit = Orbit::from_pose(&pose);
+            self.accumulator = 0.0;
+        }
+    }
+
+    pub fn set_profile(&mut self, id: &str) {
+        if self.profile == id {
+            return;
+        }
+        if self.core.set_render_profile(id).is_ok() {
+            self.profile = id.to_owned();
+            let _ = self.core.set_heat_haze_profile(id, None, false);
+        }
+    }
+
+    pub fn apply_settings_json(&mut self, raw: &str) {
+        let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) else {
+            return;
+        };
+        let wind_x = map.get("windX").and_then(Value::as_f64);
+        let wind_z = map.get("windZ").and_then(Value::as_f64);
+        if wind_x.is_some() || wind_z.is_some() {
+            let mut sim_patch = serde_json::Map::new();
+            sim_patch.insert(
+                "wind".into(),
+                json!([wind_x.unwrap_or(0.0), 0.0, wind_z.unwrap_or(0.0)]),
+            );
+            let _ = self.core.set_simulation_params(&Value::Object(sim_patch));
+        }
+
+        let mut render_patch = serde_json::Map::new();
+        if let Some(v) = map.get("exposure").and_then(Value::as_f64) {
+            render_patch.insert("exposure".into(), json!(v));
+        }
+        if let Some(v) = map.get("multiScatter").and_then(Value::as_f64) {
+            render_patch.insert("multiScatter".into(), json!(v));
+        }
+        if let Some(v) = map.get("detailStrength").and_then(Value::as_f64) {
+            render_patch.insert("detailStrength".into(), json!(v));
+        }
+        if !render_patch.is_empty() {
+            let _ = self.core.set_render_params(&Value::Object(render_patch));
+        }
+
+        if let Some(haze) = map.get("heatHaze").and_then(Value::as_bool) {
+            let mode = if haze { None } else { Some("off") };
+            let _ = self.core.set_heat_haze_profile(&self.profile, mode, false);
+        }
+    }
+
+    pub fn orbit(&mut self, dx: f32, dy: f32) {
+        self.orbit.yaw -= f64::from(dx) * 0.0065;
+        self.orbit.pitch = (self.orbit.pitch + f64::from(dy) * 0.0055).clamp(-1.35, 1.35);
+        let _ = self.core.set_camera_pose(self.orbit.to_pose());
+    }
+
+    pub fn zoom(&mut self, delta: f32) {
+        let factor = (1.0 + f64::from(delta) * 0.0018).clamp(0.75, 1.35);
+        self.orbit.distance = (self.orbit.distance * factor).clamp(0.45, 24.0);
+        let _ = self.core.set_camera_pose(self.orbit.to_pose());
+    }
+
+    pub fn reset_camera(&mut self) {
+        self.orbit = Orbit::from_pose(&self.home);
+        let _ = self.core.set_camera_pose(self.home.clone());
+    }
+
+    pub fn reset(&mut self) {
+        self.core.reset();
+        self.accumulator = 0.0;
+    }
+
+    pub fn resize_and_draw(&mut self, width: u32, height: u32) {
+        let w = width.max(1);
+        let h = height.max(1);
+        if self.config.width != w || self.config.height != h {
+            self.config.width = w;
+            self.config.height = h;
+            if let Ok(v) = self.core.volumetric_mut() {
+                self.surface.configure(&v.device, &self.config);
+            } else {
+                self.surface.configure(&self.core.device, &self.config);
+            }
+            let _ = self.core.resize(w, h);
+        }
+
+        let t0 = Instant::now();
+        let dt = self
+            .last_tick
+            .replace(t0)
+            .map_or(FIXED_DT, |prev| t0.duration_since(prev).as_secs_f64().min(0.1));
+
+        let mut steps_to_run = 0u32;
+        if self.step_once {
+            self.step_once = false;
+            steps_to_run = 1;
+        } else if self.playing {
+            let speed = self.speed.clamp(0.02, 4.0);
+            self.accumulator = (self.accumulator + dt * speed).min(FIXED_DT * 4.0);
+            while self.accumulator >= FIXED_DT && steps_to_run < 4 {
+                self.accumulator -= FIXED_DT;
+                steps_to_run += 1;
+            }
+        }
+
+        let frame = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
+                self.surface.configure(&self.core.device, &self.config);
+                return;
+            }
+            _ => return,
+        };
+        let view = frame.texture.create_view(&Default::default());
+
+        if steps_to_run == 0 {
+            self.core.frame(None, false, false, Some(&view));
+        } else {
+            for _ in 0..(steps_to_run - 1) {
+                self.core.step();
+            }
+            self.core.frame(None, true, false, Some(&view));
+        }
+        self.core.queue.present(frame);
+        self.last_frame_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    }
+}
+
+/// Rendu hors écran sur Metal pour les tests d’intégration natifs.
+#[cfg(test)]
+pub fn render_flame_offscreen(recipe: &str, width: u32, height: u32, steps: u32) -> Result<Vec<u8>, String> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        ..Default::default()
+    }))
+    .map_err(|e| format!("request_adapter : {e}"))?;
+    let required_features =
+        wgpu::Features::FLOAT32_FILTERABLE | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("flame-nsh-offscreen"),
+        required_features,
+        required_limits: adapter.limits(),
+        memory_hints: wgpu::MemoryHints::Performance,
+        trace: wgpu::Trace::Off,
+        experimental_features: wgpu::ExperimentalFeatures::disabled(),
+    }))
+    .map_err(|e| format!("request_device : {e}"))?;
+
+    let mut core = Core::for_recipe(device, queue, FORMAT, recipe, Tier::S)?;
+    if let Ok(v) = core.volumetric_mut() {
+        v.scene = Some(CoreScene::new(&v.device, &v.queue, v.recipe_id(), [width, height])?);
+        v.bind_scene()?;
+    }
+    core.resize(width, height)?;
+    let _ = core.set_render_profile("balanced");
+    for _ in 0..steps.saturating_sub(1) {
+        core.step();
+    }
+    core.frame(None, steps > 0, true, None);
+    let buf = core.volumetric().ok_or("volume absent")?.copy_image();
+    let slice = buf.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |r| {
+        let _ = tx.send(r);
+    });
+    let _ = core.device.poll(wgpu::PollType::wait_indefinitely());
+    rx.recv()
+        .map_err(|e| format!("recv : {e}"))?
+        .map_err(|e| format!("map : {e}"))?;
+    let mapped = slice
+        .get_mapped_range()
+        .map_err(|e| format!("map range : {e}"))?;
+    let bytes_per_row = ((width * 4 + 255) / 256) * 256;
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height as usize {
+        let row = &mapped[y * bytes_per_row as usize..y * bytes_per_row as usize + (width * 4) as usize];
+        for px in row.chunks_exact(4) {
+            // BGRA -> RGBA
+            rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+        }
+    }
+    drop(mapped);
+    buf.unmap();
+    core.dispose();
+    Ok(rgba)
+}

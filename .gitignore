@@ -13,5 +13,6 @@ references/upstream/threejs-r185/.source.tmp-*
 .impeccable/
 output/
 target/
+ui/.nsh/
 validation-artifacts/*
 !validation-artifacts/README.md

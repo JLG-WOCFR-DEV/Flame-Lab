@@ -157,12 +157,7 @@ impl Shell {
         bench: Option<bench::Bench>,
     ) -> Result<(), String> {
         self.stop_show(false);
-        let profile_id = if scene.document.moved_decor().is_some() && self.studio.profile == "basic"
-        {
-            "balanced"
-        } else {
-            self.studio.profile
-        };
+        let profile_id = session::profile_for_document(&scene.document, self.studio.profile);
         let description = match scene.preview {
             Ok(plan) => {
                 let retained = plan
@@ -171,12 +166,12 @@ impl Shell {
                     .filter(|field| match field.as_str() {
                         "toolRadii" | "shortcutsEnabled" | "carriedPilot" => false,
                         "paddleSettings" | "paddleEquipped" => {
-                            !Metal::available(&scene.document, self.studio.profile)
+                            !Metal::available(&scene.document, profile_id)
                         }
                         "selectedTool" => {
                             let selected = &scene.document.value()["selectedTool"];
                             selected != Tool::selected(&scene.document).id()
-                                && Piece::equipped(&scene.document, self.studio.profile).is_none()
+                                && Piece::equipped(&scene.document, profile_id).is_none()
                         }
                         _ => true,
                     })
@@ -198,7 +193,7 @@ impl Shell {
                         id: profile_id.into(),
                     },
                 ];
-                if let Some(piece) = Piece::equipped(&scene.document, self.studio.profile) {
+                if let Some(piece) = Piece::equipped(&scene.document, profile_id) {
                     profile.push(piece.place());
                 }
                 if let Some(v) = &mut self.viewport {

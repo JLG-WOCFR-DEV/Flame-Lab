@@ -69,6 +69,15 @@ pub(crate) enum Edit {
     History(Direction),
 }
 
+pub(crate) fn profile_for_document<'a>(document: &SceneDocument, profile: &'a str) -> &'a str {
+    let value = document.value();
+    if profile == "basic" && (value.get("emitters").is_some() || value.get("obstacles").is_some()) {
+        "balanced"
+    } else {
+        profile
+    }
+}
+
 pub(crate) fn settings_commands(
     before: &SceneDocument,
     after: &SceneDocument,
@@ -299,6 +308,11 @@ impl Studio {
                 return Ok(None);
             }
             Edit::Profile(id) => {
+                if profile_for_document(self.document(), id) != id {
+                    return Ok(Some(
+                        "Les positions de cette scène requièrent un profil volumique.".into(),
+                    ));
+                }
                 if profile != id {
                     let command =
                         if profile == "basic" && Piece::equipped(self.document(), id).is_some() {
@@ -326,6 +340,7 @@ impl Studio {
                     &fallback
                 };
                 let wire = document.value().clone();
+                let profile = profile_for_document(document, profile);
                 let command = match &selection {
                     Selection::Recipe(_) => Command::RecipeDocument {
                         document: wire,
@@ -344,6 +359,7 @@ impl Studio {
                         .insert(selection.clone(), Slot::new(document.clone(), None));
                 }
                 self.selected = selection;
+                self.profile = profile;
                 return Ok(None);
             }
             _ => {}
@@ -460,6 +476,46 @@ mod tests {
 
     fn perform(studio: &mut Studio, edit: Edit) {
         studio.apply(edit, None, |_| Ok(())).unwrap();
+    }
+
+    #[test]
+    fn basic_profile_cannot_hide_authored_positions() {
+        let candle = controls::default_document("bougie", Tier::S, None).unwrap();
+        let mut authored = candle.value().clone();
+        authored["emitters"] = serde_json::json!({"meche": [0.034, 0.075, 0.018]});
+        authored["obstacles"] = serde_json::json!({"solide-0": [0.035, 0.025, 0.]});
+        let document = flame_core::document::parse(&authored.to_string()).unwrap();
+        assert_eq!(profile_for_document(&document, "basic"), "balanced");
+        assert_eq!(profile_for_document(&candle, "basic"), "basic");
+        let mut studio = Studio::new(document.clone());
+        studio
+            .apply(Edit::Profile("basic"), None, |commands| {
+                assert!(commands.is_empty(), "Basique perd les poses de la Bougie");
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(studio.profile, "balanced");
+
+        perform(&mut studio, Edit::Select(Selection::Recipe("bois".into())));
+        perform(&mut studio, Edit::Profile("basic"));
+        assert_eq!(
+            studio.profile, "basic",
+            "Basique reste disponible sans pose"
+        );
+        studio
+            .apply(
+                Edit::Select(Selection::Recipe("bougie".into())),
+                None,
+                |commands| {
+                    assert!(
+                        matches!(commands, [Command::RecipeDocument { profile, document: wire }] if
+                    profile == "balanced" && wire == document.value())
+                    );
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert_eq!(studio.profile, "balanced");
     }
 
     #[test]

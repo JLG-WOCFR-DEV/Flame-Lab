@@ -385,7 +385,12 @@ fn presented_frames_issue_no_gpu_readback_requests() {
     let recipe = recipe::native("bois").unwrap();
     let grid = recipe.grid(Tier::S);
     let mut core = Core::with_native_grid(device, queue, FORMAT, recipe, grid).unwrap();
-    core.resize(80, 60).unwrap();
+    let document = crate::controls::default_document("bois", Tier::S, None).unwrap();
+    core.apply_commands(&[SceneCommand::RecipeDocument {
+        document: document.value().clone(),
+        profile: "balanced".into(),
+    }])
+    .unwrap();
     let target = core
         .device
         .create_texture(&wgpu::TextureDescriptor {
@@ -404,7 +409,9 @@ fn presented_frames_issue_no_gpu_readback_requests() {
         })
         .create_view(&Default::default());
     for profile in ["balanced", "basic"] {
-        let _ = core.set_render_profile(profile).unwrap();
+        if profile == "basic" {
+            let _ = core.set_render_profile(profile).unwrap();
+        }
         core.resize(80, 60).unwrap();
         let before = context::gpu_readback_requests();
         let mut presentation_requests = 0;

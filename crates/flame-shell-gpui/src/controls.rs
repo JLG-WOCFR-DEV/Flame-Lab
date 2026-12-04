@@ -1603,8 +1603,8 @@ mod gpui_tests {
         let mut outcomes = Vec::new();
         for render_during_loss in [true, false] {
             let folder = tempfile::tempdir().unwrap();
-            window
-                .update(cx, |shell, window, cx| {
+            let (pending, progress, lost, dropped) = window
+                .update(cx, |shell, _, _| {
                     let (mut viewport, studio) = offscreen("brasier");
                     let playback = if render_during_loss {
                         crate::spectacle::Playback::vj(studio.document())
@@ -1630,12 +1630,23 @@ mod gpui_tests {
                         progress: progress.clone(),
                     });
 
-                    // Signal exactly after the final map and encoding, with the
-                    // temporary file already waiting for publication.
-                    lost.store(1, Ordering::SeqCst);
-                    if render_during_loss {
-                        use gpui::Render;
-                        let _ = shell.render(window, cx);
+                    (pending, progress, lost, dropped)
+                })
+                .unwrap();
+
+            // Signal after the final map and encoding, with the temporary
+            // file waiting for publication. Test both sides of the next draw.
+            if render_during_loss {
+                lost.store(1, Ordering::SeqCst);
+                VisualTestContext::from_window(window.into(), cx).update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                });
+            }
+            window
+                .update(cx, |shell, window, cx| {
+                    if !render_during_loss {
+                        lost.store(1, Ordering::SeqCst);
                     }
                     let stopped_during_render =
                         render_during_loss.then(|| dropped.load(Ordering::Acquire));

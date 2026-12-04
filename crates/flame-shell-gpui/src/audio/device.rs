@@ -262,12 +262,36 @@ impl Default for Signal {
     }
 }
 
+struct PlaybackGain {
+    frames: u32,
+    level: u32,
+}
+
+impl PlaybackGain {
+    fn new(rate: u32, variable_speed: bool) -> Self {
+        // Five milliseconds of ramp, counted once per audio frame.
+        let frames = (rate / 200).max(1);
+        let level = if variable_speed { 0 } else { frames };
+        Self { frames, level }
+    }
+
+    fn next(&mut self, variable_speed: bool) -> f32 {
+        self.level = if variable_speed {
+            self.level.saturating_sub(1)
+        } else {
+            (self.level + 1).min(self.frames)
+        };
+        self.level as f32 / self.frames as f32
+    }
+}
+
 fn mix(
     out: &mut [f32],
     channels: usize,
     signal: &mut Signal,
     track: Option<&mut TrackReader>,
     synth: &mut FireSynth,
+    gain: &mut PlaybackGain,
 ) {
     if std::mem::take(&mut signal.silence) || signal.paused {
         synth.silence();
@@ -276,19 +300,24 @@ fn mix(
         out.fill(0.);
         return;
     }
-    let audible = !signal.variable_speed
+    let audible = (!signal.variable_speed || gain.level != 0)
         && !signal.muted
         && signal.volume != 0
         && signal.progress.is_some_and(|last| last.elapsed() <= STALE);
     let booms = std::mem::take(&mut signal.booms);
-    if audible {
+    if audible && !signal.variable_speed {
         synth.trigger(booms);
-    } else {
+    } else if !audible {
         synth.silence();
     }
     let mut track = track;
     for frame in out.chunks_exact_mut(channels) {
         let track = track.as_deref_mut().map_or([0.; 2], TrackReader::frame);
+        let level = gain.next(signal.variable_speed);
+        if level == 0. {
+            frame.fill(0.);
+            continue;
+        }
         let fire = if audible {
             synth.sample(signal.fire, signal.jet, f32::from(signal.volume) / 100.)
         } else {
@@ -300,12 +329,11 @@ fn mix(
             } else {
                 track.get(i).copied().unwrap_or(0.)
             };
-            *sample = if signal.variable_speed {
-                0.
-            } else {
-                (music + fire).clamp(-1., 1.)
-            };
+            *sample = (music + fire).clamp(-1., 1.) * level;
         }
+    }
+    if audible && signal.variable_speed && gain.level == 0 {
+        synth.silence();
     }
 }
 
@@ -322,6 +350,7 @@ struct OutputMixer {
     booms: Arc<AtomicU8>,
     reset: usize,
     synth: FireSynth,
+    gain: PlaybackGain,
 }
 
 impl OutputMixer {
@@ -336,6 +365,7 @@ impl OutputMixer {
                 booms: booms.clone(),
                 reset: 0,
                 synth: FireSynth::new(rate),
+                gain: PlaybackGain::new(rate, initial.variable_speed),
             },
             OutputControl {
                 signal: write_signal,
@@ -361,6 +391,7 @@ impl OutputMixer {
             &mut signal,
             self.track.read().as_mut(),
             &mut self.synth,
+            &mut self.gain,
         );
     }
 }
@@ -596,8 +627,11 @@ impl Audio {
     pub fn set_variable_speed(&mut self, active: bool) {
         if self.signal.variable_speed != active {
             self.signal.variable_speed = active;
-            self.signal.progress = None;
-            self.reset_signal();
+            // Discard pending impulses while the callback fades its current mix.
+            if let Some(output) = &mut self.output {
+                output.control.booms.store(0, Relaxed);
+            }
+            self.send_signal();
         }
     }
 
@@ -632,6 +666,7 @@ impl Audio {
         self.signal.progress = Some(Instant::now());
         self.send_signal();
         if boom
+            && !self.signal.variable_speed
             && self.fire_wants_output()
             && let Some(output) = &mut self.output
         {
@@ -738,12 +773,14 @@ mod tests {
             ..Default::default()
         };
         let mut buffers = [[0.; 512]; 2];
+        let mut gain = PlaybackGain::new(48000, false);
         mix(
             &mut buffers[0],
             2,
             &mut signal,
             None,
             &mut FireSynth::new(48000),
+            &mut gain,
         );
         assert!(buffers[0].iter().any(|sample| sample.abs() > 0.001));
         signal.volume = 25;
@@ -753,6 +790,7 @@ mod tests {
             &mut signal,
             None,
             &mut FireSynth::new(48000),
+            &mut gain,
         );
         for (high, low) in buffers[0].iter().zip(buffers[1]) {
             assert_eq!(low, high * 0.25);
@@ -770,7 +808,7 @@ mod tests {
             signal.progress = Some(Instant::now() - if stale { STALE * 2 } else { Duration::ZERO });
             synth.trigger(5);
             buffers[0].fill(1.);
-            mix(&mut buffers[0], 2, &mut signal, None, &mut synth);
+            mix(&mut buffers[0], 2, &mut signal, None, &mut synth, &mut gain);
             assert!(buffers[0].iter().all(|sample| *sample == 0.));
             assert!(synth.booms.iter().all(Option::is_none));
         }
@@ -1011,9 +1049,87 @@ mod tests {
     }
 
     #[test]
+    fn c158a2_variable_speed_ramps_final_mix_down_and_up_while_analysing() {
+        let mut audio = Audio::default();
+        let (_, _, mut mixer) = output(&mut audio);
+        let rate = audio.prepare_track().unwrap();
+        let (mut decoder, samples) = ring();
+        for _ in 0..4 {
+            assert!(decoder.push(Packet::Samples(Chunk {
+                frames: [[0.5; 2]; BLOCK],
+                len: BLOCK,
+            })));
+        }
+        audio
+            .attach_track(
+                Track {
+                    samples,
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    name: "Signal constant".into(),
+                },
+                rate,
+            )
+            .unwrap();
+        let mut initial = [0.];
+        mixer.render(&mut initial, 1);
+        assert_eq!(initial, [0.5]);
+
+        let max_jump = |initial, samples: &[f32]| {
+            std::iter::once(initial)
+                .chain(samples.iter().copied())
+                .zip(samples.iter().copied())
+                .map(|(a, b)| (b - a).abs())
+                .fold(0., f32::max)
+        };
+        audio.set_variable_speed(true);
+        let mut down = [0.; 256];
+        for block in down.chunks_mut(128) {
+            mixer.render(block, 1);
+        }
+        assert_eq!(down[255], 0.);
+        let mut silent = [1.; 2048];
+        mixer.render(&mut silent, 1);
+        assert!(silent.iter().all(|&sample| sample == 0.));
+        assert!(audio.latest().unwrap().at >= 2048. / f64::from(rate));
+
+        audio.set_variable_speed(false);
+        let mut up = [0.; 256];
+        for block in up.chunks_mut(128) {
+            mixer.render(block, 1);
+        }
+        assert_eq!(up[255], 0.5);
+        let down_jump = max_jump(initial[0], &down);
+        let up_jump = max_jump(0., &up);
+        println!("Écart maximal à 48 kHz : descente {down_jump}, montée {up_jump}");
+        assert!(down_jump <= 0.003 && up_jump <= 0.003);
+    }
+
+    #[test]
+    fn c158a2_playback_gain_applies_after_the_fire_mix() {
+        let mut audio = [Audio::default(), Audio::default()];
+        let mut mixers = audio.each_mut().map(|audio| {
+            let (_, _, mut mixer) = output(audio);
+            audio.toggle().unwrap();
+            audio.publish(Some(1.), true, true);
+            mixer.render(&mut [0.; 256], 1);
+            mixer
+        });
+        audio[0].set_variable_speed(true);
+        let mut down = [[0.; 240]; 2];
+        for (mixer, samples) in mixers.iter_mut().zip(&mut down) {
+            mixer.render(samples, 1);
+        }
+        assert!(down[1].iter().any(|sample| sample.abs() > 0.001));
+        for (i, (&faded, dry)) in down[0].iter().zip(down[1]).enumerate() {
+            assert_eq!(faded, dry * ((239 - i) as f32 / 240.));
+        }
+        assert!(mixers[0].synth.booms.iter().all(Option::is_none));
+    }
+
+    #[test]
     fn local_wave_pauses_at_the_same_position_and_finishes() {
         const RATE: u32 = 48000;
-        const LEN: u32 = 480;
+        const LEN: u32 = 1024;
         let path =
             std::env::temp_dir().join(format!("flame-c145c-track-{}.wav", std::process::id()));
         let mut wav = b"RIFF".to_vec();
@@ -1024,7 +1140,7 @@ mod tests {
         wav.extend(b"\x02\0\x10\0data");
         wav.extend((LEN * 2).to_le_bytes());
         for i in 0..LEN {
-            wav.extend(((i as i16) * 32).to_le_bytes());
+            wav.extend((((i % 480) as i16) * 32).to_le_bytes());
         }
         std::fs::write(&path, wav).unwrap();
         let track = pollster::block_on(Track::open(path.clone(), RATE)).unwrap();
@@ -1050,15 +1166,19 @@ mod tests {
         audio.toggle().unwrap();
         audio.publish(Some(1.), true, true);
         let before = mixer.track.read().as_ref().unwrap().offset;
+        for _ in 0..4 {
+            mixer.render(&mut out, 2);
+        }
         mixer.render(&mut out, 2);
         assert!(out.iter().all(|sample| *sample == 0.));
         assert_eq!(
             mixer.track.read().as_ref().unwrap().offset,
-            before + out.len() / 2
+            before + 5 * out.len() / 2
         );
         audio.set_variable_speed(false);
         mixer.render(&mut out, 2);
         assert!(out.iter().any(|sample| *sample > 0.));
+        assert!(mixer.synth.booms.iter().all(Option::is_none));
         let deadline = Instant::now() + Duration::from_secs(2);
         while audio.input_ended().is_none() {
             assert!(Instant::now() < deadline, "fin du fichier");

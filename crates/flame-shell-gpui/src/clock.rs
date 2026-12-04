@@ -10,10 +10,13 @@ pub(crate) const MIN_SPEED: f64 = 0.02;
 pub(crate) const MAX_SPEED: f64 = 4.;
 // Keep C131's two-frame catch-up margin at the fastest requested rate.
 const FAST_BUDGET: u32 = MAX_SUBSTEPS * MAX_SPEED as u32;
+const MAX_FRAME_INTERVAL: f64 = 0.1;
 
 pub(crate) struct Clock {
     speed: f64,
     accumulator: f64,
+    frame_elapsed: f64,
+    frame_simulated: f64,
     dropped: f64,
     governor: Option<Governor>,
     measured_seconds: f64,
@@ -26,6 +29,8 @@ impl Default for Clock {
         Self {
             speed: 1.,
             accumulator: 0.,
+            frame_elapsed: 0.,
+            frame_simulated: 0.,
             dropped: 0.,
             governor: None,
             measured_seconds: 0.,
@@ -41,6 +46,10 @@ impl Clock {
     }
 
     pub fn set_speed(&mut self, value: f64, tier: Tier) {
+        self.set_speed_at(value, tier, 0.);
+    }
+
+    pub fn set_speed_at(&mut self, value: f64, tier: Tier, since_frame: f64) {
         if !value.is_finite() {
             return;
         }
@@ -48,6 +57,11 @@ impl Clock {
         if self.speed == value {
             return;
         }
+        // Fold the previous rate up to the input timestamp, relative to the
+        // last render. Applying the frame cap here bounds the pending integral.
+        let until = since_frame.min(MAX_FRAME_INTERVAL).max(self.frame_elapsed);
+        self.frame_simulated += (until - self.frame_elapsed) * self.speed;
+        self.frame_elapsed = until;
         if value > 1. && self.governor.is_none() {
             // Fixed image profile. Only the substep setting has room to vary.
             self.governor = Some(Governor::new(
@@ -78,6 +92,8 @@ impl Clock {
     }
 
     pub fn suspend(&mut self) {
+        self.frame_elapsed = 0.;
+        self.frame_simulated = 0.;
         if let Some(governor) = &mut self.governor {
             governor.reset_timing();
         }
@@ -117,14 +133,17 @@ impl Clock {
     }
 
     fn take_steps(&mut self, seconds: f64) -> u32 {
+        let accounted = std::mem::take(&mut self.frame_elapsed);
+        let integrated = std::mem::take(&mut self.frame_simulated);
         if seconds > 0.25 {
             self.dropped += seconds + self.accumulator / self.speed;
             self.accumulator = 0.;
             return 0;
         }
-        let used = seconds.min(0.1);
+        let used = seconds.min(MAX_FRAME_INTERVAL);
         self.dropped += seconds - used;
-        self.accumulator += used * self.speed;
+        self.accumulator += integrated + (used - accounted).max(0.) * self.speed;
+        let budget = self.budget();
         let mut steps = 0;
         // Preserve the comparison and subtraction order of C131 at unity.
         let tolerance = if self.speed == 1. {
@@ -132,7 +151,7 @@ impl Clock {
         } else {
             SIMULATION_DT * 1e-12
         };
-        while self.accumulator + tolerance >= SIMULATION_DT && steps < self.budget() {
+        while self.accumulator + tolerance >= SIMULATION_DT && steps < budget {
             self.accumulator = (self.accumulator - SIMULATION_DT).max(0.);
             steps += 1;
         }
@@ -152,6 +171,40 @@ impl Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c158a2_speed_changes_integrate_only_their_own_interval() {
+        let mut clock = Clock::default();
+        clock.set_speed(0.02, Tier::S);
+        clock.set_speed_at(4., Tier::S, 0.016);
+        assert_eq!(clock.advance(SIMULATION_DT), 0);
+        let expected = 0.016 * 0.02 + (SIMULATION_DT - 0.016) * 4.;
+        assert!((clock.accumulator - expected).abs() < 1e-12);
+
+        clock.restart(Tier::S);
+        clock.set_speed(0.02, Tier::S);
+        clock.set_speed_at(4., Tier::S, 0.005);
+        clock.set_speed_at(0.5, Tier::S, 0.010);
+        clock.set_speed_at(2., Tier::S, 0.015);
+        assert_eq!(clock.advance(0.020), 1);
+        assert!((clock.accumulator - (0.0326 - SIMULATION_DT)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn c158a2_frame_budget_and_wall_time_cap_apply_once() {
+        let mut clock = Clock::default();
+        clock.set_speed(0.02, Tier::S);
+        clock.set_speed_at(4., Tier::S, 0.005);
+        clock.set_speed_at(2., Tier::S, 0.050);
+        clock.set_speed_at(0.5, Tier::S, 0.150);
+        assert_eq!(clock.advance(0.200), 2);
+        let integrated = 0.005 * 0.02 + 0.045 * 4. + 0.050 * 2.;
+        assert!((clock.accumulator - integrated % SIMULATION_DT).abs() < 1e-12);
+
+        clock.set_speed_at(4., Tier::S, 0.060);
+        assert_eq!(clock.advance(0.260), 0);
+        assert_eq!(clock.accumulator, 0.);
+    }
 
     #[test]
     fn ten_wall_seconds_at_each_rate() {

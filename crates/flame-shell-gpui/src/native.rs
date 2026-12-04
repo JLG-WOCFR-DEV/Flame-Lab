@@ -358,7 +358,12 @@ impl NativeViewport {
         if self.bench.enabled() {
             return;
         }
-        self.clock.set_speed(speed, self.tier);
+        let since_frame = if self.paused {
+            0.
+        } else {
+            self.last.map_or(0., |last| last.elapsed().as_secs_f64())
+        };
+        self.clock.set_speed_at(speed, self.tier, since_frame);
         self.audio.set_variable_speed(self.clock.speed() != 1.);
     }
 

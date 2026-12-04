@@ -1514,14 +1514,16 @@ impl NativeVolume {
                 &core.sim_uniform,
             )
         });
-        let species = if enabled {
-            let species = crate::species::Species::new(core);
-            core.render
-                .install_species(&core.device, &species.field.view)?;
-            Some(species)
-        } else {
-            None
-        };
+        let species = enabled.then(|| crate::species::Species::new(core));
+        let strength = recipe::flame_regime(core.recipe_id());
+        if species.is_some() || strength > 0. {
+            core.render.install_emission(
+                &core.device,
+                species.as_ref().map(|s| &s.field.view),
+                &core.velocity.view,
+                strength,
+            )?;
+        }
         Ok(Self { bricks, species })
     }
 

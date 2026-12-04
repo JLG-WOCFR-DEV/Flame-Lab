@@ -19,12 +19,14 @@ pub(super) fn ray_module(
 ) -> (wgpu::ShaderModule, (Option<String>, bool)) {
     let save = native && std::env::var("FLAME_NATIVE_SMOKE_IRRADIANCE").as_deref() == Ok("on");
     let species = std::env::var("FLAME_NATIVE_SPECIES").as_deref() == Ok("on");
-    let saved = (save || species).then(|| source.clone());
+    let regimes = std::env::var("FLAME_NATIVE_FLAME_REGIMES").as_deref() == Ok("on");
+    let saved = (save || species || regimes).then(|| source.clone());
     (module(device, "render", source), (saved, save))
 }
 
 pub(super) struct VolumeRay {
     species_bound: bool,
+    strength: f32,
     smoke_enabled: bool,
     base: Draw,
     source: Option<String>,
@@ -50,6 +52,7 @@ impl VolumeRay {
     pub(super) fn new(base: Draw, (source, smoke_enabled): (Option<String>, bool)) -> Self {
         Self {
             species_bound: false,
+            strength: 0.,
             smoke_enabled,
             base,
             source,
@@ -58,14 +61,21 @@ impl VolumeRay {
             smoke: None,
         }
     }
+    pub(super) fn detail_views<'a>(
+        &self,
+        views: &'a [wgpu::TextureView],
+    ) -> &'a [wgpu::TextureView] {
+        let end = views.len() - usize::from(self.species_bound) - usize::from(self.strength > 0.);
+        &views[6..end]
+    }
     fn texture_entries<'a>(
         &self,
         views: &'a [wgpu::TextureView],
     ) -> impl Iterator<Item = (u32, wgpu::BindingResource<'a>)> + use<'a> {
-        let count = views.len() - usize::from(self.species_bound);
         let bindings = [3, 4, 5, 6, 7, 8, 17, 18]
             .into_iter()
-            .take(count)
+            .take(6 + self.detail_views(views).len())
+            .chain((self.strength > 0.).then_some(21))
             .chain(self.species_bound.then_some(20));
         bindings.zip(views.iter().map(wgpu::BindingResource::TextureView))
     }
@@ -116,6 +126,13 @@ impl Render {
         common: &'a [(u32, wgpu::BindingResource<'a>)],
     ) -> std::borrow::Cow<'a, [(u32, wgpu::BindingResource<'a>)]> {
         let mut entries = std::borrow::Cow::Borrowed(common);
+        if self.ray.strength > 0. {
+            let index = self.ray_views.len() - 1 - usize::from(self.ray.species_bound);
+            let view = &self.ray_views[index];
+            entries
+                .to_mut()
+                .push((21, wgpu::BindingResource::TextureView(view)));
+        }
         if let Some(view) = self.species_view() {
             entries
                 .to_mut()
@@ -131,18 +148,26 @@ impl Render {
     pub(crate) fn linear_sampler(&self) -> &wgpu::Sampler {
         &self.linear
     }
-    pub(crate) fn install_species(
+    pub(super) fn fine_emission(&self) -> bool {
+        self.ray.species_bound || self.ray.strength > 0.
+    }
+    pub(super) fn light_shader(&self, source: &str) -> String {
+        super::emission::light_shader(source, self.ray.species_bound, self.ray.strength)
+    }
+    pub(crate) fn install_emission(
         &mut self,
         device: &wgpu::Device,
-        field: &wgpu::TextureView,
+        species: Option<&wgpu::TextureView>,
+        velocity: &wgpu::TextureView,
+        strength: f32,
     ) -> Result<(), String> {
         let source = self
             .ray
             .source
             .take()
-            .ok_or("Activer FLAME_NATIVE_SPECIES au lancement")?;
-        let source = crate::species::ray_shader(source);
-        let shader = module(device, "species raymarch", source.clone());
+            .ok_or("Source de rendu natif indisponible")?;
+        let source = super::emission::ray_shader(source, species.is_some(), strength);
+        let shader = module(device, "local emission raymarch", source.clone());
         let view = wgpu::BindingResource::TextureView;
         let mut entries = vec![
             (0, buf(&self.uniform)),
@@ -151,8 +176,14 @@ impl Render {
             (13, buf(&self.extra)),
             (16, view(&self.scene_depth)),
         ];
-        self.ray_views.push(field.clone());
-        self.ray.species_bound = true;
+        if strength > 0. {
+            self.ray_views.push(velocity.clone());
+        }
+        if let Some(field) = species {
+            self.ray_views.push(field.clone());
+            self.ray.species_bound = true;
+        }
+        self.ray.strength = strength;
         entries.extend(self.ray.texture_entries(&self.ray_views));
         self.ray.base = draw(
             device,
@@ -238,15 +269,7 @@ impl SmokeIrradiance {
         let injected = field("fire RGB and half-cell transmission");
         let received = field("single-scatter irradiance");
         let transport = transport_shader();
-        let shader = module(
-            device,
-            "smoke irradiance",
-            if render.ray.species_bound {
-                crate::species::light_shader(&transport)
-            } else {
-                transport
-            },
-        );
+        let shader = module(device, "smoke irradiance", render.light_shader(&transport));
         let make = |entry, entries: &[(u32, wgpu::BindingResource<'_>)]| {
             let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),

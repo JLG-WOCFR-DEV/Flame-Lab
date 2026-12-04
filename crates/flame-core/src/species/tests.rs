@@ -16,7 +16,7 @@ use crate::{
 };
 use half::f16;
 
-fn device() -> (wgpu::Device, wgpu::Queue) {
+pub(crate) fn device() -> (wgpu::Device, wgpu::Queue) {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::METAL,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -25,7 +25,7 @@ fn device() -> (wgpu::Device, wgpu::Queue) {
     println!("adapter {}", adapter.get_info().name);
     pollster::block_on(context::request_device(&adapter)).unwrap()
 }
-fn bytes(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Vec<u8> {
+pub(crate) fn bytes(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Vec<u8> {
     let (send, recv) = std::sync::mpsc::channel();
     buffer.map_async(wgpu::MapMode::Read, .., move |r| send.send(r).unwrap());
     wait(device);
@@ -34,10 +34,10 @@ fn bytes(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Vec<u8> {
     buffer.unmap();
     data
 }
-fn wait(device: &wgpu::Device) {
+pub(crate) fn wait(device: &wgpu::Device) {
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
 }
-fn read(core: &VolumetricCore, field: &Field) -> Vec<V4> {
+pub(crate) fn read(core: &VolumetricCore, field: &Field) -> Vec<V4> {
     let copy = field.copy_to_buffer(&core.device, &core.queue, 8);
     copy.unpad(&bytes(&core.device, &copy.buffer))
         .chunks_exact(8)
@@ -425,7 +425,7 @@ fn gpu_matches_transport_and_flash() {
 fn root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C152/a")
 }
-fn scene(core: &mut VolumetricCore, profile: &str) {
+pub(crate) fn scene(core: &mut VolumetricCore, profile: &str) {
     core.scene = Some(
         crate::scene::CoreScene::new(
             &core.device,

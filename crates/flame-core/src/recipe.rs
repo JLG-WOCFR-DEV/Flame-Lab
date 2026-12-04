@@ -756,3 +756,15 @@ impl Recipe {
         }
     }
 }
+
+/// Native-only colour mixture. A neutral recipe uses the original pipelines.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn flame_regime(id: &str) -> f32 {
+    if std::env::var("FLAME_NATIVE_FLAME_REGIMES").as_deref() != Ok("on") {
+        return 0.;
+    }
+    native_catalogue()
+        .iter()
+        .find(|r| r.id == id)
+        .map_or(0., |r| r.flame_regime)
+}

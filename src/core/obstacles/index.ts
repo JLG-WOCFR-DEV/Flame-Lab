@@ -14,8 +14,7 @@
 import type { Mesh } from 'three';
 import type { GridSpec } from '../sim/gridSpec.ts';
 import type { Vec3 } from '../sim/emitters.ts';
-import type { SolidShape } from '../sim/solids.ts';
-import { OBSTACLE_LIMITS, validateObstacleGrid, type ObstacleMeshSnapshot, type ObstacleResponse } from './contracts.ts';
+import { OBSTACLE_LIMITS, validateObstacleGrid, type BuiltObstacles, type ObstacleMeshSnapshot, type ObstacleRequest, type ObstacleResponse } from './contracts.ts';
 
 export { OBSTACLE_LIMITS } from './contracts.ts';
 
@@ -77,20 +76,32 @@ export async function buildObstacleMask(
   floorCenter: Vec3,
   meshes: readonly Mesh[],
   signal?: AbortSignal,
-  solids?: readonly SolidShape[],
 ): Promise<Uint8Array> {
   signal?.throwIfAborted();
   validateObstacleGrid(grid, floorCenter);
   if (typeof Worker === 'undefined') throw new Error('Worker requis pour construire les obstacles.');
   // Capture the domain before the first asynchronous yield too.
-  const domain = { ...grid, dims: [...grid.dims], worldSize: [...grid.worldSize] };
-  const floor = [...floorCenter];
+  const domain: GridSpec = { ...grid, dims: [...grid.dims], worldSize: [...grid.worldSize] };
+  const floor: Vec3 = [...floorCenter];
   const snapshots = await snapshotMeshes(meshes, signal);
+  return (await runWorker({ grid: domain, floorCenter: floor, meshes: snapshots }, signal)).mask;
+}
+
+export async function buildRecipeObstacles(grid: GridSpec, recipe: NonNullable<ObstacleRequest['recipe']>, signal?: AbortSignal) {
+  const floorCenter = [0, 0, 0] as const;
+  validateObstacleGrid(grid, floorCenter);
+  const { mask, fuel } = await runWorker({ grid, floorCenter, meshes: [], recipe }, signal);
+  if (!fuel) throw new Error('Données de combustible manquantes.');
+  return { mask, fuel };
+}
+
+function runWorker(request: ObstacleRequest, signal?: AbortSignal): Promise<BuiltObstacles> {
   signal?.throwIfAborted();
+  if (typeof Worker === 'undefined') throw new Error('Worker requis pour construire les obstacles.');
   const worker = new Worker(new URL('./obstacle.worker.ts', import.meta.url), { type: 'module' });
-  return new Promise<Uint8Array>((resolve, reject) => {
+  return new Promise<BuiltObstacles>((resolve, reject) => {
     let settled = false;
-    const finish = (error?: unknown, mask?: Uint8Array) => {
+    const finish = (error?: unknown, result?: BuiltObstacles) => {
       if (settled) return;
       settled = true;
       signal?.removeEventListener('abort', abort);
@@ -98,7 +109,7 @@ export async function buildObstacleMask(
       worker.onerror = null;
       worker.onmessageerror = null;
       worker.terminate();
-      if (mask) resolve(mask);
+      if (result) resolve(result);
       else reject(error);
     };
     const abort = () => finish(signal?.reason ?? new DOMException('Construction obstacle annulée.', 'AbortError'));
@@ -109,16 +120,16 @@ export async function buildObstacleMask(
         const error = new Error(data.error);
         error.name = data.name;
         finish(error);
-      } else if (!(data.mask instanceof Uint8Array) || data.mask.length !== domain.cellCount) {
+      } else if (!(data.mask instanceof Uint8Array) || data.mask.length !== request.grid.cellCount) {
         finish(new Error('Réponse obstacle invalide.'));
-      } else finish(undefined, data.mask);
+      } else finish(undefined, data);
     };
     worker.onerror = (event) => { event.preventDefault(); finish(new Error(event.message || 'Échec du Worker obstacle.')); };
     worker.onmessageerror = () => finish(new Error('Réponse du Worker obstacle illisible.'));
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) { abort(); return; }
     try {
-      worker.postMessage({ grid: domain, floorCenter: floor, meshes: snapshots, solids }, snapshots.map((s) => s.triangles.buffer));
+      worker.postMessage(request, request.meshes.map((s) => s.triangles.buffer));
     } catch (error) { finish(error); }
   });
 }

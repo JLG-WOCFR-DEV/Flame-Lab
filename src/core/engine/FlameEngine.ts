@@ -17,11 +17,13 @@ import type { RenderProfileId } from '../renderProfiles.ts';
 import type { SpellAim, SpellId } from '../spells/grimoire.ts';
 import type { SpellBookState, SpellCastResult } from '../spells/book.ts';
 import type { MetalShape, PaddlePose, ScenePaddle } from '../ScenePaddle.ts';
+import type { PreparedFuel } from '../obstacles/contracts.ts';
 
 export interface PreparedRecipe {
   readonly preset: FlamePreset;
   readonly grid: GridSpec;
   readonly mask?: Uint8Array;
+  readonly fuel?: PreparedFuel;
 }
 
 export interface FlameCoreOptions {

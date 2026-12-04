@@ -1045,10 +1045,10 @@ export class FlameCore implements FlameEngine {
     this.preset = preset;
     // C52: only recipes with combustible solids get a wood box (and its passes).
     // C53: collapse groups bring their own layout, whose box includes the debris.
-    const layout = preset.solidFuel && preset.collapse
+    const layout = prepared?.fuel ? prepared.fuel.collapse : preset.solidFuel && preset.collapse
       ? buildCollapseLayout(grid, preset.solids, preset.collapse, { ...DEFAULT_SOLID_FUEL, ...preset.solidFuel }.woodLoad)
       : null;
-    const woodBox = layout ? layout.box : preset.solids.some((solid) => solid.combustible)
+    const woodBox = prepared?.fuel ? prepared.fuel.woodBox : layout ? layout.box : preset.solids.some((solid) => solid.combustible)
       ? woodBoxOf(grid.dims, rasterizeCombustible(grid, [0, 0, 0], preset.solids))
       : null;
     const collapse = layout && preset.collapse ? { layout, groups: preset.collapse } : null;

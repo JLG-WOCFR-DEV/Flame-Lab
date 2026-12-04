@@ -5,6 +5,7 @@ import { createSceneDocument, createShareUrl } from '../src/core/persistence/ind
 import { sceneSlotKey } from '../src/app/sceneSaves.ts';
 
 const base = process.env.APP_URL ?? 'http://127.0.0.1:5662/';
+const cabin = { ...createSceneDocument('cabane', 'S'), emitters: { allumage: [-0.3, 0.1, 0.52] } };
 const ready = (page) => page.locator('.studio[data-phase="ready"]').waitFor({ timeout: 30000 });
 
 async function inStudio(run) {
@@ -58,4 +59,30 @@ test('le redimensionnement refusé garde la caméra annulable', () => inStudio(a
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.domainScale), 2);
   await page.getByRole('button', { name: /Annuler.*Caméra/ }).click();
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.getCameraPose().fov), candle.camera.fov);
+}));
+
+test('une Cabane déplacée reçoit le stock et les supports du Worker avant WebGPU', () => inStudio(async (page) => {
+  await page.addInitScript(() => {
+    window.preparation = [];
+    const requestAdapter = navigator.gpu.requestAdapter.bind(navigator.gpu);
+    navigator.gpu.requestAdapter = (...args) => { window.preparation.push('adapter'); return requestAdapter(...args); };
+    window.Worker = class extends Worker {
+      constructor(url, options) {
+        super(url, options);
+        if (String(url).includes('obstacle.worker')) this.addEventListener('message', ({ data }) => {
+          const support = data.fuel?.collapse?.initialSupport;
+          window.preparation.push(support?.some(value => value > 0) ? 'collapse' : 'mask');
+          if (support) support[0] = 123;
+        });
+      }
+    };
+  });
+  const shiftedCabin = { ...cabin, obstacles: { 'solide-0': [0.1, 0.1, 0] } };
+  await page.goto(createShareUrl(shiftedCabin, base));
+  await ready(page);
+  assert.deepEqual(await page.evaluate(() => window.preparation.slice(0, 2)), ['collapse', 'adapter']);
+  assert.equal(await page.evaluate(() => {
+    const core = window.__FLAME_CORE__;
+    return core.solver.collapseData.limitValues[0] === 123 * core.preset.collapse[0].threshold;
+  }), true, 'le solveur consomme le support transféré par le Worker');
 }));

@@ -395,14 +395,13 @@ impl Trace {
             0,
             u64::from(MAX_FRAMES * 6 * 8),
         );
+        flame_core::context::record_gpu_readback();
         queue.submit([encoder.finish()]);
         let map = |buffer: &wgpu::Buffer, size: u64| -> Result<Vec<u8>, String> {
             let (tx, rx) = std::sync::mpsc::channel();
-            buffer
-                .slice(..size)
-                .map_async(wgpu::MapMode::Read, move |r| {
-                    let _ = tx.send(r);
-                });
+            flame_core::context::map_gpu_readback(buffer.slice(..size), move |r| {
+                let _ = tx.send(r);
+            });
             device
                 .poll(wgpu::PollType::wait_indefinitely())
                 .map_err(|e| e.to_string())?;

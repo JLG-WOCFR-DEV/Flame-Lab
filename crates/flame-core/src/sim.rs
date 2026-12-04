@@ -41,7 +41,7 @@ pub use VolumetricCore as Core;
 #[cfg(not(target_arch = "wasm32"))]
 mod basic;
 #[cfg(not(target_arch = "wasm32"))]
-pub use basic::Core;
+pub use basic::{Core, export_clip_frame, export_copy, export_photo};
 
 pub struct VolumetricCore {
     pub device: wgpu::Device,

@@ -129,7 +129,7 @@ impl Timestamps {
             0,
             u64::from(count) * 8,
         );
-        queue.submit([encoder.finish()]);
+        submit_gpu_readback!(queue, encoder);
     }
     pub fn rows(&self, queue: &wgpu::Queue, bytes: &[u8]) -> Vec<[f64; SECTIONS.len()]> {
         let ticks: Vec<u64> = bytes
@@ -159,6 +159,41 @@ impl Timestamps {
             q.destroy();
         }
     }
+}
+
+// GPU-to-CPU requests span both the shell and the core. Count copies into
+// staging buffers as well as read maps, including requests that fail or cancel.
+#[cfg(not(target_arch = "wasm32"))]
+static GPU_READBACK_REQUESTS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn gpu_readback_requests() -> usize {
+    GPU_READBACK_REQUESTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+// Keep the frozen wasm submission inline at its original call site.
+macro_rules! submit_gpu_readback {
+    ($queue:expr, $encoder:expr) => {{
+        #[cfg(not(target_arch = "wasm32"))]
+        $crate::context::record_gpu_readback();
+        $queue.submit([$encoder.finish()]);
+    }};
+}
+pub(crate) use submit_gpu_readback;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn record_gpu_readback() {
+    GPU_READBACK_REQUESTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn map_gpu_readback(
+    buffer: wgpu::BufferSlice<'_>,
+    callback: impl FnOnce(Result<(), wgpu::BufferAsyncError>) + Send + 'static,
+) {
+    record_gpu_readback();
+    buffer.map_async(wgpu::MapMode::Read, callback);
 }
 
 /// Direct native invocations take the same lock as browser campaigns. The JS

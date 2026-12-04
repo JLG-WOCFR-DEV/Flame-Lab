@@ -12,6 +12,8 @@ mod controls;
 #[cfg(target_os = "macos")]
 pub mod documents;
 #[cfg(target_os = "macos")]
+mod exports;
+#[cfg(target_os = "macos")]
 mod history;
 #[cfg(target_os = "macos")]
 mod input;
@@ -74,6 +76,8 @@ struct Shell {
     #[cfg(all(test, target_os = "macos"))]
     test_commands: Option<Vec<serde_json::Value>>,
     #[cfg(target_os = "macos")]
+    export: exports::Panel,
+    #[cfg(target_os = "macos")]
     imports: Imports,
     #[cfg(target_os = "macos")]
     retained: String,
@@ -103,6 +107,7 @@ impl Shell {
             show_controls: Default::default(),
             #[cfg(test)]
             test_commands: None,
+            export: Default::default(),
             imports: Imports::default(),
             retained: String::new(),
         };
@@ -508,6 +513,12 @@ impl Shell {
         }
     }
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if self.export_key(event, window, cx) {
+            window.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
         let modifiers = event.keystroke.modifiers;
         let key = event.keystroke.key.as_str();
         #[cfg(target_os = "macos")]
@@ -761,22 +772,34 @@ fn window_visible(window: &Window) -> Option<bool> {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(target_os = "macos")]
-        if let Some(viewport) = &mut self.viewport {
-            if viewport.lost.load(std::sync::atomic::Ordering::Relaxed) > 0 {
-                if !viewport.paused || viewport.audio.needs_monitoring() || self.show_active() {
-                    if let Some(viewport) = &mut self.viewport {
-                        viewport.paused = true;
-                        viewport.audio.stop();
-                    }
-                    self.stop_show(false);
-                    self.message = Some("Périphérique graphique perdu.".into());
-                }
-            } else {
-                self.poll_audio_events();
+        if let Some(job) = &self.export.job {
+            if job.progress.device_lost() {
+                self.stop_for_device_loss();
             }
+            window.request_animation_frame();
+            return self.export_progress(cx);
         }
         #[cfg(target_os = "macos")]
-        if let Some(viewport) = &mut self.viewport {
+        let device_lost = self
+            .viewport
+            .as_ref()
+            .is_some_and(|viewport| viewport.lost.load(std::sync::atomic::Ordering::Acquire) != 0);
+        #[cfg(target_os = "macos")]
+        if device_lost {
+            if self.message.as_deref() != Some(exports::DEVICE_LOST)
+                || self
+                    .viewport
+                    .as_ref()
+                    .is_some_and(|viewport| !viewport.paused || viewport.audio.needs_monitoring())
+                || self.show_active()
+            {
+                self.stop_for_device_loss();
+            }
+        } else {
+            self.poll_audio_events();
+        }
+        #[cfg(target_os = "macos")]
+        if !device_lost && let Some(viewport) = &mut self.viewport {
             if viewport.bench.due() {
                 viewport.finish(serde_json::json!({"pid": std::process::id(),
                     "window_occlusion_visible": window_visible(window)}));

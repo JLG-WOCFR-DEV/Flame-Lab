@@ -410,6 +410,11 @@ impl SettingsView {
                         })
                     }),
             )
+            .chain(
+                crate::exports::BUTTONS
+                    .into_iter()
+                    .map(|id| (ACTIONS_ROW, id.to_owned())),
+            )
             .enumerate()
             .map(|(index, (row, id))| ControlFocus {
                 id,
@@ -470,6 +475,7 @@ impl SettingsView {
 
 #[derive(Clone)]
 pub(crate) enum Action {
+    Export(crate::exports::Control),
     ToggleSettings,
     Pause,
     Reset,
@@ -489,18 +495,25 @@ pub(crate) enum Action {
 }
 
 impl Shell {
+    pub(crate) fn release_window_input(&mut self, for_export: bool, cx: &mut Context<Self>) {
+        self.cancel_settings_drag(cx);
+        self.studio.gestures.seal();
+        self.release_scene_input(true, for_export);
+        self.settle_camera();
+    }
+
     pub fn observe_settings_window(&self, window: &mut Window, cx: &mut Context<Self>) {
         cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() {
-                this.cancel_settings_drag(cx);
-                this.studio.gestures.seal();
-                this.release_scene(true);
-                this.settle_camera();
+            if !window.is_window_active() && this.export.job.is_none() {
+                this.release_window_input(false, cx);
                 cx.notify();
             }
         })
         .detach();
         cx.on_blur(&self.focus, window, |this, _, cx| {
+            if this.export.job.is_some() {
+                return;
+            }
             this.release_scene(true);
             this.settle_camera();
             cx.notify();
@@ -510,18 +523,21 @@ impl Shell {
             self.settings_view.focus("wind-dial"),
             window,
             |this, _, cx| {
-                this.cancel_wind(cx);
+                if this.export.job.is_none() {
+                    this.cancel_wind(cx);
+                }
             },
         )
         .detach();
         for slider in Slider::ALL {
             let focus = self.settings_view.focus(slider_id(slider));
             cx.on_blur(focus, window, move |this, _, cx| {
-                if this
-                    .settings_view
-                    .drag
-                    .as_ref()
-                    .is_some_and(|draft| draft.slider == slider)
+                if this.export.job.is_none()
+                    && this
+                        .settings_view
+                        .drag
+                        .as_ref()
+                        .is_some_and(|draft| draft.slider == slider)
                 {
                     this.cancel_slider(cx);
                 }
@@ -531,9 +547,14 @@ impl Shell {
     }
 
     fn control_action(&mut self, action: &Action, window: &mut Window, cx: &mut Context<Self>) {
+        if let Action::Export(control) = action {
+            self.export_control(*control, window, cx);
+            return;
+        }
         self.studio.gestures.seal();
         self.cancel_settings_drag(cx);
         match action {
+            Action::Export(_) => unreachable!(),
             Action::ToggleSettings => {
                 self.settings_view.settings_open = !self.settings_view.settings_open;
                 self.settings_view.recipes_open = false;
@@ -929,6 +950,13 @@ impl Shell {
         }
     }
 
+    pub(crate) fn reveal_export_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_view.settings_open = true;
+        self.settings_view.focus("sheet-time").focus(window, cx);
+        self.settings_view.reveal_focus(window);
+        cx.notify();
+    }
+
     pub fn render_settings(&self, cx: &Context<Self>) -> impl IntoElement {
         let paused = self
             .viewport
@@ -1005,6 +1033,7 @@ impl Shell {
                 self.setting_button("save", "Enregistrer", Some(Action::Save), cx)
                     .aria_keyshortcuts("Meta+S"),
             );
+        let buttons = buttons.child(self.export_buttons(cx));
         let recipes = div()
             .id("choices")
             .role(Role::Group)
@@ -1249,6 +1278,7 @@ mod gpui_tests {
                 settings_view: SettingsView::new(cx),
                 show_controls: Default::default(),
                 test_commands: Some(vec![]),
+                export: Default::default(),
                 imports: Imports::default(),
                 retained: String::new(),
             };
@@ -1607,6 +1637,407 @@ mod gpui_tests {
                     shell.test_commands.as_ref().unwrap().last().unwrap()["type"],
                     "decor"
                 );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn collapsed_settings_shortcuts_reach_export_start(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 330.);
+        for (shortcut, tabs, start) in [
+            ("cmd-shift-e", "tab", "clip-start"),
+            ("cmd-shift-g", "tab tab tab tab", "sheet-start"),
+        ] {
+            window
+                .update(cx, |shell, window, cx| {
+                    shell
+                        .settings_view
+                        .focus("toggle-settings")
+                        .focus(window, cx);
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), "enter cmd-alt-shift-e");
+            window
+                .update(cx, |shell, _, _| {
+                    assert!(!shell.settings_view.settings_open)
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), shortcut);
+            focused(cx, window, "sheet-time");
+            cx.simulate_keystrokes(window.into(), tabs);
+            focused(cx, window, start);
+            cx.simulate_keystrokes(window.into(), "enter");
+            window
+                .update(cx, |shell, _, _| {
+                    assert_eq!(shell.message.as_deref(), Some("Aperçu indisponible."));
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), "escape");
+        }
+    }
+
+    fn offscreen(preset: &str) -> (crate::native::NativeViewport, crate::session::Studio) {
+        let doc = super::default_document(preset, Tier::S, None).unwrap();
+        let plan = flame_core::recipe::DocumentRecipe::prepare(&doc).unwrap();
+        let (device, queue) = crate::exports::tests::metal();
+        let mut core = flame_core::sim::Core::with_native_grid(
+            device,
+            queue,
+            crate::native::FORMAT,
+            plan.recipe,
+            plan.grid,
+        )
+        .unwrap();
+        core.resize(80, 60).unwrap();
+        core.frame(None, false, false, None);
+        (
+            crate::native::NativeViewport::offscreen(core),
+            crate::session::Studio::new(doc),
+        )
+    }
+
+    #[gpui::test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn export_clears_held_corridor_walk_and_mouse_tool(cx: &mut TestAppContext) {
+        use gpui::{KeyDownEvent, KeyUpEvent, Keystroke};
+        let _lock = flame_core::context::campaign_lock().unwrap();
+        let window = shell(cx, 680., 700.);
+        window
+            .update(cx, |shell, _, _| {
+                let (viewport, studio) = offscreen("couloir");
+                shell.viewport = Some(viewport);
+                shell.studio = studio;
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "2");
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        let at = point(px(620.), px(650.));
+        context.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        let w = Keystroke::parse("w").unwrap();
+        context.simulate_event(KeyDownEvent {
+            keystroke: w.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        window
+            .update(&mut context, |shell, _, _| {
+                assert!(shell.last_pointer.is_some());
+                let view = shell.viewport.as_mut().unwrap();
+                assert!(view.tools.jet_active(), "la souris n'a pas activé la lance");
+                let before = view.core.get_camera_pose();
+                view.tools.walk_in_corridor(&mut view.core, 0.1).unwrap();
+                assert_ne!(
+                    before,
+                    view.core.get_camera_pose(),
+                    "W n'a pas activé la marche"
+                );
+            })
+            .unwrap();
+        context.simulate_keystrokes("cmd-shift-p");
+        context.simulate_event(KeyUpEvent { keystroke: w });
+        context.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        context.simulate_keystrokes("escape");
+        cx.simulate_path_prompt_response(|_| None);
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert!(shell.export.job.is_none());
+                let view = shell.viewport.as_mut().unwrap();
+                let before = view.core.get_camera_pose();
+                view.tools.walk_in_corridor(&mut view.core, 0.1).unwrap();
+                assert_eq!(
+                    (
+                        view.core.get_camera_pose() == before,
+                        view.tools.jet_active(),
+                        shell.last_pointer.is_some()
+                    ),
+                    (true, false, false),
+                    "marche immobile, lance et souris relâchées après la prise"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn cancelled_export_preserves_one_shot_at_the_first_resumed_step(cx: &mut TestAppContext) {
+        use crate::input::Tool;
+        use gpui::{KeyDownEvent, KeyUpEvent, Keystroke};
+        let _lock = flame_core::context::campaign_lock().unwrap();
+        let window = shell(cx, 680., 700.);
+        let mut outcomes = Vec::new();
+        for (tool, duration_steps) in [(Tool::Spark, 8), (Tool::Explosion, 18)] {
+            window
+                .update(cx, |shell, window, cx| {
+                    let (viewport, studio) = offscreen("brasier");
+                    shell.viewport = Some(viewport);
+                    shell.studio = studio;
+                    shell.focus.focus(window, cx);
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), tool.shortcut());
+            let mut context = VisualTestContext::from_window(window.into(), cx);
+            let space = Keystroke::parse("space").unwrap();
+            context.simulate_event(KeyDownEvent {
+                keystroke: space.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            context.simulate_event(KeyUpEvent { keystroke: space });
+            context.simulate_keystrokes("cmd-shift-p");
+            window
+                .update(&mut context, |shell, _, _| {
+                    assert!(shell.export.job.is_some());
+                    assert!(!shell.keyboard_trigger);
+                })
+                .unwrap();
+            context.simulate_keystrokes("escape");
+            cx.simulate_path_prompt_response(|_| None);
+            cx.run_until_parked();
+            window
+                .update(cx, |shell, _, _| {
+                    assert_eq!(shell.message.as_deref(), Some("Export annulé."));
+                    assert!(shell.export.job.is_none());
+                    let view = shell.viewport.as_mut().unwrap();
+                    let mut brush_steps = Vec::new();
+                    for step in 0..2 * duration_steps {
+                        view.tools
+                            .step(&mut view.core, shell.studio.document(), None)
+                            .unwrap();
+                        if view.tools.has_studio_brushes() {
+                            brush_steps.push(step);
+                        }
+                    }
+                    outcomes.push((tool, brush_steps));
+                })
+                .unwrap();
+        }
+        assert_eq!(
+            outcomes,
+            [
+                (Tool::Spark, (0..8).collect()),
+                (Tool::Explosion, (0..18).collect())
+            ],
+            "un seul tir par outil, actif dès le premier pas après la reprise"
+        );
+    }
+
+    #[gpui::test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn hidden_window_device_loss_stops_microphone_before_the_picker_returns(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui::Keystroke;
+        use std::{sync::atomic::Ordering, time::Duration};
+        let _lock = flame_core::context::campaign_lock().unwrap();
+        let window = shell(cx, 680., 700.);
+        VisualTestContext::from_window(window.into(), cx).deactivate_window();
+        let executor = cx.background_executor.clone();
+        let mut outcomes = Vec::new();
+        for with_picker in [true, false] {
+            let (lost, dropped) = window
+                .update(cx, |shell, _, cx| {
+                    let (mut view, studio) = offscreen("brasier");
+                    let (_publish, dropped) = view.audio.attach_simulated_mic();
+                    let lost = view.lost.clone();
+                    shell.viewport = Some(view);
+                    shell.studio = studio;
+                    shell.resume_vj().unwrap();
+                    assert!(shell.show_active());
+                    shell.monitor_audio(cx);
+                    (lost, dropped)
+                })
+                .unwrap();
+            if with_picker {
+                cx.dispatch_keystroke(window.into(), Keystroke::parse("cmd-shift-p").unwrap());
+            }
+            // Drive only ready work and a single monitor interval. The hidden
+            // window gets no frame and the picker gets no answer during loss.
+            while executor.tick() {}
+            assert!(!dropped.load(Ordering::Acquire));
+            lost.store(1, Ordering::SeqCst);
+            executor.advance_clock(Duration::from_millis(100));
+            while executor.tick() {}
+            window
+                .update(cx, |shell, _, _| {
+                    assert_eq!(shell.export.job.is_some(), with_picker);
+                    let view = shell
+                        .viewport
+                        .as_ref()
+                        .or(shell.export.parked.as_ref())
+                        .unwrap();
+                    outcomes.push((
+                        with_picker,
+                        dropped.load(Ordering::Acquire),
+                        view.paused,
+                        shell.message.as_deref() == Some(crate::exports::DEVICE_LOST),
+                    ));
+                })
+                .unwrap();
+            if with_picker {
+                cx.simulate_path_prompt_response(|_| None);
+                while executor.tick() {}
+            }
+        }
+        assert_eq!(
+            outcomes,
+            [(true, true, true, true), (false, true, true, true)],
+            "le moniteur doit fermer le micro pendant le dialogue et hors export"
+        );
+    }
+
+    #[gpui::test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn late_export_device_loss_discards_file_and_stops_audio_and_show(cx: &mut TestAppContext) {
+        use crate::exports::{Job, Kind, Progress};
+        use std::sync::{Arc, atomic::Ordering};
+        let _lock = flame_core::context::campaign_lock().unwrap();
+        let window = shell(cx, 680., 700.);
+        let mut outcomes = Vec::new();
+        for render_during_loss in [true, false] {
+            let folder = tempfile::tempdir().unwrap();
+            let (pending, progress, lost, dropped) = window
+                .update(cx, |shell, _, _| {
+                    let (mut viewport, studio) = offscreen("brasier");
+                    let playback = if render_during_loss {
+                        crate::spectacle::Playback::vj(studio.document())
+                    } else {
+                        crate::spectacle::Playback::score(studio.document(), false)
+                    }
+                    .unwrap();
+                    viewport.start_playback(playback).unwrap();
+                    let dropped = viewport.audio.attach_simulated_track();
+                    let lost = viewport.lost.clone();
+                    let progress = Arc::new(Progress::for_device(lost.clone()));
+                    let request = viewport.begin_export(Kind::Photo, Default::default(), &studio);
+                    let pending = request
+                        .run(&viewport.core, folder.path(), &progress)
+                        .unwrap();
+                    assert_eq!(progress.reads.load(Ordering::Acquire), 1);
+                    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+                    assert!(!dropped.load(Ordering::Acquire));
+                    shell.studio = studio;
+                    shell.export.parked = Some(viewport);
+                    shell.export.job = Some(Job {
+                        total: 1,
+                        progress: progress.clone(),
+                    });
+
+                    (pending, progress, lost, dropped)
+                })
+                .unwrap();
+
+            // Signal after the final map and encoding, with the temporary
+            // file waiting for publication. Test both sides of the next draw.
+            if render_during_loss {
+                lost.store(1, Ordering::SeqCst);
+                VisualTestContext::from_window(window.into(), cx).update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                });
+            }
+            window
+                .update(cx, |shell, window, cx| {
+                    if !render_during_loss {
+                        lost.store(1, Ordering::SeqCst);
+                    }
+                    let stopped_during_render =
+                        render_during_loss.then(|| dropped.load(Ordering::Acquire));
+                    shell.finish_export(Ok(pending), &progress, window, cx);
+                    let files = std::fs::read_dir(folder.path()).unwrap().count();
+                    assert!(shell.export.job.is_none());
+                    let show_active = shell.show_active();
+                    let view = shell.viewport.as_ref().unwrap();
+                    outcomes.push((
+                        stopped_during_render,
+                        files,
+                        view.paused,
+                        show_active,
+                        view.audio.needs_monitoring(),
+                        shell.message.as_deref() == Some("Périphérique graphique perdu."),
+                    ));
+                    shell.viewport = None;
+                })
+                .unwrap();
+        }
+        assert_eq!(
+            outcomes,
+            [
+                (Some(true), 0, true, false, false, true),
+                (None, 0, true, false, false, true)
+            ],
+            "sortie fermée en progression, dossier vide, pause, spectacle et audio arrêtés, message de perte"
+        );
+    }
+
+    #[gpui::test]
+    fn export_panel_and_cancellation_preserve_keyboard_history(cx: &mut TestAppContext) {
+        use crate::exports::{Job, Progress};
+        use std::sync::Arc;
+        let window = shell(cx, 650., 680.);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.settings_view.focus("slider-taille").focus(window, cx)
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "right right cmd-shift-g");
+        window
+            .update(cx, |shell, window, cx| {
+                shell.settings_view.focus("sheet-count").focus(window, cx)
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "enter escape cmd-shift-e");
+        window
+            .update(cx, |shell, window, cx| {
+                shell.settings_view.focus("clip-start").focus(window, cx)
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "escape");
+        let p = Arc::new(Progress::default());
+        let doc = window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(shell.studio.position(Slider::Size), Some(2));
+                shell.export.job = Some(Job {
+                    progress: p.clone(),
+                    total: 20,
+                });
+                shell.settings_view.focus("export-cancel").focus(window, cx);
+                cx.notify();
+                shell.studio.document().value().clone()
+            })
+            .unwrap();
+        let ticket = window
+            .update(cx, |shell, window, cx| {
+                let ticket = shell.show_controls.start_simulated_source();
+                shell.complete_vj(ticket, Ok(None), window, cx);
+                assert!(shell.show_controls.keeps_simulated_source(ticket));
+                ticket
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "p r cmd-z escape");
+        assert!(p.cancelled());
+        window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(shell.studio.document().value(), &doc);
+                shell.export.job = None;
+                shell.message = Some("Export annulé.".into());
+                shell.restore_show_after_export(window, cx);
+                assert!(!shell.show_controls.keeps_simulated_source(ticket));
+                assert_eq!(shell.message.as_deref(), Some("Export annulé."));
+                shell.settings_view.focus("slider-taille").focus(window, cx);
+                cx.notify();
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "cmd-z");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.studio.position(Slider::Size), Some(0))
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "cmd-shift-z");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.studio.document().value(), &doc)
             })
             .unwrap();
     }

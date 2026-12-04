@@ -38,17 +38,35 @@ pub struct Orbit {
     pub distance: f64,
 }
 
+/// The export worker borrows the frozen scene while its viewport is parked.
+pub(crate) struct LiveCore(pub Arc<Core>);
+impl std::ops::Deref for LiveCore {
+    type Target = Core;
+    fn deref(&self) -> &Core {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for LiveCore {
+    fn deref_mut(&mut self) -> &mut Core {
+        Arc::get_mut(&mut self.0).expect("viewport parked during export")
+    }
+}
+
+struct Presentation {
+    surface: wgpu::Surface<'static>,
+    layer: Retained<CAMetalLayer>,
+    view: Retained<NSView>,
+}
+
 pub struct NativeViewport {
     // Field order matters for Drop: the core and its GPU resources go before
     // the surface, the surface before the layer and view it renders into.
-    pub core: Core,
+    pub core: LiveCore,
     pub tools: ManualTools,
     pub audio: Audio,
     pub playback: Option<(spectacle::Playback, ManualTools)>,
     festival: Option<Session>,
-    surface: wgpu::Surface<'static>,
-    view: Retained<NSView>,
-    layer: Retained<CAMetalLayer>,
+    presentation: Option<Presentation>,
     config: wgpu::SurfaceConfiguration,
     pub tier: Tier,
     pub paused: bool,
@@ -272,19 +290,44 @@ impl NativeViewport {
         .inspect_err(|_| {
             view.removeFromSuperview();
         })?;
+        let mut viewport = Self::with_core(
+            core,
+            Some(Presentation {
+                surface,
+                layer,
+                view,
+            }),
+            config,
+            tier,
+            bench,
+        )?;
+        viewport.lost = lost;
+        viewport.errors = errors;
+        viewport.adapter_name = adapter.get_info().name;
+        viewport.same_metal_device = same_metal_device;
+        Ok(viewport)
+    }
+
+    fn with_core(
+        core: Core,
+        presentation: Option<Presentation>,
+        config: wgpu::SurfaceConfiguration,
+        tier: Tier,
+        bench: Bench,
+    ) -> Result<Self, String> {
         let home = core.get_camera_pose();
         let orbit = orbit_of(&home);
         Ok(Self {
             festival: festival(core.recipe_id()).inspect_err(|_| {
-                view.removeFromSuperview();
+                if let Some(presentation) = &presentation {
+                    presentation.view.removeFromSuperview();
+                }
             })?,
-            core,
+            core: LiveCore(Arc::new(core)),
             tools: ManualTools::default(),
             audio: Audio::default(),
             playback: None,
-            surface,
-            view,
-            layer,
+            presentation,
             config,
             tier,
             paused: false,
@@ -293,10 +336,10 @@ impl NativeViewport {
             trace: None,
             home,
             orbit,
-            lost,
-            errors,
-            adapter_name: adapter.get_info().name,
-            same_metal_device,
+            lost: Arc::default(),
+            errors: Arc::default(),
+            adapter_name: String::new(),
+            same_metal_device: false,
             skipped: 0,
             skip_status: Default::default(),
             presented: 0,
@@ -306,6 +349,55 @@ impl NativeViewport {
             first_fire_reported: false,
             last: None,
         })
+    }
+    #[cfg(test)]
+    pub(crate) fn offscreen(core: Core) -> Self {
+        let size = core.render.size();
+        let tier = core.active_grid().unwrap().tier;
+        Self::with_core(
+            core,
+            None,
+            wgpu::SurfaceConfiguration {
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                format: FORMAT,
+                width: size[0],
+                height: size[1],
+                present_mode: wgpu::PresentMode::Fifo,
+                desired_maximum_frame_latency: 1,
+                alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+                view_formats: vec![],
+                color_space: wgpu::SurfaceColorSpace::Auto,
+            },
+            tier,
+            Bench::from_env(),
+        )
+        .unwrap()
+    }
+
+    pub fn begin_export(
+        &mut self,
+        kind: crate::exports::Kind,
+        options: crate::exports::Options,
+        studio: &crate::session::Studio,
+    ) -> crate::exports::Request {
+        crate::exports::Request {
+            kind,
+            options,
+            size: [self.config.width, self.config.height],
+            profile: studio.profile,
+            document: studio.document().clone(),
+            paused: self.paused,
+            playhead: crate::exports::Playhead {
+                tools: self.tools.clone(),
+                festival: self.festival.clone(),
+                playback: self.playback.clone(),
+                observation: self.audio.pause_for_export(),
+            },
+        }
+    }
+    pub fn resume_after_export(&mut self) {
+        self.last = None;
+        self.audio.resume_after_export();
     }
     pub fn set_orbit(
         &mut self,
@@ -403,7 +495,7 @@ impl NativeViewport {
         self.tier = next.active_grid().expect("scène préparée").tier;
         self.home = next.get_camera_pose();
         self.orbit = orbit_of(&self.home);
-        self.core = next;
+        self.core = LiveCore(Arc::new(next));
         self.tools = ManualTools::default();
         self.clock.restart(self.tier);
         self.last = None;
@@ -470,6 +562,10 @@ impl NativeViewport {
         window: &Window,
         document: &flame_core::document::SceneDocument,
     ) -> Option<String> {
+        #[cfg(test)]
+        if self.presentation.is_none() {
+            return None;
+        }
         let entry = Instant::now();
         let interval = self.last.map(|last| (entry - last).as_secs_f64());
         self.last = Some(entry);
@@ -487,12 +583,16 @@ impl NativeViewport {
         let w = ((width * scale) as u32).max(1);
         let h = ((height * scale) as u32).max(1);
         if w != self.config.width || h != self.config.height {
-            self.view
+            let presentation = self.presentation.as_ref().expect("native surface");
+            presentation
+                .view
                 .setFrameSize(objc2_foundation::NSSize::new(width as f64, height as f64));
-            self.layer.setContentsScale(scale as f64);
+            presentation.layer.setContentsScale(scale as f64);
             self.config.width = w;
             self.config.height = h;
-            self.surface.configure(&self.core.device, &self.config);
+            presentation
+                .surface
+                .configure(&self.core.device, &self.config);
             self.core.resize(w, h).expect("resize");
         }
         // Fixed 1/60 s steps from the measured interval (FlameCore.ts clock).
@@ -543,7 +643,8 @@ impl NativeViewport {
             self.core.step_with_timestamps(writes);
         }
         let acquire_start = Instant::now();
-        let frame = match self.surface.get_current_texture() {
+        let surface = &self.presentation.as_ref().expect("native surface").surface;
+        let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             status => {
@@ -552,7 +653,7 @@ impl NativeViewport {
                     status,
                     wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated
                 ) {
-                    self.surface.configure(&self.core.device, &self.config);
+                    surface.configure(&self.core.device, &self.config);
                 }
                 if !self.skip_status.contains_key(&name) {
                     eprintln!("C131 surface skipped: {name}");
@@ -676,8 +777,12 @@ fn benchmark_grid(core: &Core) -> Option<&flame_core::grid::Grid> {
 impl Drop for NativeViewport {
     fn drop(&mut self) {
         // Idempotent: Core::dispose and removeFromSuperview tolerate repeats.
-        self.core.dispose();
-        self.view.removeFromSuperview();
+        if let Some(core) = Arc::get_mut(&mut self.core.0) {
+            core.dispose();
+        }
+        if let Some(presentation) = &self.presentation {
+            presentation.view.removeFromSuperview();
+        }
     }
 }
 

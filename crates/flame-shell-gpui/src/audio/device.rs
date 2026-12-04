@@ -237,6 +237,7 @@ impl TrackReader {
 struct Signal {
     variable_speed: bool,
     paused: bool,
+    export_started: Option<Instant>,
     muted: bool,
     volume: u8,
     fire: f32,
@@ -251,6 +252,7 @@ impl Default for Signal {
         Self {
             variable_speed: false,
             paused: false,
+            export_started: None,
             muted: true,
             volume: 30,
             fire: 0.,
@@ -380,11 +382,14 @@ impl OutputMixer {
     // atomic SPSC handoffs. No mutex, allocator, thread wake-up or blocking OS
     // call is reachable here. Retired track readers are reclaimed by the studio.
     fn render(&mut self, out: &mut [f32], channels: usize) {
-        let booms = self.booms.swap(0, AcqRel);
         let (mut signal, reset) = *self.signal.read();
+        if signal.export_started.is_some() {
+            out.fill(0.);
+            return;
+        }
         signal.silence = self.reset != reset;
         self.reset = reset;
-        signal.booms = usize::from(booms);
+        signal.booms = usize::from(self.booms.swap(0, AcqRel));
         mix(
             out,
             channels,
@@ -444,6 +449,39 @@ pub(crate) struct Audio {
 }
 
 impl Audio {
+    #[cfg(test)]
+    pub(crate) fn attach_simulated_mic(
+        &mut self,
+    ) -> (impl FnMut(Observation) + use<>, Arc<AtomicBool>) {
+        let (mut publish, latest) = latest(|| None);
+        let dropped = Arc::new(AtomicBool::new(false));
+        self.attach_capture(
+            latest,
+            Arc::new(AtomicU8::new(RUNNING)),
+            Source::SimulatedMic {
+                _stream: tests::SimulatedStream(dropped.clone()),
+            },
+        );
+        (move |observation| publish.send(Some(observation)), dropped)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn attach_simulated_track(&mut self) -> Arc<AtomicBool> {
+        let (dropped, _, _) = tests::output(self);
+        let rate = self.prepare_track().unwrap();
+        let (_, samples) = ring();
+        self.attach_track(
+            Track {
+                samples,
+                cancel: Arc::new(AtomicBool::new(false)),
+                name: "Piste simulée".into(),
+            },
+            rate,
+        )
+        .unwrap();
+        dropped
+    }
+
     pub fn prepare_track(&mut self) -> Result<u32, String> {
         let rate = self.output_rate()?;
         self.opening_track = true;
@@ -644,6 +682,22 @@ impl Audio {
         }
     }
 
+    pub fn pause_for_export(&mut self) -> Option<Observation> {
+        self.signal.export_started = Some(Instant::now());
+        self.send_signal();
+        self.latest()
+    }
+
+    pub fn resume_after_export(&mut self) {
+        if let Some(started) = self.signal.export_started.take() {
+            self.signal.progress = self
+                .signal
+                .progress
+                .and_then(|last| last.checked_add(started.elapsed()));
+            self.send_signal();
+        }
+    }
+
     fn reset_signal(&mut self) {
         self.reset = self.reset.wrapping_add(1);
         if let Some(output) = &mut self.output {
@@ -833,7 +887,7 @@ mod tests {
         assert!(out.iter().all(|sample| *sample == 0.));
     }
 
-    pub(super) struct SimulatedStream(Arc<AtomicBool>);
+    pub(super) struct SimulatedStream(pub(super) Arc<AtomicBool>);
 
     impl Drop for SimulatedStream {
         fn drop(&mut self) {
@@ -841,7 +895,7 @@ mod tests {
         }
     }
 
-    fn output(audio: &mut Audio) -> (Arc<AtomicBool>, Arc<AtomicBool>, OutputMixer) {
+    pub(super) fn output(audio: &mut Audio) -> (Arc<AtomicBool>, Arc<AtomicBool>, OutputMixer) {
         let (mixer, control) = OutputMixer::new(48000, audio.signal);
         let dropped = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(AtomicBool::new(false));
@@ -987,6 +1041,74 @@ mod tests {
     }
 
     #[test]
+    fn export_silences_track_and_fire_without_consuming_the_playhead() {
+        let mut audio = Audio::default();
+        audio.signal.muted = false;
+        let (dropped, failed, mut mixer) = output(&mut audio);
+        audio.prepare_track().unwrap();
+        let (mut decoder, samples) = ring();
+        audio
+            .attach_track(
+                Track {
+                    samples,
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    name: "Piste simulée".into(),
+                },
+                48000,
+            )
+            .unwrap();
+        for _ in 0..4 {
+            assert!(decoder.push(Packet::Samples(Chunk {
+                frames: [[0.2, -0.5]; BLOCK],
+                len: BLOCK,
+            })));
+        }
+        let mut out = [0.; BLOCK];
+        for _ in 0..7 {
+            mixer.render(&mut out, 2);
+        }
+        let before = audio.latest().expect("la piste a publié une observation");
+        let position = mixer.track.read().as_ref().unwrap().offset;
+        audio.publish(Some(1.), true, true);
+        assert_eq!(audio.pause_for_export().unwrap().at, before.at);
+        for _ in 0..4 {
+            mixer.render(&mut out, 2);
+            assert!(out.iter().all(|sample| *sample == 0.));
+        }
+        assert_eq!(mixer.track.read().as_ref().unwrap().offset, position);
+        assert_eq!(audio.latest().unwrap().at, before.at);
+        assert_eq!(mixer.booms.load(Relaxed), 1);
+        assert!(!dropped.load(Relaxed));
+
+        audio.resume_after_export();
+        mixer.render(&mut out, 2);
+        assert!(out.iter().any(|sample| *sample != 0.));
+        assert_eq!(
+            mixer.track.read().as_ref().unwrap().offset,
+            position + BLOCK / 2
+        );
+        assert_eq!(mixer.booms.load(Relaxed), 0);
+
+        audio.set_paused(true);
+        audio.pause_for_export();
+        audio.resume_after_export();
+        mixer.render(&mut out, 2);
+        assert!(out.iter().all(|sample| *sample == 0.));
+        assert_eq!(
+            mixer.track.read().as_ref().unwrap().offset,
+            position + BLOCK / 2
+        );
+
+        audio.pause_for_export();
+        failed.store(true, Relaxed);
+        assert_eq!(audio.poll_output_failure(), Some(true));
+        assert!(dropped.load(Relaxed));
+        audio.resume_after_export();
+        assert!(audio.input_name().is_none());
+        assert!(!audio.needs_monitoring());
+    }
+
+    #[test]
     fn zero_volume_releases_the_output_but_preserves_the_fire_toggle() {
         let mut audio = Audio::default();
         let (dropped, _, _) = output(&mut audio);
@@ -1012,21 +1134,13 @@ mod tests {
     #[test]
     fn simulated_microphone_feeds_mapping_and_stops_once() {
         let mut audio = Audio::default();
-        let (mut publish, latest) = latest(|| None);
-        let stopped = Arc::new(AtomicBool::new(false));
-        audio.attach_capture(
-            latest,
-            Arc::new(AtomicU8::new(RUNNING)),
-            Source::SimulatedMic {
-                _stream: SimulatedStream(stopped.clone()),
-            },
-        );
-        publish.send(Some(Observation {
+        let (mut publish, stopped) = audio.attach_simulated_mic();
+        publish(Observation {
             at: 1.,
             bass: 0.9,
             mid: 0.1,
             treble: 0.1,
-        }));
+        });
         assert_eq!(
             Mapping::default().sample(audio.latest()),
             (2, Some(Tool::Lance))
@@ -1037,12 +1151,12 @@ mod tests {
         assert!(!stopped.load(Relaxed));
         audio.stop_input();
         assert!(stopped.load(Relaxed));
-        publish.send(Some(Observation {
+        publish(Observation {
             at: 2.,
             bass: 1.,
             mid: 1.,
             treble: 1.,
-        }));
+        });
         audio.stop_input();
         assert!(audio.latest().is_none());
         assert!(audio.input_name().is_none());

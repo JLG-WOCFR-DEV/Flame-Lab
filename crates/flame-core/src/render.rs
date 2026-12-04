@@ -1270,7 +1270,7 @@ pub(crate) fn copy_output(
         },
         size,
     );
-    queue.submit([encoder.finish()]);
+    crate::context::submit_gpu_readback!(queue, encoder);
     buffer
 }
 /// Rust façade delegates live here so sim.rs retains only render lifecycle calls.
@@ -1336,5 +1336,7 @@ impl Draw {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod capture;
 #[cfg(not(target_arch = "wasm32"))]
 mod emission;

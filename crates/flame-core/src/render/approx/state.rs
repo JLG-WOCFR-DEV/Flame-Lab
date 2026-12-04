@@ -186,6 +186,7 @@ fn canvas_coal_fixture() {
     }
 }
 
+#[derive(Clone)]
 pub struct ApproxState {
     coals: Vec<[f64; 5]>,
     pub(crate) coal_heat: [f64; APPROX_BED_SIZE * APPROX_BED_SIZE],

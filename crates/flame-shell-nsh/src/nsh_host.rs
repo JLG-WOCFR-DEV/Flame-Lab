@@ -10,7 +10,11 @@ use nsh_platform_gpui::{
     gpui::{AnyElement, App, AppContext as _, Bounds, Context, Entity, Pixels, Window},
 };
 use serde_json::{Value as JsonValue, json};
-use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 pub const VIEWPORT: &str = "flame/viewport";
 
@@ -22,6 +26,10 @@ pub struct ViewportSlot {
     pub recipe_dirty: bool,
     pub profile: Option<String>,
     pub profile_dirty: bool,
+    pub tool: Option<String>,
+    pub tool_dirty: bool,
+    pub palette: Option<String>,
+    pub palette_dirty: bool,
     pub playing: Option<bool>,
     pub speed: Option<f64>,
     pub settings: Option<String>,
@@ -31,6 +39,8 @@ pub struct ViewportSlot {
     pub reset_requested: bool,
     pub step_requested: bool,
     pub camera_reset: bool,
+    pub cast_spell: Option<String>,
+    pub export_photo_requested: bool,
 }
 
 pub type SharedSlot = Rc<RefCell<ViewportSlot>>;
@@ -65,6 +75,20 @@ impl NativeComponent for ViewportComponent {
                     slot.profile_dirty = true;
                 }
             }
+            "tool" => {
+                let next = value.and_then(JsonValue::as_str).map(str::to_owned);
+                if slot.tool != next {
+                    slot.tool = next;
+                    slot.tool_dirty = true;
+                }
+            }
+            "palette" => {
+                let next = value.and_then(JsonValue::as_str).map(str::to_owned);
+                if slot.palette != next {
+                    slot.palette = next;
+                    slot.palette_dirty = true;
+                }
+            }
             "playing" => {
                 slot.playing = value.and_then(JsonValue::as_bool);
             }
@@ -82,7 +106,7 @@ impl NativeComponent for ViewportComponent {
         }
     }
 
-    fn command(&mut self, name: &str, _payload: &JsonValue, _: &mut Window, _: &mut App) {
+    fn command(&mut self, name: &str, payload: &JsonValue, _: &mut Window, _: &mut App) {
         let mut slot = self.slot.borrow_mut();
         match name {
             "reset" => slot.reset_requested = true,
@@ -93,6 +117,13 @@ impl NativeComponent for ViewportComponent {
                 slot.step_requested = true;
             }
             "cameraReset" => slot.camera_reset = true,
+            "castSpell" => {
+                slot.cast_spell = payload
+                    .get("id")
+                    .and_then(JsonValue::as_str)
+                    .map(str::to_owned);
+            }
+            "exportPhoto" => slot.export_photo_requested = true,
             _ => {}
         }
     }
@@ -115,6 +146,7 @@ pub fn emit_stats(
     recipe: &str,
     profile: &str,
     host: &str,
+    notice: Option<&str>,
 ) {
     if let Some(context) = slot.borrow().context.as_ref() {
         context.emit(
@@ -126,6 +158,7 @@ pub fn emit_stats(
                 "recipe": recipe,
                 "profile": profile,
                 "host": host,
+                "notice": notice.unwrap_or(""),
             }),
         );
     }

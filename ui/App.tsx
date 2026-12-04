@@ -22,6 +22,8 @@ import {
 type ViewportProps = {
   recipe: string;
   profile: string;
+  tool: string;
+  palette: string;
   playing: boolean;
   speed: number;
   settings: string;
@@ -34,6 +36,7 @@ type ViewportStats = {
   recipe: string;
   profile: string;
   host: string;
+  notice?: string;
 };
 
 type ViewportEvents = {
@@ -41,7 +44,7 @@ type ViewportEvents = {
 };
 
 const Viewport = nativeComponent<ViewportProps, ViewportEvents>("flame/viewport", {
-  props: ["recipe", "profile", "playing", "speed", "settings"],
+  props: ["recipe", "profile", "tool", "palette", "playing", "speed", "settings"],
   events: ["stats"],
 });
 
@@ -66,6 +69,32 @@ const PROFILES: { id: string; label: string }[] = [
   { id: "ultra", label: "Ultra" },
 ];
 
+const TOOLS: { id: string; label: string; key: string }[] = [
+  { id: "orbit", label: "Orbite", key: "1" },
+  { id: "water", label: "Arrosoir", key: "2" },
+  { id: "bellows", label: "Soufflet", key: "3" },
+  { id: "paddle", label: "Palette", key: "4" },
+];
+
+const SPELLS: { id: string; label: string }[] = [
+  { id: "boule", label: "Boule" },
+  { id: "mur", label: "Mur" },
+  { id: "cercle", label: "Cercle" },
+  { id: "tourbillon", label: "Tourbillon" },
+  { id: "souffle", label: "Souffle" },
+  { id: "etouffement", label: "Étouffement" },
+];
+
+const PALETTES: { id: string; label: string }[] = [
+  { id: "neutral", label: "Naturel" },
+  { id: "copper", label: "Cuivre" },
+  { id: "strontium", label: "Strontium" },
+  { id: "potassium", label: "Potassium" },
+  { id: "sodium", label: "Sodium" },
+  { id: "magnesium", label: "Magnésium" },
+  { id: "lycopodium", label: "Lycopode" },
+];
+
 const SPEEDS = [0.02, 0.25, 0.5, 1, 2, 4] as const;
 
 function formatSpeed(s: number): string {
@@ -75,10 +104,13 @@ function formatSpeed(s: number): string {
 function App() {
   const recipe = signal("bois");
   const profile = signal("balanced");
+  const tool = signal("orbit");
+  const palette = signal("neutral");
   const playing = signal(true);
   const speed = signal<number>(1);
   const zen = signal(false);
   const inspectorOpen = signal(false);
+  const grimoireOpen = signal(false);
 
   const windX = signal(0);
   const windZ = signal(0);
@@ -94,6 +126,7 @@ function App() {
     recipe: "bois",
     profile: "balanced",
     host: "wgpu · Metal",
+    notice: "",
   });
 
   let viewportRef: NativeComponentRef | null = null;
@@ -122,6 +155,14 @@ function App() {
     viewportRef?.command("cameraReset", {});
   }
 
+  function castSpell(id: string) {
+    viewportRef?.command("castSpell", { id });
+  }
+
+  function exportPhoto() {
+    viewportRef?.command("exportPhoto", {});
+  }
+
   function onKeyDown(ev: KeyEvent) {
     const k = ev.key?.toLowerCase() ?? "";
     if (k === " " || k === "space") {
@@ -134,11 +175,24 @@ function App() {
       zen.set(!zen());
     } else if (k === "i") {
       inspectorOpen.set(!inspectorOpen());
+    } else if (k === "g") {
+      grimoireOpen.set(!grimoireOpen());
+    } else if (k === "p") {
+      exportPhoto();
     } else if (k === "0") {
       resetCamera();
+    } else if (k === "1") {
+      tool.set("orbit");
+    } else if (k === "2") {
+      tool.set("water");
+    } else if (k === "3") {
+      tool.set("bellows");
+    } else if (k === "4") {
+      tool.set("paddle");
     } else if (k === "escape") {
       if (zen()) zen.set(false);
       else if (inspectorOpen()) inspectorOpen.set(false);
+      else if (grimoireOpen()) grimoireOpen.set(false);
     }
   }
 
@@ -151,6 +205,8 @@ function App() {
         class="absolute inset-0"
         recipe={recipe()}
         profile={profile()}
+        tool={tool()}
+        palette={palette()}
         playing={playing()}
         speed={speed()}
         settings={settingsJson()}
@@ -171,60 +227,166 @@ function App() {
         </View>
       ) : (
         <View class="pointer-events-none absolute inset-0 flex-col justify-between p-4">
-          <View class="flex-row items-start justify-between gap-3">
-            <View
-              class={`pointer-events-auto flex-row flex-wrap items-center gap-1 px-2.5 py-1.5 ${liquidPillClass}`}
-              style={liquidGlassStyle}
-            >
-              <Text class="mr-1.5 text-[12px] font-semibold text-[#ffb068]">
-                Flame Lab
-              </Text>
-              {RECIPES.map((r) => (
-                <View
-                  key={r.id}
-                  class={recipe() === r.id ? chipActive : chipIdle}
-                  onClick={() => recipe.set(r.id)}
-                >
-                  <Text class="text-[12px] font-medium text-[#f7f5f0]">
-                    {r.label}
-                  </Text>
-                </View>
-              ))}
+          {/* Barre supérieure : Recettes + Profils qualité */}
+          <View class="flex-col gap-2">
+            <View class="flex-row items-start justify-between gap-3">
+              <View
+                class={`pointer-events-auto flex-row flex-wrap items-center gap-1 px-2.5 py-1.5 ${liquidPillClass}`}
+                style={liquidGlassStyle}
+              >
+                <Text class="mr-1.5 text-[12px] font-semibold text-[#ffb068]">
+                  Flame Lab
+                </Text>
+                {RECIPES.map((r) => (
+                  <View
+                    key={r.id}
+                    class={recipe() === r.id ? chipActive : chipIdle}
+                    onClick={() => recipe.set(r.id)}
+                  >
+                    <Text class="text-[12px] font-medium text-[#f7f5f0]">
+                      {r.label}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+
+              <View
+                class={`pointer-events-auto flex-row items-center gap-1 px-2 py-1.5 ${liquidPillClass}`}
+                style={liquidGlassStyle}
+              >
+                {PROFILES.map((p) => (
+                  <View
+                    key={p.id}
+                    class={profile() === p.id ? pillBtnActive : pillBtnIdle}
+                    onClick={() => profile.set(p.id)}
+                  >
+                    <Text class="text-[11px] font-medium text-[#f7f5f0]">
+                      {p.label}
+                    </Text>
+                  </View>
+                ))}
+              </View>
             </View>
 
-            <View
-              class={`pointer-events-auto flex-row items-center gap-1 px-2 py-1.5 ${liquidPillClass}`}
-              style={liquidGlassStyle}
-            >
-              {PROFILES.map((p) => (
+            {/* Pilule outils directs + Grimoire + Photo */}
+            <View class="flex-row items-center justify-between gap-3">
+              <View
+                class={`pointer-events-auto flex-row items-center gap-1 px-2 py-1 ${liquidPillClass}`}
+                style={liquidGlassStyle}
+              >
+                {TOOLS.map((t) => (
+                  <View
+                    key={t.id}
+                    class={tool() === t.id ? chipActive : chipIdle}
+                    onClick={() => tool.set(t.id)}
+                  >
+                    <Text class="text-[11px] font-medium text-[#f7f5f0]">
+                      {`${t.label} (${t.key})`}
+                    </Text>
+                  </View>
+                ))}
+                <View class="mx-1 h-[14px] w-[1px] bg-[rgba(255,255,255,0.18)]" />
                 <View
-                  key={p.id}
-                  class={profile() === p.id ? pillBtnActive : pillBtnIdle}
-                  onClick={() => profile.set(p.id)}
+                  class={grimoireOpen() ? pillBtnActive : pillBtnIdle}
+                  onClick={() => grimoireOpen.set(!grimoireOpen())}
                 >
-                  <Text class="text-[11px] font-medium text-[#f7f5f0]">
-                    {p.label}
+                  <Text class="text-[11px] font-medium text-[#ffb068]">
+                    Sorts (G)
                   </Text>
                 </View>
-              ))}
+                <View class={pillBtnIdle} onClick={exportPhoto}>
+                  <Text class="text-[11px] font-medium text-[#f7f5f0]">
+                    Photo PNG (P)
+                  </Text>
+                </View>
+              </View>
+
+              {stats().notice ? (
+                <View
+                  class={`pointer-events-auto px-3 py-1 ${liquidPillClass}`}
+                  style={liquidGlassStyle}
+                >
+                  <Text class="text-[11px] font-medium text-[#ffb068]">
+                    {stats().notice}
+                  </Text>
+                </View>
+              ) : null}
             </View>
           </View>
 
-          {inspectorOpen() ? (
-            <View class="flex-row justify-end">
+          {/* Zone centrale : Grimoire à gauche + Inspecteur à droite */}
+          <View class="flex-row items-center justify-between gap-3">
+            {grimoireOpen() ? (
               <View
-                class={`pointer-events-auto w-[288px] flex-col gap-3 p-4 ${liquidGlassClass}`}
+                class={`pointer-events-auto w-[220px] flex-col gap-2 p-3.5 ${liquidGlassClass}`}
+                style={liquidGlassStyle}
+              >
+                <View class="flex-row items-center justify-between">
+                  <Text class="text-[12px] font-semibold text-[#ffb068]">
+                    Grimoire de sorts
+                  </Text>
+                  <View
+                    class="rounded-full px-2 py-0.5 active:bg-[rgba(255,255,255,0.16)]"
+                    onClick={() => grimoireOpen.set(false)}
+                  >
+                    <Text class="text-[11px] text-[#cfd4e0]">✕</Text>
+                  </View>
+                </View>
+                <View class="flex-row flex-wrap gap-1.5">
+                  {SPELLS.map((s) => (
+                    <View
+                      key={s.id}
+                      class={chipIdle}
+                      style={{
+                        borderColor: "rgba(255, 176, 104, 0.32)",
+                        borderWidth: 1,
+                      }}
+                      onClick={() => castSpell(s.id)}
+                    >
+                      <Text class="text-[11px] font-medium text-[#f7f5f0]">
+                        {s.label}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : (
+              <View />
+            )}
+
+            {inspectorOpen() ? (
+              <View
+                class={`pointer-events-auto w-[300px] flex-col gap-3 p-4 ${liquidGlassClass}`}
                 style={liquidGlassStyle}
               >
                 <View class="flex-row items-center justify-between">
                   <Text class="text-[13px] font-semibold text-[#f7f5f0]">
-                    Inspecteur physique & rendu
+                    Inspecteur physique & chimie
                   </Text>
                   <View
                     class="rounded-full px-2 py-0.5 active:bg-[rgba(255,255,255,0.16)]"
                     onClick={() => inspectorOpen.set(false)}
                   >
                     <Text class="text-[12px] text-[#cfd4e0]">✕</Text>
+                  </View>
+                </View>
+
+                <View class="flex-col gap-1.5">
+                  <Text class="text-[11px] text-[#d8dce6]">
+                    Chimie des flammes (C152)
+                  </Text>
+                  <View class="flex-row flex-wrap gap-1">
+                    {PALETTES.map((p) => (
+                      <View
+                        key={p.id}
+                        class={palette() === p.id ? chipActive : chipIdle}
+                        onClick={() => palette.set(p.id)}
+                      >
+                        <Text class="text-[10px] font-medium text-[#f7f5f0]">
+                          {p.label}
+                        </Text>
+                      </View>
+                    ))}
                   </View>
                 </View>
 
@@ -322,9 +484,10 @@ function App() {
                   />
                 </View>
               </View>
-            </View>
-          ) : null}
+            ) : null}
+          </View>
 
+          {/* Dock inférieur : Transport, vitesse, caméra, inspecteur et télémétrie */}
           <View class="flex-row items-end justify-between gap-3">
             <View
               class={`pointer-events-auto flex-row items-center gap-1.5 px-2.5 py-1.5 ${liquidPillClass}`}

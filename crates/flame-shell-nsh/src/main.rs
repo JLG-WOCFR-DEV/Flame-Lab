@@ -13,6 +13,17 @@ use shell::FlameNshHost;
 actions!(flame_nsh, [Quit]);
 
 fn main() {
+    // Active par défaut les espèces chimiques (C152) et régimes flamme bleue/suie (C153)
+    // avant la création des threads GPUI/wgpu, si l’utilisateur ne les a pas surchargés.
+    if std::env::var_os("FLAME_NATIVE_SPECIES").is_none() {
+        // SAFETY: appelé sur le thread principal avant le démarrage de tout autre thread.
+        unsafe { std::env::set_var("FLAME_NATIVE_SPECIES", "on") };
+    }
+    if std::env::var_os("FLAME_NATIVE_FLAME_REGIMES").is_none() {
+        // SAFETY: appelé sur le thread principal avant le démarrage de tout autre thread.
+        unsafe { std::env::set_var("FLAME_NATIVE_FLAME_REGIMES", "on") };
+    }
+
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(|cx| {
@@ -67,15 +78,14 @@ mod tests {
         for _ in 0..300 {
             cx.run_until_parked();
             let _ = cx.capture_screenshot(window.into());
-            let (ready, bounds) = cx
-                .update(|cx| {
-                    window
-                        .read_with(cx, |h, _| {
-                            let s = h.slot.borrow();
-                            (s.context.is_some(), s.bounds)
-                        })
-                        .unwrap()
-                });
+            let (ready, bounds) = cx.update(|cx| {
+                window
+                    .read_with(cx, |h, _| {
+                        let s = h.slot.borrow();
+                        (s.context.is_some(), s.bounds)
+                    })
+                    .unwrap()
+            });
             if ready && bounds.is_some_and(|b| f32::from(b.size.width) >= w) {
                 break;
             }
@@ -98,6 +108,8 @@ mod tests {
                     );
                     assert_eq!(slot.recipe.as_deref(), Some("bois"));
                     assert_eq!(slot.profile.as_deref(), Some("balanced"));
+                    assert_eq!(slot.tool.as_deref(), Some("orbit"));
+                    assert_eq!(slot.palette.as_deref(), Some("neutral"));
                     assert_eq!(slot.playing, Some(true));
                     assert_eq!(slot.speed, Some(1.0));
                     let b = slot.bounds.expect("NSH doit placer le viewport");
@@ -122,5 +134,15 @@ mod tests {
             lit > 200,
             "trop peu de pixels de flamme allumés sur Bois ({lit})"
         );
+    }
+
+    #[test]
+    fn metal_offscreen_tools_spells_basic_and_png_export() {
+        let path = std::env::temp_dir().join("flame-shell-nsh-test-export.png");
+        let _ = std::fs::remove_file(&path);
+        let bytes = viewport::exercise_tools_and_export_offscreen(&path)
+            .expect("outils, sort Boule, profil Basique et export PNG");
+        assert!(bytes > 1_000, "PNG exporté trop petit ({bytes} octets)");
+        let _ = std::fs::remove_file(&path);
     }
 }

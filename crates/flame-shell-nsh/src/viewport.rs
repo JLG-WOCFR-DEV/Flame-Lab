@@ -2,16 +2,69 @@
 //! Aucun readback GPU -> CPU dans la boucle de frame.
 
 use flame_core::{
+    bar::PaddleShape,
     grid::Tier,
+    recipe,
     render::CameraPose,
     scene::CoreScene,
-    sim::Core,
+    session::{Command, SpellAim, SpellId},
+    sim::{Core, export_photo},
+    species::Palette,
 };
 use serde_json::{Value, json};
-use std::time::Instant;
+use std::{
+    fs::File,
+    io::BufWriter,
+    path::Path,
+    time::Instant,
+};
 
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 const FIXED_DT: f64 = 1.0 / 60.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ToolMode {
+    #[default]
+    Orbit,
+    Water,
+    Bellows,
+    Paddle,
+}
+
+impl ToolMode {
+    pub fn from_str(id: &str) -> Self {
+        match id {
+            "water" => Self::Water,
+            "bellows" => Self::Bellows,
+            "paddle" => Self::Paddle,
+            _ => Self::Orbit,
+        }
+    }
+}
+
+pub fn parse_palette(id: &str) -> Palette {
+    match id {
+        "copper" => Palette::Copper,
+        "strontium" => Palette::Strontium,
+        "potassium" => Palette::Potassium,
+        "sodium" => Palette::Sodium,
+        "magnesium" => Palette::Magnesium,
+        "lycopodium" => Palette::Lycopodium,
+        _ => Palette::Neutral,
+    }
+}
+
+pub fn parse_spell(id: &str) -> Option<SpellId> {
+    match id {
+        "boule" => Some(SpellId::Boule),
+        "mur" => Some(SpellId::Mur),
+        "cercle" => Some(SpellId::Cercle),
+        "tourbillon" => Some(SpellId::Tourbillon),
+        "souffle" => Some(SpellId::Souffle),
+        "etouffement" => Some(SpellId::Etouffement),
+        _ => None,
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 struct Orbit {
@@ -47,6 +100,13 @@ impl Orbit {
             fov: self.fov,
         }
     }
+
+    fn forward(self) -> [f64; 3] {
+        let pose = self.to_pose();
+        let d = [0, 1, 2].map(|i| pose.target[i] - pose.position[i]);
+        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-6);
+        [d[0] / len, d[1] / len, d[2] / len]
+    }
 }
 
 pub struct FlameViewport {
@@ -60,8 +120,11 @@ pub struct FlameViewport {
     pub step_once: bool,
     pub speed: f64,
     pub profile: String,
+    pub tool: ToolMode,
+    pub palette: Palette,
     pub tier: Tier,
     pub last_frame_ms: f64,
+    paddle_active: bool,
     accumulator: f64,
     last_tick: Option<Instant>,
     home: CameraPose,
@@ -145,7 +208,9 @@ impl FlameViewport {
         };
         surface.configure(&device, &config);
 
-        let mut core = Core::for_recipe(device, queue, format, "bois", Tier::M)?;
+        let initial = recipe::native("bois")?;
+        let grid = initial.grid(Tier::M);
+        let mut core = Core::with_native_grid(device, queue, format, initial, grid)?;
         Self::attach_scene(&mut core)?;
         core.resize(w, h)?;
         let _ = core.set_render_profile("balanced");
@@ -164,8 +229,11 @@ impl FlameViewport {
             step_once: false,
             speed: 1.0,
             profile: "balanced".into(),
+            tool: ToolMode::Orbit,
+            palette: Palette::Neutral,
             tier: Tier::M,
             last_frame_ms: 0.0,
+            paddle_active: false,
             accumulator: 0.0,
             last_tick: None,
             home,
@@ -190,14 +258,26 @@ impl FlameViewport {
         if self.core.recipe_id() == id {
             return;
         }
-        if self.core.reconfigure(id, self.tier).is_ok() {
-            let _ = Self::attach_scene(&mut self.core);
-            let _ = self.core.resize(self.config.width, self.config.height);
-            let _ = self.core.set_render_profile(&self.profile);
-            let pose = self.core.get_camera_pose();
+        self.release_tools();
+        let Ok(next_recipe) = recipe::native(id) else {
+            return;
+        };
+        let grid = next_recipe.grid(self.tier);
+        let device = self.core.device.clone();
+        let queue = self.core.queue.clone();
+        let format = self.config.format;
+        if let Ok(mut next) = Core::with_native_grid(device, queue, format, next_recipe, grid) {
+            let _ = Self::attach_scene(&mut next);
+            let _ = next.resize(self.config.width, self.config.height);
+            let _ = next.set_render_profile(&self.profile);
+            let _ = next.set_heat_haze_profile(&self.profile, None, false);
+            let pose = next.get_camera_pose();
+            self.core.dispose();
+            self.core = next;
             self.home = pose.clone();
             self.orbit = Orbit::from_pose(&pose);
             self.accumulator = 0.0;
+            self.apply_palette_to_sources(self.palette);
         }
     }
 
@@ -208,6 +288,84 @@ impl FlameViewport {
         if self.core.set_render_profile(id).is_ok() {
             self.profile = id.to_owned();
             let _ = self.core.set_heat_haze_profile(id, None, false);
+        }
+    }
+
+    pub fn set_tool(&mut self, id: &str) {
+        let next = ToolMode::from_str(id);
+        if self.tool == next {
+            return;
+        }
+        self.release_tools();
+        self.tool = next;
+    }
+
+    pub fn set_palette(&mut self, id: &str) {
+        let next = parse_palette(id);
+        self.palette = next;
+        self.apply_palette_to_sources(next);
+    }
+
+    fn apply_palette_to_sources(&mut self, palette: Palette) {
+        let ids: Vec<String> = self
+            .core
+            .volumetric()
+            .map(|v| v.source_palettes().map(|(id, _)| id.to_owned()).collect())
+            .unwrap_or_default();
+        if ids.is_empty() {
+            return;
+        }
+        let commands: Vec<Command> = ids
+            .into_iter()
+            .map(|id| Command::SourcePalette { id, palette })
+            .collect();
+        let _ = self.core.apply_commands(&commands);
+    }
+
+    pub fn cast_spell(&mut self, id: &str) -> Result<(), String> {
+        let spell = parse_spell(id).ok_or_else(|| format!("sort inconnu : {id}"))?;
+        let pose = self.orbit.to_pose();
+        let aim = SpellAim {
+            origin: pose.position,
+            point: pose.target,
+        };
+        self.core
+            .apply_commands(&[Command::CastSpell { id: spell, aim }])
+    }
+
+    pub fn apply_tool_ndc(&mut self, ndc: [f64; 2]) {
+        let Some(point) = self.core.pick_world(ndc) else {
+            return;
+        };
+        match self.tool {
+            ToolMode::Orbit => {}
+            ToolMode::Water => {
+                let _ = self.core.water_at(Some(point));
+            }
+            ToolMode::Bellows => {
+                let _ = self.core.blow_at(Some(point), self.orbit.forward());
+            }
+            ToolMode::Paddle => {
+                let angle = self.orbit.yaw;
+                if self.paddle_active {
+                    let _ = self.core.move_paddle(point, angle);
+                } else if self
+                    .core
+                    .place_paddle(PaddleShape::Paddle, point, angle)
+                    .is_ok()
+                {
+                    self.paddle_active = true;
+                }
+            }
+        }
+    }
+
+    pub fn release_tools(&mut self) {
+        let _ = self.core.water_at(None);
+        let _ = self.core.blow_at(None, self.orbit.forward());
+        if self.paddle_active {
+            let _ = self.core.remove_paddle();
+            self.paddle_active = false;
         }
     }
 
@@ -264,8 +422,16 @@ impl FlameViewport {
     }
 
     pub fn reset(&mut self) {
+        self.release_tools();
         self.core.reset();
         self.accumulator = 0.0;
+    }
+
+    /// Exporte l’image courante (volumique ou Basique) en PNG RGBA sur disque.
+    pub fn export_photo_png(&self, path: &Path) -> Result<String, String> {
+        let (size, readback) = export_photo(&self.core)?;
+        write_readback_png(&self.core.device, size, readback, path)?;
+        Ok(path.display().to_string())
     }
 
     pub fn resize_and_draw(&mut self, width: u32, height: u32) {
@@ -325,9 +491,60 @@ impl FlameViewport {
     }
 }
 
+pub fn write_readback_png(
+    device: &wgpu::Device,
+    size: [u32; 2],
+    readback: flame_core::field::Readback,
+    path: &Path,
+) -> Result<(), String> {
+    let [width, height] = size;
+    let slice = readback.buffer.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |r| {
+        let _ = tx.send(r);
+    });
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    rx.recv()
+        .map_err(|e| format!("recv : {e}"))?
+        .map_err(|e| format!("map : {e}"))?;
+    let mapped = slice
+        .get_mapped_range()
+        .map_err(|e| format!("map range : {e}"))?;
+    let stride = (((width * 4) + 255) / 256 * 256) as usize;
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height as usize {
+        let row = &mapped[y * stride..y * stride + (width * 4) as usize];
+        for px in row.chunks_exact(4) {
+            // BGRA -> RGBA
+            rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+        }
+    }
+    drop(mapped);
+    readback.buffer.unmap();
+
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let file = File::create(path).map_err(|e| format!("create {} : {e}", path.display()))?;
+    let mut encoder = png::Encoder::new(BufWriter::new(file), width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .map_err(|e| format!("png header : {e}"))?
+        .write_image_data(&rgba)
+        .map_err(|e| format!("png data : {e}"))?;
+    Ok(())
+}
+
 /// Rendu hors écran sur Metal pour les tests d’intégration natifs.
 #[cfg(test)]
-pub fn render_flame_offscreen(recipe: &str, width: u32, height: u32, steps: u32) -> Result<Vec<u8>, String> {
+pub fn render_flame_offscreen(
+    recipe: &str,
+    width: u32,
+    height: u32,
+    steps: u32,
+) -> Result<Vec<u8>, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
@@ -348,7 +565,12 @@ pub fn render_flame_offscreen(recipe: &str, width: u32, height: u32, steps: u32)
 
     let mut core = Core::for_recipe(device, queue, FORMAT, recipe, Tier::S)?;
     if let Ok(v) = core.volumetric_mut() {
-        v.scene = Some(CoreScene::new(&v.device, &v.queue, v.recipe_id(), [width, height])?);
+        v.scene = Some(CoreScene::new(
+            &v.device,
+            &v.queue,
+            v.recipe_id(),
+            [width, height],
+        )?);
         v.bind_scene()?;
     }
     core.resize(width, height)?;
@@ -373,9 +595,9 @@ pub fn render_flame_offscreen(recipe: &str, width: u32, height: u32, steps: u32)
     let bytes_per_row = ((width * 4 + 255) / 256) * 256;
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height as usize {
-        let row = &mapped[y * bytes_per_row as usize..y * bytes_per_row as usize + (width * 4) as usize];
+        let row = &mapped
+            [y * bytes_per_row as usize..y * bytes_per_row as usize + (width * 4) as usize];
         for px in row.chunks_exact(4) {
-            // BGRA -> RGBA
             rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
         }
     }
@@ -383,4 +605,82 @@ pub fn render_flame_offscreen(recipe: &str, width: u32, height: u32, steps: u32)
     buf.unmap();
     core.dispose();
     Ok(rgba)
+}
+
+/// Vérifie hors écran sur Metal : outils (arrosoir/soufflet), sort Boule, profil Basique et export PNG.
+#[cfg(test)]
+pub fn exercise_tools_and_export_offscreen(png_path: &Path) -> Result<usize, String> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        ..Default::default()
+    }))
+    .map_err(|e| format!("request_adapter : {e}"))?;
+    let required_features =
+        wgpu::Features::FLOAT32_FILTERABLE | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("flame-nsh-tools-test"),
+        required_features,
+        required_limits: adapter.limits(),
+        memory_hints: wgpu::MemoryHints::Performance,
+        trace: wgpu::Trace::Off,
+        experimental_features: wgpu::ExperimentalFeatures::disabled(),
+    }))
+    .map_err(|e| format!("request_device : {e}"))?;
+
+    let mut core = Core::for_recipe(device, queue, FORMAT, "brasier", Tier::S)?;
+    if let Ok(v) = core.volumetric_mut() {
+        v.scene = Some(CoreScene::new(&v.device, &v.queue, v.recipe_id(), [320, 200])?);
+        v.bind_scene()?;
+    }
+    core.resize(320, 200)?;
+    let _ = core.set_render_profile("balanced");
+
+    // 1. Outils Brasier : pick_world + arrosoir + soufflet + export PNG natif
+    if let Some(pt) = core.pick_world([0.0, 0.0]) {
+        core.water_at(Some(pt))?;
+        core.step();
+        core.water_at(None)?;
+        core.blow_at(Some(pt), [0.0, 0.0, -1.0])?;
+        core.step();
+        core.blow_at(None, [0.0, 0.0, -1.0])?;
+    }
+    for _ in 0..8 {
+        core.step();
+    }
+    core.frame(None, true, true, None);
+    let (size, readback) = export_photo(&core)?;
+    write_readback_png(&core.device, size, readback, png_path)?;
+    let bytes = std::fs::metadata(png_path)
+        .map_err(|e| format!("metadata : {e}"))?
+        .len() as usize;
+
+    // 2. Passage vers la recette native Arène + sort Boule
+    let arene_recipe = recipe::native("arene")?;
+    let arene_grid = arene_recipe.grid(Tier::S);
+    let dev = core.device.clone();
+    let q = core.queue.clone();
+    core.dispose();
+    let mut core = Core::with_native_grid(dev, q, FORMAT, arene_recipe, arene_grid)?;
+    if let Ok(v) = core.volumetric_mut() {
+        v.scene = Some(CoreScene::new(&v.device, &v.queue, v.recipe_id(), [320, 200])?);
+        v.bind_scene()?;
+    }
+    core.resize(320, 200)?;
+    let _ = core.set_render_profile("balanced");
+    let pose = core.get_camera_pose();
+    core.apply_commands(&[Command::CastSpell {
+        id: SpellId::Boule,
+        aim: SpellAim {
+            origin: pose.position,
+            point: pose.target,
+        },
+    }])?;
+    core.frame(None, true, true, None);
+
+    // 3. Bascule vers profil Basique
+    let _ = core.set_render_profile("basic")?;
+    core.frame(None, true, false, None);
+    core.dispose();
+    Ok(bytes)
 }

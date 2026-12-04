@@ -1659,6 +1659,70 @@ mod gpui_tests {
 
     #[gpui::test]
     #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn hidden_window_device_loss_stops_microphone_before_the_picker_returns(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui::Keystroke;
+        use std::{sync::atomic::Ordering, time::Duration};
+        let _lock = flame_core::context::campaign_lock().unwrap();
+        let window = shell(cx, 680., 700.);
+        VisualTestContext::from_window(window.into(), cx).deactivate_window();
+        let executor = cx.background_executor.clone();
+        let mut outcomes = Vec::new();
+        for with_picker in [true, false] {
+            let (lost, dropped) = window
+                .update(cx, |shell, _, cx| {
+                    let (mut view, studio) = offscreen("brasier");
+                    let (_publish, dropped) = view.audio.attach_simulated_mic();
+                    let lost = view.lost.clone();
+                    shell.viewport = Some(view);
+                    shell.studio = studio;
+                    shell.resume_vj().unwrap();
+                    assert!(shell.show_active());
+                    shell.monitor_audio(cx);
+                    (lost, dropped)
+                })
+                .unwrap();
+            if with_picker {
+                cx.dispatch_keystroke(window.into(), Keystroke::parse("cmd-shift-p").unwrap());
+            }
+            // Drive only ready work and a single monitor interval. The hidden
+            // window gets no frame and the picker gets no answer during loss.
+            while executor.tick() {}
+            assert!(!dropped.load(Ordering::Acquire));
+            lost.store(1, Ordering::SeqCst);
+            executor.advance_clock(Duration::from_millis(100));
+            while executor.tick() {}
+            window
+                .update(cx, |shell, _, _| {
+                    assert_eq!(shell.export.job.is_some(), with_picker);
+                    let view = shell
+                        .viewport
+                        .as_ref()
+                        .or(shell.export.parked.as_ref())
+                        .unwrap();
+                    outcomes.push((
+                        with_picker,
+                        dropped.load(Ordering::Acquire),
+                        view.paused,
+                        shell.message.as_deref() == Some(crate::exports::DEVICE_LOST),
+                    ));
+                })
+                .unwrap();
+            if with_picker {
+                cx.simulate_path_prompt_response(|_| None);
+                while executor.tick() {}
+            }
+        }
+        assert_eq!(
+            outcomes,
+            [(true, true, true, true), (false, true, true, true)],
+            "le moniteur doit fermer le micro pendant le dialogue et hors export"
+        );
+    }
+
+    #[gpui::test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
     fn late_export_device_loss_discards_file_and_stops_audio_and_show(cx: &mut TestAppContext) {
         use crate::exports::{Job, Kind, Progress};
         use std::sync::{Arc, atomic::Ordering};

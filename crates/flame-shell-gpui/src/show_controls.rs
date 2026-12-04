@@ -6,6 +6,7 @@ use crate::{
     spectacle::Playback,
 };
 use gpui::{prelude::*, *};
+use std::sync::atomic::Ordering;
 
 pub(crate) const BUTTONS: [&str; 7] = [
     "spectacle",
@@ -392,7 +393,7 @@ impl Shell {
             .is_some_and(|view| view.audio.needs_monitoring())
     }
 
-    fn monitor_audio(&mut self, cx: &Context<Self>) {
+    pub(crate) fn monitor_audio(&mut self, cx: &Context<Self>) {
         if self.show_controls.monitoring_audio || !self.audio_needs_monitoring() {
             return;
         }
@@ -404,7 +405,15 @@ impl Shell {
                     .timer(std::time::Duration::from_millis(100))
                     .await;
                 let active = this.update(cx, |shell, cx| {
-                    if shell.poll_audio_events() {
+                    let lost = shell
+                        .viewport
+                        .as_ref()
+                        .or(shell.export.parked.as_ref())
+                        .is_some_and(|view| view.lost.load(Ordering::Acquire) != 0);
+                    if lost {
+                        shell.stop_for_device_loss();
+                        cx.notify();
+                    } else if shell.poll_audio_events() {
                         cx.notify();
                     }
                     let active = shell.audio_needs_monitoring();

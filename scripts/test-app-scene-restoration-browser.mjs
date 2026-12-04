@@ -25,6 +25,46 @@ async function selectRecipe(page, label) {
   await page.getByRole('button', { name: label, exact: true }).click();
 }
 
+async function openApprox(page) {
+  await page.goto(new URL('?preset=bougie&tier=S&engine=approx', base).href);
+  await ready(page);
+  await page.evaluate(({ key, document }) => {
+    localStorage.setItem(key, JSON.stringify({ version: 1, revision: { time: 1, tab: '0'.repeat(32) }, document }));
+    window.previousCore = window.__FLAME_CORE__;
+  }, { key: sceneSlotKey('cabane'), document: cabin });
+  assert.equal(await page.evaluate(() => window.previousCore.engineId), 'approx');
+}
+
+test('C84 restaure la Cabane déplacée depuis le profil approximatif', () => inStudio(async (page) => {
+  await openApprox(page);
+  await selectRecipe(page, 'Cabane');
+  await page.waitForFunction(() => document.querySelector('.studio').dataset.phase === 'error'
+    || (window.__FLAME_CORE__?.presetId === 'cabane' && document.querySelector('.studio').dataset.phase === 'ready'));
+  assert.deepEqual(await page.evaluate(() => ({
+    positioned: typeof window.__FLAME_CORE__?.configurePlacedRecipe === 'function',
+    position: window.__FLAME_CORE__?.preset?.brushes.find(brush => brush.id === 'allumage')?.a,
+  })), { positioned: true, position: cabin.emitters.allumage });
+  assert.equal(await page.getByLabel('Profil de rendu').inputValue(), 'balanced');
+}));
+
+test('C84 garde la scène et son moteur si la préparation échoue', () => inStudio(async (page) => {
+  await openApprox(page);
+  const withSolid = { ...cabin, obstacles: { 'solide-0': [0.1, 0.1, 0] } };
+  await page.evaluate(({ key, document }) => {
+    localStorage.setItem(key, JSON.stringify({ version: 1, revision: { time: 2, tab: '0'.repeat(32) }, document }));
+    window.Worker = class {
+      constructor() { throw new Error('Préparation Cabane interrompue (témoin).'); }
+    };
+  }, { key: sceneSlotKey('cabane'), document: withSolid });
+  await selectRecipe(page, 'Cabane');
+  await page.waitForFunction(() => document.querySelector('.studio').dataset.phase === 'error'
+    || document.body.textContent.includes('Préparation Cabane interrompue (témoin).'));
+  assert.equal(await page.locator(".studio").getAttribute("data-phase"), "ready");
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__ === window.previousCore), true);
+  await page.getByRole('button', { name: /pause/i }).first().click();
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.isPaused), true);
+}));
+
 const movedPiece = { ...createSceneDocument('bois', 'S'), obstacles: { 'decor-piece': [0.21, 0.17, -0.15], 'solide-0': [0.25, 0.12, 0] } };
 
 test('quitter le décor via Bois garde toutes les poses sauf son ancre', () => inStudio(async (page) => {

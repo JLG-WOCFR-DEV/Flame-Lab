@@ -11,7 +11,7 @@ export async function createStudioEngine(options: FlameCoreOptions, document?: i
   if (document) document = validateSceneDocument(document);
   const positioned = document && hasScenePositions(document) ? document : undefined;
   const requested = positioned ? 'tsl' : studioEngineForProfile(requestedStudioEngine(options.preset ?? 'bois'), options.renderProfile);
-  const preparedRecipe = positioned ? await preparePlacedRecipe(positioned, options.signal) : undefined;
+  const preparedRecipe = options.preparedRecipe ?? (positioned ? await preparePlacedRecipe(positioned, options.signal) : undefined);
   const factory = requested === 'approx'
     ? (await import('../core/approx/ApproxFlameEngine.ts')).ApproxFlameEngine
     : requested === 'wasm'

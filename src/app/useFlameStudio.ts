@@ -26,7 +26,7 @@ import { usePyroVj } from './audio/usePyroVj.ts';
 import { movedStudioScene, studioSceneUrl, withoutStudioDecorAnchor } from './scenes/catalogue.ts';
 import { createSceneSaves, sceneSlotKey, slotRevision, type SceneSaveView } from './sceneSaves.ts';
 import { createSceneHistory, settingsNeedRebuild, type HistoryDirection } from './sceneHistory.ts';
-import { createSceneSession, prepareMovedDecor } from './scenes/session.ts';
+import { createSceneSession, prepareMovedDecor, prepareSceneDecor } from './scenes/session.ts';
 import { disposeDecor } from './scenes/disposeDecor.ts';
 import { hasScenePositions, preparePlacedRecipe } from './placedRecipe.ts';
 import { detectStartupTier, saveStartupTier, startupRenderProfile } from './startupTier.ts';
@@ -47,6 +47,14 @@ type HistoryEntry = { label: string; group?: string; discrete?: boolean; before?
 type RebuildOptions = {
   paddle?: boolean; cancel?: AbortSignal; retainDecor?: boolean; restore?: boolean; message?: string;
   edit?: { basis: SceneSaveView; action: string; recover?: boolean; history?: HistoryEntry };
+};
+type PreparedRestore = {
+  document: SceneDocument;
+  scene: ReturnType<typeof movedStudioScene>;
+  recipe: Awaited<ReturnType<typeof preparePlacedRecipe>>;
+  decor: Awaited<ReturnType<typeof prepareMovedDecor>>;
+  view?: SceneSaveView;
+  message: string;
 };
 
 /** React owns UI values; the effect and refs own the GPU lifetime. */
@@ -108,6 +116,7 @@ export function useFlameStudio() {
   const stopSpectacle = useCallback(() => spectacleRef.current?.stop(), []);
   const simplePreviewRef = useRef<ReturnType<typeof createSimpleControlPreview> | null>(null);
   const hostRef = useRef<ReturnType<typeof createCoreHost<FlameEngine>> | null>(null);
+  const engineRestoreRef = useRef<PreparedRestore | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const cameraWatchRef = useRef<ReturnType<typeof watchSceneCamera> | null>(null);
   const preparingRef = useRef(true);
@@ -268,13 +277,22 @@ export function useFlameStudio() {
     let lastHudTime = 0;
     let alive = true;
     let disposing = false;
+    let restored = engineRestoreRef.current;
+    engineRestoreRef.current = null;
+    let stagedDecor = restored?.decor;
     const fail = (failure: unknown) => {
       if (!alive) return;
       setPaddleChange(null);
       setPaddleActive(false);
       preparingRef.current = true;
       dispose();
-      setError(failure instanceof Error ? failure.message : String(failure));
+      const message = failure instanceof Error ? failure.message : String(failure);
+      if (restored) {
+        setToolNotice(message);
+        retry();
+        return;
+      }
+      setError(message);
       setPhase('error');
     };
     // create() includes warmup; the host waits for cancelled initializations
@@ -296,15 +314,13 @@ export function useFlameStudio() {
           saveStartupTier(startupTier);
           commitDocument({ ...documentRef.current, tier: startupTier });
         }
-        const document = documentRef.current;
-        let moved = await prepareMovedDecor(studioSceneRef.current, document, signal);
+        const document = restored?.document ?? documentRef.current;
+        const scene = restored ? restored.scene : studioSceneRef.current;
+        let moved = restored ? stagedDecor : await prepareMovedDecor(scene, document, signal);
+        stagedDecor = undefined;
         try {
           const core = await createStudioEngine({ canvas, renderProfile: profileRef.current, preset: document.preset, tier: document.tier, domainScale: document.domainScale, domainSteps: document.domainSteps,
-            signal, onDeviceLost: (message) => fail(new Error(message)) }, document);
-          if (hasScenePositions(document) && profileRef.current === 'approx') {
-            profileRef.current = 'balanced';
-            setProfile('balanced');
-          }
+            preparedRecipe: restored?.recipe, signal, onDeviceLost: (message) => fail(new Error(message)) }, document);
           if (pausedRef.current) core.setPaused(true);
           const decor = createSceneSession(core);
           decorRef.current = decor;
@@ -312,7 +328,7 @@ export function useFlameStudio() {
             decorReadyRef.current = false;
             signal.throwIfAborted();
             if (moved) { decor.adopt(moved); moved = undefined; }
-            else await decor.load(core.engineId === 'approx' ? null : studioSceneRef.current, signal);
+            else await decor.load(core.engineId === 'approx' ? null : scene, signal);
             signal.throwIfAborted();
             decorReadyRef.current = true;
             return core;
@@ -326,8 +342,31 @@ export function useFlameStudio() {
         }
       },
       (core) => {
-        core.setCameraPose(documentRef.current.camera);
-        applyStudioScene(core, documentRef.current);
+        const document = restored?.document ?? documentRef.current;
+        core.setCameraPose(document.camera);
+        applyStudioScene(core, document);
+        if (hasScenePositions(document) && profileRef.current === 'approx') {
+          profileRef.current = 'balanced';
+          setProfile('balanced');
+        }
+        if (restored) {
+          const { scene, view } = restored;
+          let { message } = restored;
+          studioSceneRef.current = scene;
+          const url = studioSceneUrl(location.href, scene, document.preset, document.tier);
+          commitDocument(document, view?.linked ? createShareUrl(document, url) : url);
+          if (view) {
+            const latest = saves.inspect(document.preset, scene);
+            checkHistory(latest);
+            if (slotRevision(latest) === slotRevision(view)) saves.accept(view);
+            else {
+              saves.release(view.key);
+              message = [message, 'La sauvegarde a changé pendant la préparation. Elle sera rechargée au prochain réglage.'].filter(Boolean).join(' ');
+            }
+          }
+          showSaveFeedback(view, message);
+          restored = null;
+        }
         coreRef.current = core;
         if (core.paddle) setPaddleActive(true);
         if (initialSlotRef.current) {
@@ -375,6 +414,7 @@ export function useFlameStudio() {
       cameraWatchRef.current?.dispose();
       cameraWatchRef.current = null;
       alive = false;
+      if (stagedDecor) { disposeDecor(stagedDecor.decor); stagedDecor = undefined; }
       unsubscribe?.();
       detachAudio?.();
       decorReadyRef.current = false;
@@ -511,20 +551,21 @@ export function useFlameStudio() {
     setPhase('warming');
     setHud({ fps: 0, dims: [], suggestedTier: null });
     decorReadyRef.current = false;
-    if (!reuseDecor) decor.clear();
-    host.current.setToolInput(null);
+    let sceneMutated = false;
     let activePositions = hasScenePositions(previous);
     const prepare = async (target: SceneDocument, newScene: typeof scene, withPaddle: boolean, signal?: AbortSignal, pose?: PaddlePose) => {
       const targetPositions = hasScenePositions(target);
       const positioned = targetPositions || activePositions;
       if (positioned && !host.current?.configurePlacedRecipe) throw new Error('Ces positions requièrent le moteur TSL.');
       const request = positioned ? (signal ? AbortSignal.any([signal, host.signal]) : host.signal) : undefined;
-      if (positioned) host.current?.stop();
       let moved: Awaited<ReturnType<typeof prepareMovedDecor>>;
       try {
         const placed = request && await preparePlacedRecipe(target, request);
         moved = request && await prepareMovedDecor(movedStudioScene(target) ?? newScene, target, request);
         if (signal?.aborted || hostRef.current !== host || !host.current) return null;
+        sceneMutated = true;
+        if (!reuseDecor) decor.clear();
+        host.current.setToolInput(null);
         let reattached = false;
         const built = await host.rebuild((core) => {
           const saved = target.paddleSettings;
@@ -558,6 +599,21 @@ export function useFlameStudio() {
       }
     };
     try {
+      if (restore && hasScenePositions(document) && !host.current.configurePlacedRecipe) {
+        const signal = host.signal;
+        const recipe = await preparePlacedRecipe(document, signal);
+        const moved = await prepareMovedDecor(scene, document, signal)
+          ?? (scene ? await prepareSceneDecor(scene, recipe.grid, signal) : undefined);
+        if (signal.aborted || hostRef.current !== host || !host.current) {
+          if (moved) disposeDecor(moved.decor);
+          return false;
+        }
+        engineRestoreRef.current = { document, scene, recipe, decor: moved, view, message };
+        setPaddleActive(false);
+        retry();
+        setPreparationTarget({ preset: document.preset, sceneId: scene?.id ?? null });
+        return true;
+      }
       let core = await prepare(document, scene, enablePaddle, cancel);
       let editCancelled = false;
       // The shown document is older than storage and no revision is marked loaded:
@@ -645,8 +701,17 @@ export function useFlameStudio() {
       return !cancel?.aborted && !editCancelled;
     } catch (failure) {
       if (hostRef.current === host && host.current) {
+        const message = failure instanceof Error ? failure.message : String(failure);
+        if (!sceneMutated) {
+          preparingRef.current = false;
+          decorReadyRef.current = true;
+          setPreparationTarget({ preset: previous.preset, sceneId: previousScene?.id ?? null });
+          setToolNotice(message);
+          setPhase('ready');
+          return false;
+        }
         stopPyroVj();
-        setError(failure instanceof Error ? failure.message : String(failure));
+        setError(message);
         setPhase('error');
         setPaddleActive(false);
         decor.dispose();

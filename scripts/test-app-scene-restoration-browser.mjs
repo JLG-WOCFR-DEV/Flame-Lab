@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { createSceneDocument, createShareUrl } from '../src/core/persistence/index.ts';
+import { sceneSlotKey } from '../src/app/sceneSaves.ts';
 
 const base = process.env.APP_URL ?? 'http://127.0.0.1:5662/';
 const ready = (page) => page.locator('.studio[data-phase="ready"]').waitFor({ timeout: 30000 });
@@ -36,4 +37,25 @@ test('quitter le décor via Bois garde toutes les poses sauf son ancre', () => i
     solid: window.__FLAME_CORE__.preset.solids[0].a,
     scene: new URL(location.href).searchParams.get('scene'),
   })), { decor: false, solid: movedPiece.obstacles["solide-0"], scene: null });
+}));
+
+test('le redimensionnement refusé garde la caméra annulable', () => inStudio(async (page) => {
+  const candle = { ...createSceneDocument('bougie', 'S'), domainScale: 2, emitters: { meche: [0.07, 0.07, 0] } };
+  await page.goto(createShareUrl(candle, base));
+  await ready(page);
+  const scale = page.getByLabel('Taille du domaine');
+  await scale.evaluate(select => {
+    const core = window.__FLAME_CORE__;
+    core.controls.dispatchEvent({ type: 'start' });
+    core.setCameraPose({ ...core.getCameraPose(), fov: 57 });
+    core.controls.dispatchEvent({ type: 'change' });
+    core.controls.dispatchEvent({ type: 'end' });
+    select.value = '1';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.getByText(/emitters\.meche/).waitFor();
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.document.camera.fov === 57, sceneSlotKey('bougie'), { timeout: 3000 });
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.domainScale), 2);
+  await page.getByRole('button', { name: /Annuler.*Caméra/ }).click();
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.getCameraPose().fov), candle.camera.fov);
 }));

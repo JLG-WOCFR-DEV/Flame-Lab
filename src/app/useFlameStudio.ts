@@ -661,25 +661,27 @@ export function useFlameStudio() {
     const previous = documentRef.current;
     const basis = saves.inspect(nextPreset, studioSceneRef.current);
     const stale = !saves.matchesLoaded(basis);
-    const camera = cameraWatchRef.current?.take();
     const fallback = defaultSceneDocument(nextPreset, previous.tier);
     if (stale) dropHistory(basis.key, 'Historique d’annulation effacé.');
     if (reset && stale) {
+      cameraWatchRef.current?.cancel();
       return rebuildDocument(fallback, { restore: true, message: 'Réglage initial annulé. La sauvegarde a changé dans un autre onglet.' });
     }
     // A grid edit changes only the tier of the latest source. A camera gesture belongs to the view where it began.
     const source = stale ? basis.document ?? fallback : previous;
     const steps: [number, number, number] = [...(source.domainSteps ?? DEFAULT_DOMAIN_STEPS)];
     if (axisEdit) steps[axisEdit.axis] = axisEdit.step;
-    const withCamera = documentWithCamera(source, stale ? undefined : camera);
     let next: SceneDocument;
     try {
       next = validateSceneDocument(reset ? defaultSceneDocument(nextPreset, nextTier)
-        : { ...withCamera, tier: nextTier, ...(axisEdit ? { domainSteps: steps } : {}), ...(domainScale === undefined ? {} : { domainScale }) });
+        : { ...source, tier: nextTier, ...(axisEdit ? { domainSteps: steps } : {}), ...(domainScale === undefined ? {} : { domainScale }) });
     } catch (failure) {
       setToolNotice(failure instanceof Error ? failure.message : String(failure));
       return false;
     }
+    const camera = cameraWatchRef.current?.take();
+    const withCamera = documentWithCamera(source, stale ? undefined : camera);
+    if (!reset && withCamera !== source) next = { ...next, camera: withCamera.camera };
     const message = stale && camera ? 'Caméra non enregistrée. La sauvegarde a changé dans un autre onglet.' : '';
     if (serializeSceneDocument(next) === serializeSceneDocument(source)) {
       return rebuildDocument(stale ? fallback : previous, { restore: stale, message });

@@ -595,7 +595,14 @@ impl DocumentRecipe {
         ))
     }
 
-    pub fn prepare(document: &crate::document::SceneDocument) -> Result<Self, String> {
+    /// Validate the combined settings edit without rebuilding the scene geometry.
+    pub fn validate_settings(document: &crate::document::SceneDocument) -> Result<(), String> {
+        let plan = Self::project_settings(document)?;
+        plan.recipe.validate()?;
+        crate::render::Render::validate_recipe(&plan.recipe)
+    }
+
+    fn project_settings(document: &crate::document::SceneDocument) -> Result<Self, String> {
         let doc = document.value();
         let mut recipe = native(document.preset())?;
         recipe.select_native(doc)?;
@@ -664,6 +671,19 @@ impl DocumentRecipe {
         } else {
             base
         };
+        Ok(Self {
+            recipe,
+            grid,
+            retained,
+            prop_positions: None,
+            decor: None,
+        })
+    }
+
+    pub fn prepare(document: &crate::document::SceneDocument) -> Result<Self, String> {
+        let mut plan = Self::project_settings(document)?;
+        let doc = document.value();
+        let recipe = &mut plan.recipe;
         if let Some(emitters) = doc["emitters"].as_object() {
             for brush in &mut recipe.brushes {
                 if let Some(position) = emitters.get(&brush.id) {
@@ -684,27 +704,21 @@ impl DocumentRecipe {
                 }
             }
         }
-        let prop_positions = if offsets.iter().any(Option::is_some) {
+        plan.prop_positions = if offsets.iter().any(Option::is_some) {
             Some(crate::scene::placed_recipe_props(&recipe.id, &offsets)?)
         } else {
             None
         };
-        let decor = document
+        plan.decor = document
             .moved_decor()
             .map(|decor| {
                 let position = xyz(&doc["obstacles"][format!("decor-{}", decor.id)]);
-                decor.prepare(&grid, Some(position), prop_positions.as_deref())
+                decor.prepare(&plan.grid, Some(position), plan.prop_positions.as_deref())
             })
             .transpose()?;
         recipe.validate()?;
-        crate::render::Render::validate_recipe(&recipe)?;
-        Ok(Self {
-            recipe,
-            grid,
-            retained,
-            prop_positions,
-            decor,
-        })
+        crate::render::Render::validate_recipe(recipe)?;
+        Ok(plan)
     }
 }
 

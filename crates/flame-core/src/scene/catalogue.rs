@@ -82,7 +82,17 @@ pub fn studio_decors() -> &'static [StudioDecor] {
     &catalogue().decors
 }
 
+#[cfg(feature = "test-scene-preparation")]
+thread_local! {
+    static DECOR_PREPARATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl StudioDecor {
+    #[cfg(feature = "test-scene-preparation")]
+    pub fn preparation_count() -> usize {
+        DECOR_PREPARATIONS.get()
+    }
+
     /// Open with the existing device. Decor selection stays outside document v1.
     pub fn open(
         &self,
@@ -106,6 +116,8 @@ impl StudioDecor {
         position: Option<[f64; 3]>,
         recipe_props: Option<&[super::PropMesh]>,
     ) -> Result<PreparedDecor, String> {
+        #[cfg(feature = "test-scene-preparation")]
+        DECOR_PREPARATIONS.set(DECOR_PREPARATIONS.get() + 1);
         if position.is_none()
             && grid.cell_size != recipe::native(&self.preset)?.grid(grid.tier).cell_size
         {

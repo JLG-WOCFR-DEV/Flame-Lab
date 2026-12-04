@@ -83,7 +83,7 @@ pub(crate) fn settings_commands(
     after: &SceneDocument,
 ) -> Result<Vec<Command>, String> {
     // Validate the combined C78 edit before either group reaches the core.
-    DocumentRecipe::prepare(after)?;
+    DocumentRecipe::validate_settings(after)?;
     let (mut simulation, render) = controls::delta(before, after);
     let wind_changed = ["gust", "windOrientation"]
         .into_iter()
@@ -516,6 +516,53 @@ mod tests {
             )
             .unwrap();
         assert_eq!(studio.profile, "balanced");
+    }
+
+    #[test]
+    fn sliders_reuse_the_prepared_decor_mask() {
+        let initial = controls::default_document("bois", Tier::S, None).unwrap();
+        let mut authored = initial.value().clone();
+        authored["obstacles"] = serde_json::json!({"decor-piece": [0.21, 0.17, -0.15]});
+        let document = flame_core::document::parse(&authored.to_string()).unwrap();
+        let count = flame_core::scene::StudioDecor::preparation_count;
+        let before = count();
+        DocumentRecipe::prepare(&document).unwrap();
+        assert_eq!(count(), before + 1);
+
+        let mut studio = Studio::new(document);
+        let drag = studio.gestures.start();
+        for position in [10, 30, 42] {
+            studio
+                .apply(
+                    Edit::Slider(Slider::Smoke, position),
+                    Some(drag),
+                    |commands| {
+                        assert!(
+                            commands
+                                .iter()
+                                .any(|command| matches!(command, Command::Render { .. }))
+                        );
+                        Ok(())
+                    },
+                )
+                .unwrap();
+        }
+        assert_eq!(count(), before + 1, "le curseur doit réutiliser le masque");
+        studio
+            .apply(Edit::Grid(Tier::M), None, |commands| {
+                let [Command::Grid { document, .. }] = commands else {
+                    panic!("commande de grille attendue")
+                };
+                let document = flame_core::document::parse(&document.to_string()).unwrap();
+                DocumentRecipe::prepare(&document)?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            count(),
+            before + 2,
+            "la nouvelle grille doit préparer son masque"
+        );
     }
 
     #[test]

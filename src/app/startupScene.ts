@@ -2,7 +2,7 @@ import { createSceneDocument, readSceneFromUrl, type SceneStorage } from '../cor
 import { PRESETS } from '../core/presets.ts';
 import { GRID_TIERS } from '../core/sim/gridSpec.ts';
 import { createSceneSaves, type SceneSaveView } from './sceneSaves.ts';
-import { admitStudioScene, getStudioScene } from './scenes/catalogue.ts';
+import { admitStudioScene, getStudioScene, movedStudioScene } from './scenes/catalogue.ts';
 import { loadStartupTier } from './startupTier.ts';
 
 /** CPU-only admission, also used by the lightweight preview bootstrap. */
@@ -21,14 +21,20 @@ export function readStudioScene(url: string, storage?: SceneStorage, options?: {
     const scene = getStudioScene(query.get('scene'));
     const preset = scene?.preset ?? PRESETS.find((p) => p.id === query.get('preset'))?.id;
     const saves = options?.saves ?? createSceneSaves(storage, options?.entryState);
-    const saved = preset ? saves.inspect(preset, scene) : saves.inspectLatest();
+    const source = preset ? saves.inspect(preset, scene) : saves.inspectLatest();
+    const moved = !scene && source.document ? movedStudioScene(source.document) : null;
+    // A placed decor found in an old recipe slot opens the decor slot. The
+    // old document supplies the initial view until the decor has its own save.
+    const saved = moved ? saves.inspect(moved.preset, moved) : source;
     const slot = options?.saves ? { slot: saved } : {};
     // A tier detected on an earlier visit is reused, never re-detected.
     const eligible = !saved.document && !saved.message && !query.has('tier');
     const previousStartupTier = eligible ? loadStartupTier(storage) : null;
-    const fallback = saved.document ?? createSceneDocument(preset,
+    const fallback = saved.document ?? (moved ? source.document : null) ?? createSceneDocument(preset,
       GRID_TIERS.find((t) => t === query.get('tier')) ?? previousStartupTier ?? 'M');
-    const admitted = saved.document && scene ? { document: saved.document, scene, message: '' } : admitStudioScene(url, fallback);
+    const resolved = scene ?? moved;
+    const admitted = resolved && (saved.document || moved)
+      ? { document: fallback, scene: resolved, message: '' } : admitStudioScene(url, fallback);
     return { ...admitted, ...slot, message: [!options?.saves && saved.message &&
       (saved.document ? saved.message : `${saved.message} Scène par défaut chargée.`), admitted.message].filter(Boolean).join(' '),
       startupTierEligible: eligible && previousStartupTier === null };

@@ -332,6 +332,11 @@ export function useFlameStudio() {
         if (core.paddle) setPaddleActive(true);
         if (initialSlotRef.current) {
           saves.accept(initialSlotRef.current);
+          const scene = studioSceneRef.current;
+          if (scene && !location.hash && new URL(location.href).searchParams.get('scene') !== scene.id) {
+            const document = documentRef.current;
+            history.replaceState(history.state, '', studioSceneUrl(location.href, scene, document.preset, document.tier));
+          }
           initialSlotRef.current = undefined;
         }
         detachAudio = attachAudio(core);

@@ -2,7 +2,7 @@ import { recordClip } from '../src/app/useClipRecording.ts';
 import { captureStudioPhoto } from '../src/app/sceneActions.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AUTOSAVE_KEY, SCENE_RENDER_NEUTRAL, createSceneDocument, createShareUrl, serializeSceneDocument } from '../src/core/persistence/index.ts';
+import { AUTOSAVE_KEY, SCENE_RENDER_NEUTRAL, createSceneDocument, createShareUrl, serializeSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
 import { framingOffset, parametersFromScene, readStudioScene, sceneWithParameter } from '../src/app/sceneState.ts';
 import { PARAMETERS } from '../src/app/parameters.ts';
 import { createSceneSaves, MAX_STUDIO_SLOT_LENGTH, sceneSlotKey } from '../src/app/sceneSaves.ts';
@@ -412,4 +412,28 @@ test('C122: un préréglage produit une seule écriture v1 contenant le vent et 
   assert.deepEqual(original.flow.wind, [0, -2, 0]);
   assert.deepEqual(wind, [0, -3.25, 0]);
   assert.deepEqual(sceneWithWind(next, [0, 0, 0]), { ...original, flow: { drag: 0.2, wind: [0, 0, 0] } });
+});
+
+test('un autosave Bois avec une ancre de décor ouvre le slot Pièce et y relit les réglages', () => {
+  const values = new Map();
+  const storage = {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+  const moved = validateSceneDocument({
+    ...createSceneDocument('bois', 'S'), render: { exposure: 2 },
+    obstacles: { 'decor-piece': [0.21, 0.17, -0.15] },
+  });
+  const scene = STUDIO_SCENES.find(({ id }) => id === 'piece');
+  storage.setItem(AUTOSAVE_KEY, serializeSceneDocument(moved));
+  const saves = createSceneSaves(storage);
+  const restored = readStudioScene(`${base}?preset=bois`, storage, { saves });
+  assert.equal(restored.scene, scene);
+  assert.equal(restored.slot.key, sceneSlotKey('bois', scene));
+  assert.equal(restored.document.render.exposure, 2);
+  saves.accept(restored.slot);
+  const edited = { ...restored.document, render: { ...restored.document.render, exposure: 3 } };
+  assert.equal(saves.save(edited, restored.scene).status, 'saved');
+  assert.equal(readStudioScene(`${base}?preset=bois`, storage).document.render.exposure, 3);
+  assert.equal(storage.getItem(AUTOSAVE_KEY), serializeSceneDocument(moved));
 });

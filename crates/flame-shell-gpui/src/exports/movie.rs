@@ -2,8 +2,11 @@ use super::{Progress, encoder};
 use std::{
     ffi::OsStr,
     io::{self, Read, Seek, Write},
-    os::{fd::OwnedFd, unix::net::UnixStream},
-    process::{Child, Command, Stdio},
+    os::{
+        fd::OwnedFd,
+        unix::{net::UnixStream, process::CommandExt},
+    },
+    process::{Child, Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
@@ -17,12 +20,32 @@ pub(super) enum Movie<'a> {
 pub(super) struct Process {
     child: Child,
     input: Option<UnixStream>,
+    reaped: bool,
+}
+impl Process {
+    fn spawn(command: &mut Command, input: Option<UnixStream>) -> io::Result<Self> {
+        Ok(Self {
+            child: command.process_group(0).spawn()?,
+            input,
+            reaped: false,
+        })
+    }
+
+    fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        let status = self.child.try_wait()?;
+        self.reaped = status.is_some();
+        Ok(status)
+    }
 }
 impl Drop for Process {
     fn drop(&mut self) {
         drop(self.input.take());
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if !self.reaped {
+            // SAFETY: the unreaped child still owns its PID, which was also
+            // assigned as the ID of its dedicated process group at spawn.
+            unsafe { libc::killpg(self.child.id() as libc::pid_t, libc::SIGKILL) };
+            let _ = self.child.wait();
+        }
     }
 }
 fn probe_vp9(bin: &OsStr, deadline: Instant, progress: &Progress) -> Result<bool, String> {
@@ -30,22 +53,21 @@ fn probe_vp9(bin: &OsStr, deadline: Instant, progress: &Progress) -> Result<bool
     // the cancellation loop. Read only as much as an encoder listing needs.
     let mut listing = tempfile::tempfile().map_err(|e| e.to_string())?;
     let output = listing.try_clone().map_err(|e| e.to_string())?;
-    let Ok(child) = Command::new(bin)
+    let mut command = Command::new(bin);
+    command
         .args(["-hide_banner", "-encoders"])
         .stdin(Stdio::null())
         .stdout(Stdio::from(output))
-        .stderr(Stdio::null())
-        .spawn()
-    else {
+        .stderr(Stdio::null());
+    let Ok(mut probe) = Process::spawn(&mut command, None) else {
         return Ok(false);
     };
-    let mut probe = Process { child, input: None };
     loop {
         progress.check()?;
         if Instant::now() >= deadline {
             return Ok(false);
         }
-        match probe.child.try_wait() {
+        match probe.try_wait() {
             Ok(Some(status)) if status.success() => break,
             Ok(None) => std::thread::sleep(Duration::from_millis(10)),
             _ => return Ok(false),
@@ -105,7 +127,8 @@ impl<'a> Movie<'a> {
             writer
                 .set_write_timeout(Some(Duration::from_millis(40)))
                 .map_err(|e| e.to_string())?;
-            let result = Command::new(bin)
+            let mut command = Command::new(bin);
+            command
                 .args([
                     "-nostdin",
                     "-v",
@@ -136,15 +159,9 @@ impl<'a> Movie<'a> {
                 .arg(file.path())
                 .stdin(Stdio::from(OwnedFd::from(reader)))
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn();
-            match result {
-                Ok(child) => {
-                    return Ok(Self::Webm(Process {
-                        child,
-                        input: Some(writer),
-                    }));
-                }
+                .stderr(Stdio::null());
+            match Process::spawn(&mut command, Some(writer)) {
+                Ok(process) => return Ok(Self::Webm(process)),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(e) => return Err(e.to_string()),
             }
@@ -200,7 +217,7 @@ impl<'a> Movie<'a> {
                 drop(process.input.take());
                 loop {
                     progress.check()?;
-                    if let Some(status) = process.child.try_wait().map_err(|e| e.to_string())? {
+                    if let Some(status) = process.try_wait().map_err(|e| e.to_string())? {
                         return if status.success() {
                             Ok("webm")
                         } else {
@@ -219,79 +236,119 @@ mod tests {
     use super::*;
     use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, sync::Arc, thread, time::Instant};
 
-    fn fake_ffmpeg(folder: &std::path::Path, command: &str) -> PathBuf {
+    fn fake_ffmpeg(folder: &std::path::Path, probe: &str, encoder: &str) -> PathBuf {
         let path = folder.join("ffmpeg");
         fs::write(
             &path,
-            format!("#!/bin/sh\nif [ \"$2\" = -encoders ]; then\n{command}\nfi\n"),
+            format!("#!/bin/sh\nif [ \"$2\" = -encoders ]; then\n{probe}\nelse\n{encoder}\nfi\n"),
         )
         .unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
         path
     }
 
-    #[test]
-    fn stalled_ffmpeg_probe_is_cancelled_and_reaped() {
-        let dir = tempfile::tempdir().unwrap();
-        let pid_file = dir.path().join("pid");
-        let binary = fake_ffmpeg(
-            dir.path(),
-            &format!(
-                "printf '%s\\n' \"$$\" > '{}'; exec /bin/sleep 2",
-                pid_file.display()
-            ),
+    fn stalled_command(pid_file: &std::path::Path) -> String {
+        format!(
+            "/bin/sleep 10 &\nsleep_pid=$!\nprintf '%s %s\\n' \"$$\" \"$sleep_pid\" > '{}'\nwait \"$sleep_pid\"",
+            pid_file.display()
+        )
+    }
+
+    fn recorded_pids(pid_file: &std::path::Path) -> [libc::pid_t; 2] {
+        let start = Instant::now();
+        loop {
+            if let Ok(pids) = fs::read_to_string(pid_file)
+                && let [parent, child] = pids.split_whitespace().collect::<Vec<_>>().as_slice()
+            {
+                return [parent.parse().unwrap(), child.parse().unwrap()];
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(3),
+                "FFmpeg jamais démarré"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn assert_group_gone(pids: [libc::pid_t; 2]) {
+        let exists = |pid| {
+            // SAFETY: signal 0 checks the existence of the recorded process.
+            unsafe { libc::kill(pid, 0) == 0 }
+        };
+        let start = Instant::now();
+        // The orphaned grandchild is reaped by the OS, independently of wait().
+        while pids.into_iter().any(exists) && start.elapsed() < Duration::from_millis(500) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let remaining: Vec<_> = pids.into_iter().filter(|&pid| exists(pid)).collect();
+        for &pid in &remaining {
+            // SAFETY: clean up any surviving process of the test fixture.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        assert!(
+            remaining.is_empty(),
+            "processus FFmpeg encore présents : {remaining:?} parmi {pids:?}"
         );
+    }
+
+    fn cancel_stalled_ffmpeg(probe: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pids");
+        let stall = stalled_command(&pid_file);
+        let binary = if probe {
+            fake_ffmpeg(dir.path(), &stall, ":")
+        } else {
+            fake_ffmpeg(dir.path(), "printf ' V..... libvpx-vp9\\n'", &stall)
+        };
         let progress = Arc::new(Progress::default());
         let worker_progress = progress.clone();
         let worker = thread::spawn(move || {
             let mut file = NamedTempFile::new().unwrap();
-            Movie::open_with(
+            let movie = Movie::open_with(
                 &mut file,
                 [2, 2],
                 1,
                 &[binary],
                 &worker_progress,
                 Duration::from_secs(5),
-            )
-            .map(|_| ())
+            )?;
+            movie.finish(&worker_progress).map(|_| ())
         });
-        let start = Instant::now();
-        let pid = loop {
-            if let Ok(pid) = fs::read_to_string(&pid_file)
-                && !pid.trim().is_empty()
-            {
-                break pid.trim().to_owned();
-            }
-            assert!(
-                start.elapsed() < Duration::from_secs(3),
-                "sonde jamais démarrée"
-            );
-            thread::sleep(Duration::from_millis(5));
-        };
+        let pids = recorded_pids(&pid_file);
         let start = Instant::now();
         progress.cancel();
         let result = worker.join().unwrap();
         assert_eq!(
             result,
             Err("Export annulé.".into()),
-            "la sonde a ignoré l'annulation"
+            "FFmpeg a ignoré l'annulation"
         );
         assert!(
             start.elapsed() < Duration::from_secs(1),
-            "la sonde n'a pas été interrompue"
+            "FFmpeg n'a pas été interrompu"
         );
-        let status = Command::new("/bin/kill")
-            .args(["-0", &pid])
-            .stderr(Stdio::null())
-            .status()
-            .unwrap();
-        assert!(!status.success(), "la sonde {pid} tourne toujours");
+        assert_group_gone(pids);
+    }
+
+    #[test]
+    fn stalled_ffmpeg_probe_is_cancelled_and_reaped() {
+        cancel_stalled_ffmpeg(true);
+    }
+
+    #[test]
+    fn stalled_ffmpeg_encoder_is_cancelled_and_reaped() {
+        cancel_stalled_ffmpeg(false);
     }
 
     #[test]
     fn timed_out_ffmpeg_probe_falls_back_to_apng() {
         let dir = tempfile::tempdir().unwrap();
-        let binary = fake_ffmpeg(dir.path(), "/bin/sleep 1\nprintf ' V..... libvpx-vp9\\n'");
+        let pid_file = dir.path().join("pids");
+        let probe = format!(
+            "{}\nprintf ' V..... libvpx-vp9\\n'",
+            stalled_command(&pid_file)
+        );
+        let binary = fake_ffmpeg(dir.path(), &probe, ":");
         let mut file = NamedTempFile::new().unwrap();
         for candidate in [dir.path().join("missing"), binary] {
             let mut movie = Movie::open_with(
@@ -300,7 +357,7 @@ mod tests {
                 1,
                 &[candidate],
                 &Progress::default(),
-                Duration::from_millis(100),
+                Duration::from_millis(500),
             )
             .unwrap();
             assert!(
@@ -312,5 +369,6 @@ mod tests {
             file.as_file_mut().set_len(0).unwrap();
             std::io::Seek::rewind(file.as_file_mut()).unwrap();
         }
+        assert_group_gone(recorded_pids(&pid_file));
     }
 }

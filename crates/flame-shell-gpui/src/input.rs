@@ -467,6 +467,11 @@ pub(crate) struct ManualTools {
 }
 
 impl ManualTools {
+    #[cfg(test)]
+    pub(crate) fn has_studio_brushes(&self) -> bool {
+        self.last_upload
+    }
+
     pub(crate) fn jet_active(&self) -> bool {
         self.press
             .is_some_and(|(tool, _)| matches!(tool, Tool::Lance | Tool::Gas))
@@ -511,6 +516,12 @@ impl ManualTools {
             self.pending = None;
             self.corridor_keys.clear();
         }
+    }
+
+    fn release_for_export(&mut self) {
+        // A point shot already committed to the next step survives the pause.
+        self.release(false);
+        self.corridor_keys.clear();
     }
 
     pub fn reset_corridor_view(&mut self) {
@@ -1042,11 +1053,19 @@ impl Shell {
     }
 
     pub(crate) fn release_scene(&mut self, cancel: bool) {
+        self.release_scene_input(cancel, false);
+    }
+
+    pub(crate) fn release_scene_input(&mut self, cancel: bool, for_export: bool) {
         self.last_pointer = None;
         self.keyboard_trigger = false;
         let drag = self.paddle_drag.take();
         if let Some(viewport) = &mut self.viewport {
-            viewport.tools.release(cancel);
+            if for_export {
+                viewport.tools.release_for_export();
+            } else {
+                viewport.tools.release(cancel);
+            }
             if let Some(drag) = drag {
                 let mut piece = drag.latest;
                 if cancel {

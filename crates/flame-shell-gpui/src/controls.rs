@@ -468,17 +468,17 @@ pub(crate) enum Action {
 }
 
 impl Shell {
-    pub(crate) fn release_window_input(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn release_window_input(&mut self, for_export: bool, cx: &mut Context<Self>) {
         self.cancel_settings_drag(cx);
         self.studio.gestures.seal();
-        self.release_scene(true);
+        self.release_scene_input(true, for_export);
         self.settle_camera();
     }
 
     pub fn observe_settings_window(&self, window: &mut Window, cx: &mut Context<Self>) {
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() && this.export.job.is_none() {
-                this.release_window_input(cx);
+                this.release_window_input(false, cx);
                 cx.notify();
             }
         })
@@ -1591,6 +1591,70 @@ mod gpui_tests {
                 );
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn cancelled_export_preserves_one_shot_at_the_first_resumed_step(cx: &mut TestAppContext) {
+        use crate::input::Tool;
+        use gpui::{KeyDownEvent, KeyUpEvent, Keystroke};
+        let _lock = flame_core::context::campaign_lock().unwrap();
+        let window = shell(cx, 680., 700.);
+        let mut outcomes = Vec::new();
+        for (tool, duration_steps) in [(Tool::Spark, 8), (Tool::Explosion, 18)] {
+            window
+                .update(cx, |shell, window, cx| {
+                    let (viewport, studio) = offscreen("brasier");
+                    shell.viewport = Some(viewport);
+                    shell.studio = studio;
+                    shell.focus.focus(window, cx);
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), tool.shortcut());
+            let mut context = VisualTestContext::from_window(window.into(), cx);
+            let space = Keystroke::parse("space").unwrap();
+            context.simulate_event(KeyDownEvent {
+                keystroke: space.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            context.simulate_event(KeyUpEvent { keystroke: space });
+            context.simulate_keystrokes("cmd-shift-p");
+            window
+                .update(&mut context, |shell, _, _| {
+                    assert!(shell.export.job.is_some());
+                    assert!(!shell.keyboard_trigger);
+                })
+                .unwrap();
+            context.simulate_keystrokes("escape");
+            cx.simulate_path_prompt_response(|_| None);
+            cx.run_until_parked();
+            window
+                .update(cx, |shell, _, _| {
+                    assert_eq!(shell.message.as_deref(), Some("Export annulé."));
+                    assert!(shell.export.job.is_none());
+                    let view = shell.viewport.as_mut().unwrap();
+                    let mut brush_steps = Vec::new();
+                    for step in 0..2 * duration_steps {
+                        view.tools
+                            .step(&mut view.core, shell.studio.document(), None)
+                            .unwrap();
+                        if view.tools.has_studio_brushes() {
+                            brush_steps.push(step);
+                        }
+                    }
+                    outcomes.push((tool, brush_steps));
+                })
+                .unwrap();
+        }
+        assert_eq!(
+            outcomes,
+            [
+                (Tool::Spark, (0..8).collect()),
+                (Tool::Explosion, (0..18).collect())
+            ],
+            "un seul tir par outil, actif dès le premier pas après la reprise"
+        );
     }
 
     #[gpui::test]

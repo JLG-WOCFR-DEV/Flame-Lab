@@ -271,7 +271,7 @@ impl Shell {
     fn export_to(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         // The progress view does not receive scene key-up or pointer-up.
         // Release input before freezing the viewport and cloning its playhead.
-        self.release_window_input(cx);
+        self.release_window_input(true, cx);
         let Some(mut viewport) = self.viewport.take() else {
             return;
         };

@@ -23,7 +23,7 @@ import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
 import { usePyroVj } from './audio/usePyroVj.ts';
-import { movedStudioScene, studioSceneUrl } from './scenes/catalogue.ts';
+import { movedStudioScene, studioSceneUrl, withoutStudioDecorAnchor } from './scenes/catalogue.ts';
 import { createSceneSaves, sceneSlotKey, slotRevision, type SceneSaveView } from './sceneSaves.ts';
 import { createSceneHistory, settingsNeedRebuild, type HistoryDirection } from './sceneHistory.ts';
 import { createSceneSession, prepareMovedDecor } from './scenes/session.ts';
@@ -494,9 +494,11 @@ export function useFlameStudio() {
     const previousPaddle = Boolean(host.current.paddle);
     const previousPaddlePose = cancel ? host.current.paddle?.pose : undefined;
     const previousScene = studioSceneRef.current;
-    let scene = movedStudioScene(next) ?? (retainDecor && previousScene?.preset === next.preset ? previousScene : null);
+    if (!retainDecor) next = withoutStudioDecorAnchor(next);
+    const resolveDocument = (target: SceneDocument) => validateSceneDocument(retainDecor ? target : withoutStudioDecorAnchor(target));
+    let scene = retainDecor ? movedStudioScene(next) ?? (previousScene?.preset === next.preset ? previousScene : null) : null;
     let view = restore ? saves.inspect(next.preset, scene) : undefined;
-    let document = validateSceneDocument(view?.document ?? next);
+    let document = resolveDocument(view?.document ?? next);
     scene = movedStudioScene(document) ?? scene;
     const reuseDecor = paddle !== undefined && Boolean(scene) && scene === previousScene && next === previous;
     const wantPaddle = paddle ?? (restore || document.selectedTool !== undefined
@@ -584,7 +586,7 @@ export function useFlameStudio() {
         // turn, at most four times. After the last warmup the revision is still
         // checked: a newer one is not accepted as loaded (see `unsynced`).
         for (let attempt = 1; core && !cancel?.aborted && updated && serializeSceneDocument(updated) !== serializeSceneDocument(document); attempt++) {
-          document = validateSceneDocument(updated);
+          document = resolveDocument(updated);
           enablePaddle = Boolean(core.configurePaddle) && presetSupportsPaddle(getPreset(document.preset)) &&
             (paddle ?? (document.selectedTool === 'palette' || Boolean(document.paddleEquipped)));
           core = await prepare(document, scene, enablePaddle, cancel);

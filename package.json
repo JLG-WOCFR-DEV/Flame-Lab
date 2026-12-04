@@ -154,7 +154,8 @@
     "palette:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c74-palette-browser.mjs",
     "studio:palette:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c84-palette-browser.mjs",
     "pyro-vj:check": "node --test scripts/refonte/c134-pyro-vj.mjs",
-    "pyro-vj:browser": "node scripts/refonte/c134-browser.mjs"
+    "pyro-vj:browser": "node scripts/refonte/c134-browser.mjs",
+    "app:restoration:browser": "node scripts/test-app-scene-restoration-browser.mjs"
   },
   "dependencies": {
     "dialkit": "1.4.3",

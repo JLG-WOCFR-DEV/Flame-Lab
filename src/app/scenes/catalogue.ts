@@ -60,6 +60,14 @@ export function movedStudioScene(document: SceneDocument): StudioScene | null {
   return id && document.obstacles?.[decorPositionId(id)] ? getStudioScene(id) : null;
 }
 
+export function withoutStudioDecorAnchor(document: SceneDocument): SceneDocument {
+  const scene = movedStudioScene(document);
+  if (!scene) return document;
+  const obstacles = { ...document.obstacles };
+  delete obstacles[decorPositionId(scene.id)];
+  return validateSceneDocument({ ...document, obstacles });
+}
+
 /** A new catalogue entry uses its defaults. An edited entry may recover its own save. */
 export function admitStudioScene(url: string, fallback: SceneDocument, entryState?: unknown): { document: SceneDocument; scene: StudioScene | null; message: string } {
   const parsed = new URL(url);

@@ -6,7 +6,7 @@ import { transformWithOxc } from 'vite';
 import { parseAst } from 'rolldown/parseAst';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { STUDIO_SCENES, admitStudioScene, getStudioScene, movedStudioScene, studioSceneEditState, studioSceneUrl } from '../src/app/scenes/catalogue.ts';
+import { STUDIO_SCENES, admitStudioScene, getStudioScene, movedStudioScene, studioSceneEditState, studioSceneUrl, withoutStudioDecorAnchor } from '../src/app/scenes/catalogue.ts';
 import { hasScenePositions } from '../src/app/placedRecipe.ts';
 import { assembleDecor, disposeDecor } from '../src/app/scenes/decor.ts';
 import { createSceneSession, prepareSceneDecor } from '../src/app/scenes/session.ts';
@@ -142,7 +142,7 @@ if (process.argv.includes('--browser')) {
       const navigations = [];
       const context = {
         DEFAULT_DOMAIN_STEPS,
-        applyStudioScene, createSceneDocument, studioSceneEditState, studioSceneUrl, getPreset, presetSupportsPaddle, movedStudioScene, hasScenePositions,
+        applyStudioScene, createSceneDocument, studioSceneEditState, studioSceneUrl, withoutStudioDecorAnchor, getPreset, presetSupportsPaddle, movedStudioScene, hasScenePositions, withoutStudioDecorAnchor,
         saves: createSceneSaves(storage),
         // C123: leaving a decor only refocuses the undo history.
         settingsHistory: createSceneHistory(), sceneSlotKey, slotRevision, setHistoryNotice() {},

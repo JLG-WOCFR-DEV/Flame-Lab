@@ -234,24 +234,29 @@ function App() {
       />
 
       {zen() ? (
-        <View class="absolute bottom-4 right-4">
-          <View
-            class={`${liquidPillClass} px-3.5 py-2`}
-            style={liquidGlassStyle}
-            onClick={() => zen.set(false)}
-          >
-            <Text class="text-[12px] font-medium text-[#f7f5f0]">
-              Afficher l’interface (H)
-            </Text>
-          </View>
+        <View
+          role="button"
+          class={`absolute bottom-4 right-4 px-3.5 py-2 ${liquidPillClass}`}
+          style={liquidGlassStyle}
+          onPress={() => zen.set(false)}
+        >
+          <Text class="text-[12px] font-medium text-[#f7f5f0]">
+            Afficher l’interface (H)
+          </Text>
         </View>
       ) : (
-        <View class="pointer-events-none absolute inset-0 flex-col justify-between p-4">
+        <View
+          class="absolute inset-0 flex-col justify-between p-4"
+          style={{ pointerEvents: "box-none" }}
+        >
           {/* Barre supérieure : Recettes + Profils qualité + Grille S/M/L */}
-          <View class="flex-col gap-2">
-            <View class="flex-row items-start justify-between gap-3">
+          <View class="flex-col gap-2" style={{ pointerEvents: "box-none" }}>
+            <View
+              class="flex-row items-start justify-between gap-3"
+              style={{ pointerEvents: "box-none" }}
+            >
               <View
-                class={`pointer-events-auto flex-row flex-wrap items-center gap-1 px-2.5 py-1.5 ${liquidPillClass}`}
+                class={`flex-row flex-wrap items-center gap-1 px-2.5 py-1.5 ${liquidPillClass}`}
                 style={liquidGlassStyle}
               >
                 <Text class="mr-1.5 text-[12px] font-semibold text-[#ffb068]">
@@ -260,8 +265,9 @@ function App() {
                 {RECIPES.map((r) => (
                   <View
                     key={r.id}
+                    role="button"
                     class={recipe() === r.id ? chipActive : chipIdle}
-                    onClick={() => recipe.set(r.id)}
+                    onPress={() => recipe.set(r.id)}
                   >
                     <Text class="text-[12px] font-medium text-[#f7f5f0]">
                       {r.label}
@@ -271,14 +277,15 @@ function App() {
               </View>
 
               <View
-                class={`pointer-events-auto flex-row items-center gap-1 px-2 py-1.5 ${liquidPillClass}`}
+                class={`flex-row items-center gap-1 px-2 py-1.5 ${liquidPillClass}`}
                 style={liquidGlassStyle}
               >
                 {PROFILES.map((p) => (
                   <View
                     key={p.id}
+                    role="button"
                     class={profile() === p.id ? pillBtnActive : pillBtnIdle}
-                    onClick={() => profile.set(p.id)}
+                    onPress={() => profile.set(p.id)}
                   >
                     <Text class="text-[11px] font-medium text-[#f7f5f0]">
                       {p.label}
@@ -289,8 +296,9 @@ function App() {
                 {TIERS.map((t) => (
                   <View
                     key={t}
+                    role="button"
                     class={tier() === t ? chipActive : chipIdle}
-                    onClick={() => tier.set(t)}
+                    onPress={() => tier.set(t)}
                   >
                     <Text class="text-[11px] font-semibold text-[#f7f5f0]">
                       {t}
@@ -301,16 +309,20 @@ function App() {
             </View>
 
             {/* Pilule outils directs + Grimoire + Photo + Son */}
-            <View class="flex-row items-center justify-between gap-3">
+            <View
+              class="flex-row items-center justify-between gap-3"
+              style={{ pointerEvents: "box-none" }}
+            >
               <View
-                class={`pointer-events-auto flex-row items-center gap-1 px-2 py-1 ${liquidPillClass}`}
+                class={`flex-row items-center gap-1 px-2 py-1 ${liquidPillClass}`}
                 style={liquidGlassStyle}
               >
                 {TOOLS.map((t) => (
                   <View
                     key={t.id}
+                    role="button"
                     class={tool() === t.id ? chipActive : chipIdle}
-                    onClick={() => tool.set(t.id)}
+                    onPress={() => tool.set(t.id)}
                   >
                     <Text class="text-[11px] font-medium text-[#f7f5f0]">
                       {`${t.label} (${t.key})`}
@@ -319,21 +331,23 @@ function App() {
                 ))}
                 <View class="mx-1 h-[14px] w-[1px] bg-[rgba(255,255,255,0.18)]" />
                 <View
+                  role="button"
                   class={grimoireOpen() ? pillBtnActive : pillBtnIdle}
-                  onClick={() => grimoireOpen.set(!grimoireOpen())}
+                  onPress={() => grimoireOpen.set(!grimoireOpen())}
                 >
                   <Text class="text-[11px] font-medium text-[#ffb068]">
                     Sorts (G)
                   </Text>
                 </View>
-                <View class={pillBtnIdle} onClick={exportPhoto}>
+                <View role="button" class={pillBtnIdle} onPress={exportPhoto}>
                   <Text class="text-[11px] font-medium text-[#f7f5f0]">
                     Photo PNG (P)
                   </Text>
                 </View>
                 <View
+                  role="button"
                   class={audioEnabled() ? chipActive : pillBtnIdle}
-                  onClick={() => audioEnabled.set(!audioEnabled())}
+                  onPress={() => audioEnabled.set(!audioEnabled())}
                 >
                   <Text class="text-[11px] font-medium text-[#f7f5f0]">
                     {audioEnabled() ? "Son : Actif (M)" : "Son : Coupé (M)"}
@@ -343,7 +357,7 @@ function App() {
 
               {stats().notice ? (
                 <View
-                  class={`pointer-events-auto px-3 py-1 ${liquidPillClass}`}
+                  class={`px-3 py-1 ${liquidPillClass}`}
                   style={liquidGlassStyle}
                 >
                   <Text class="text-[11px] font-medium text-[#ffb068]">
@@ -355,10 +369,13 @@ function App() {
           </View>
 
           {/* Zone centrale : Grimoire à gauche + Inspecteur à droite */}
-          <View class="flex-row items-center justify-between gap-3">
+          <View
+            class="flex-row items-center justify-between gap-3"
+            style={{ pointerEvents: "box-none" }}
+          >
             {grimoireOpen() ? (
               <View
-                class={`pointer-events-auto w-[220px] flex-col gap-2 p-3.5 ${liquidGlassClass}`}
+                class={`w-[220px] flex-col gap-2 p-3.5 ${liquidGlassClass}`}
                 style={liquidGlassStyle}
               >
                 <View class="flex-row items-center justify-between">
@@ -366,8 +383,9 @@ function App() {
                     Grimoire de sorts
                   </Text>
                   <View
+                    role="button"
                     class="rounded-full px-2 py-0.5 active:bg-[rgba(255,255,255,0.16)]"
-                    onClick={() => grimoireOpen.set(false)}
+                    onPress={() => grimoireOpen.set(false)}
                   >
                     <Text class="text-[11px] text-[#cfd4e0]">✕</Text>
                   </View>
@@ -376,12 +394,13 @@ function App() {
                   {SPELLS.map((s) => (
                     <View
                       key={s.id}
+                      role="button"
                       class={chipIdle}
                       style={{
                         borderColor: "rgba(255, 176, 104, 0.32)",
                         borderWidth: 1,
                       }}
-                      onClick={() => castSpell(s.id)}
+                      onPress={() => castSpell(s.id)}
                     >
                       <Text class="text-[11px] font-medium text-[#f7f5f0]">
                         {s.label}
@@ -391,12 +410,12 @@ function App() {
                 </View>
               </View>
             ) : (
-              <View />
+              <View style={{ pointerEvents: "none" }} />
             )}
 
             {inspectorOpen() ? (
               <View
-                class={`pointer-events-auto w-[312px] flex-col gap-2.5 p-4 ${liquidGlassClass}`}
+                class={`w-[312px] flex-col gap-2.5 p-4 ${liquidGlassClass}`}
                 style={liquidGlassStyle}
               >
                 <View class="flex-row items-center justify-between">
@@ -404,8 +423,9 @@ function App() {
                     Inspecteur physique & chimie
                   </Text>
                   <View
+                    role="button"
                     class="rounded-full px-2 py-0.5 active:bg-[rgba(255,255,255,0.16)]"
-                    onClick={() => inspectorOpen.set(false)}
+                    onPress={() => inspectorOpen.set(false)}
                   >
                     <Text class="text-[12px] text-[#cfd4e0]">✕</Text>
                   </View>
@@ -419,8 +439,9 @@ function App() {
                     {PALETTES.map((p) => (
                       <View
                         key={p.id}
+                        role="button"
                         class={palette() === p.id ? chipActive : chipIdle}
-                        onClick={() => palette.set(p.id)}
+                        onPress={() => palette.set(p.id)}
                       >
                         <Text class="text-[10px] font-medium text-[#f7f5f0]">
                           {p.label}
@@ -438,8 +459,9 @@ function App() {
                     {WIND_PRESETS.map((w) => (
                       <View
                         key={w.label}
+                        role="button"
                         class={chipIdle}
-                        onClick={() => {
+                        onPress={() => {
                           windX.set(w.x);
                           windZ.set(w.z);
                         }}
@@ -557,14 +579,16 @@ function App() {
                   </Text>
                   <View class="flex-row gap-1">
                     <View
+                      role="button"
                       class={decorLight() === "field" ? chipActive : chipIdle}
-                      onClick={() => decorLight.set("field")}
+                      onPress={() => decorLight.set("field")}
                     >
                       <Text class="text-[10px] text-[#f7f5f0]">Champ GPU</Text>
                     </View>
                     <View
+                      role="button"
                       class={decorLight() === "point" ? chipActive : chipIdle}
-                      onClick={() => decorLight.set("point")}
+                      onPress={() => decorLight.set("point")}
                     >
                       <Text class="text-[10px] text-[#f7f5f0]">Ponctuel</Text>
                     </View>
@@ -575,23 +599,27 @@ function App() {
           </View>
 
           {/* Dock inférieur : Transport, vitesse, caméra, inspecteur et télémétrie */}
-          <View class="flex-row items-end justify-between gap-3">
+          <View
+            class="flex-row items-end justify-between gap-3"
+            style={{ pointerEvents: "box-none" }}
+          >
             <View
-              class={`pointer-events-auto flex-row items-center gap-1.5 px-2.5 py-1.5 ${liquidPillClass}`}
+              class={`flex-row items-center gap-1.5 px-2.5 py-1.5 ${liquidPillClass}`}
               style={liquidGlassStyle}
             >
               <View
+                role="button"
                 class={playing() ? pillBtnActive : pillBtnIdle}
-                onClick={() => playing.set(!playing())}
+                onPress={() => playing.set(!playing())}
               >
                 <Text class="text-[12px] font-medium text-[#f7f5f0]">
                   {playing() ? "Pause" : "Lecture"}
                 </Text>
               </View>
-              <View class={pillBtnIdle} onClick={stepOnce}>
+              <View role="button" class={pillBtnIdle} onPress={stepOnce}>
                 <Text class="text-[12px] text-[#f7f5f0]">Pas</Text>
               </View>
-              <View class={pillBtnIdle} onClick={resetSim}>
+              <View role="button" class={pillBtnIdle} onPress={resetSim}>
                 <Text class="text-[12px] text-[#f7f5f0]">RAZ</Text>
               </View>
 
@@ -600,8 +628,9 @@ function App() {
               {SPEEDS.map((s) => (
                 <View
                   key={String(s)}
+                  role="button"
                   class={speed() === s ? chipActive : chipIdle}
-                  onClick={() => speed.set(s)}
+                  onPress={() => speed.set(s)}
                 >
                   <Text class="text-[11px] text-[#f7f5f0]">
                     {formatSpeed(s)}
@@ -611,22 +640,27 @@ function App() {
 
               <View class="mx-1 h-[16px] w-[1px] bg-[rgba(255,255,255,0.18)]" />
 
-              <View class={pillBtnIdle} onClick={resetCamera}>
+              <View role="button" class={pillBtnIdle} onPress={resetCamera}>
                 <Text class="text-[12px] text-[#f7f5f0]">Caméra</Text>
               </View>
               <View
+                role="button"
                 class={inspectorOpen() ? pillBtnActive : pillBtnIdle}
-                onClick={() => inspectorOpen.set(!inspectorOpen())}
+                onPress={() => inspectorOpen.set(!inspectorOpen())}
               >
                 <Text class="text-[12px] text-[#f7f5f0]">Inspecteur</Text>
               </View>
-              <View class={pillBtnIdle} onClick={() => zen.set(true)}>
+              <View
+                role="button"
+                class={pillBtnIdle}
+                onPress={() => zen.set(true)}
+              >
                 <Text class="text-[12px] text-[#f7f5f0]">Zen</Text>
               </View>
             </View>
 
             <View
-              class={`pointer-events-auto flex-row items-center gap-2.5 px-3.5 py-2 ${liquidPillClass}`}
+              class={`flex-row items-center gap-2.5 px-3.5 py-2 ${liquidPillClass}`}
               style={liquidGlassStyle}
             >
               <Text class="text-[11px] font-semibold text-[#ffb068]">

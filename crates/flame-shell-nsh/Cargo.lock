@@ -2134,6 +2134,7 @@ dependencies = [
 name = "flame-shell-nsh"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "cpal",
  "flame-core",
  "gpui-fast-apple",

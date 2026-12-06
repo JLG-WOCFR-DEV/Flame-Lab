@@ -1,7 +1,9 @@
 //! Point d’entrée natif Flame Lab : Native Shell 0.8 + wgpu 30 + gpui-kit 0.12 (gpui-fast).
 
 mod audio;
+mod cinema;
 mod nsh_host;
+mod recipes_extra;
 mod shell;
 mod viewport;
 
@@ -144,6 +146,9 @@ mod tests {
                     assert_eq!(slot.tier.as_deref(), Some("M"));
                     assert_eq!(slot.tool.as_deref(), Some("orbit"));
                     assert_eq!(slot.palette.as_deref(), Some("neutral"));
+                    assert_eq!(slot.ambience.as_deref(), Some("studio"));
+                    assert_eq!(slot.cinema, Some(true));
+                    assert_eq!(slot.rain, Some(false));
                     assert_eq!(slot.playing, Some(true));
                     assert_eq!(slot.speed, Some(1.0));
                     let b = slot.bounds.expect("NSH doit placer le viewport");
@@ -175,7 +180,7 @@ mod tests {
         let path = std::env::temp_dir().join("flame-shell-nsh-test-export.png");
         let _ = std::fs::remove_file(&path);
         let bytes = viewport::exercise_tools_and_export_offscreen(&path)
-            .expect("outils, Festival, sort Boule, profil Basique et export PNG");
+            .expect("Packs 1-3 : Cinéma, Tornade/Chalumeau/Explosion, Poudre, Pluie, PNG");
         assert!(bytes > 1_000, "PNG exporté trop petit ({bytes} octets)");
         let _ = std::fs::remove_file(&path);
     }

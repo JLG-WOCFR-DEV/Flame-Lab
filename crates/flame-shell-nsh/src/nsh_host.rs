@@ -1,9 +1,4 @@
 //! Pont Native Shell 0.8 (NSH) pour Flame Lab.
-//!
-//! Ordre de composition gpui-fast :
-//! 1. Couche de base GPUI (`FlameNshHost`) : place et dessine la vue Metal `wgpu` (`FlameViewport`).
-//! 2. Surface native (`WindowCompositionSurface` / `NSView`) : rend `flame_core::sim::Core` sans copie CPU.
-//! 3. Overlay GPUI (`deferred`) : `nsh_platform_gpui::AppView` transparent exécutant `ui/App.tsx`.
 
 use nsh_platform_gpui::{
     AppOptions, AppView, AssetBase, Bundle, ComponentContext, NativeComponent,
@@ -32,6 +27,10 @@ pub struct ViewportSlot {
     pub tool_dirty: bool,
     pub palette: Option<String>,
     pub palette_dirty: bool,
+    pub ambience: Option<String>,
+    pub ambience_dirty: bool,
+    pub cinema: Option<bool>,
+    pub rain: Option<bool>,
     pub playing: Option<bool>,
     pub speed: Option<f64>,
     pub settings: Option<String>,
@@ -42,6 +41,7 @@ pub struct ViewportSlot {
     pub step_requested: bool,
     pub camera_reset: bool,
     pub cast_spell: Option<String>,
+    pub detonate_requested: bool,
     pub export_photo_requested: bool,
 }
 
@@ -98,12 +98,17 @@ impl NativeComponent for ViewportComponent {
                     slot.palette_dirty = true;
                 }
             }
-            "playing" => {
-                slot.playing = value.and_then(JsonValue::as_bool);
+            "ambience" => {
+                let next = value.and_then(JsonValue::as_str).map(str::to_owned);
+                if slot.ambience != next {
+                    slot.ambience = next;
+                    slot.ambience_dirty = true;
+                }
             }
-            "speed" => {
-                slot.speed = value.and_then(JsonValue::as_f64);
-            }
+            "cinema" => slot.cinema = value.and_then(JsonValue::as_bool),
+            "rain" => slot.rain = value.and_then(JsonValue::as_bool),
+            "playing" => slot.playing = value.and_then(JsonValue::as_bool),
+            "speed" => slot.speed = value.and_then(JsonValue::as_f64),
             "settings" => {
                 let next = value.and_then(JsonValue::as_str).map(str::to_owned);
                 if slot.settings != next {
@@ -132,6 +137,7 @@ impl NativeComponent for ViewportComponent {
                     .and_then(JsonValue::as_str)
                     .map(str::to_owned);
             }
+            "detonate" => slot.detonate_requested = true,
             "exportPhoto" => slot.export_photo_requested = true,
             _ => {}
         }

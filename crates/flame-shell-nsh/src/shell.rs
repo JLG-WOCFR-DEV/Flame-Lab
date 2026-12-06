@@ -140,11 +140,15 @@ impl Render for FlameNshHost {
             tier_change,
             tool_change,
             palette_change,
+            ambience_change,
+            cinema,
+            rain,
             settings_patch,
             reset,
             step,
             cam_reset,
             cast_spell,
+            detonate,
             export_photo,
             fresh,
         ) = {
@@ -174,6 +178,11 @@ impl Render for FlameNshHost {
             } else {
                 None
             };
+            let ambience_change = if std::mem::take(&mut slot.ambience_dirty) {
+                slot.ambience.clone()
+            } else {
+                None
+            };
             let patch = if std::mem::take(&mut slot.settings_dirty) {
                 slot.settings.clone()
             } else {
@@ -188,11 +197,15 @@ impl Render for FlameNshHost {
                 tier_change,
                 tool_change,
                 palette_change,
+                ambience_change,
+                slot.cinema,
+                slot.rain,
                 patch,
                 std::mem::take(&mut slot.reset_requested),
                 std::mem::take(&mut slot.step_requested),
                 std::mem::take(&mut slot.camera_reset),
                 slot.cast_spell.take(),
+                std::mem::take(&mut slot.detonate_requested),
                 std::mem::take(&mut slot.export_photo_requested),
                 std::mem::take(&mut slot.fresh),
             )
@@ -211,6 +224,12 @@ impl Render for FlameNshHost {
             if let Some(speed) = speed {
                 vp.speed = speed;
             }
+            if let Some(cinema) = cinema {
+                vp.cinema_enabled = cinema;
+            }
+            if let Some(rain) = rain {
+                vp.rain_enabled = rain;
+            }
             if let Some(recipe) = recipe_change {
                 vp.set_recipe(&recipe);
             }
@@ -226,6 +245,9 @@ impl Render for FlameNshHost {
             if let Some(palette) = palette_change {
                 vp.set_palette(&palette);
             }
+            if let Some(ambience) = ambience_change {
+                vp.set_ambience(&ambience);
+            }
             if let Some(raw) = settings_patch {
                 vp.apply_settings_json(&raw);
             }
@@ -234,6 +256,10 @@ impl Render for FlameNshHost {
                     Ok(()) => pending_notice = Some(format!("Sort lancé : {spell}")),
                     Err(e) => pending_notice = Some(format!("Sort refusé : {e}")),
                 }
+            }
+            if detonate {
+                vp.detonate();
+                pending_notice = Some("Déflagration déclenchée !".into());
             }
             if cam_reset {
                 vp.reset_camera();
@@ -245,7 +271,7 @@ impl Render for FlameNshHost {
                 vp.reset();
             }
             if export_photo {
-                let path = default_photo_path(vp.core.recipe_id());
+                let path = default_photo_path(&vp.recipe_key);
                 match vp.export_photo_png(&path) {
                     Ok(_) => {
                         pending_notice = Some(format!(
@@ -260,7 +286,7 @@ impl Render for FlameNshHost {
             }
             steps = vp.core.simulation_step();
             frame_ms = vp.last_frame_ms;
-            recipe_id = vp.core.recipe_id().to_owned();
+            recipe_id = vp.recipe_key.clone();
             profile_id = vp.profile.clone();
         }
         if let Some(msg) = pending_notice {
@@ -332,7 +358,10 @@ impl Render for FlameNshHost {
                 cx.listener(|this, _: &MouseUpEvent, _, _| {
                     this.drag_last = None;
                     if let Some(vp) = this.viewport.borrow_mut().as_mut()
-                        && matches!(vp.tool, ToolMode::Water | ToolMode::Bellows)
+                        && matches!(
+                            vp.tool,
+                            ToolMode::Water | ToolMode::Bellows | ToolMode::Powder
+                        )
                     {
                         vp.release_tools();
                     }

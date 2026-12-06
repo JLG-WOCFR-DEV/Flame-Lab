@@ -1,4 +1,6 @@
 // Flame Lab — coque Liquid Glass Native Shell 0.8 (GPUI + gpui-fast + wgpu).
+// Intègre les 3 packs : Cinéma (AgX + Halation), Variété (Tornade/Chalumeau/Explosion + Poudre)
+// et Écrins/Météo (Lune/Pierre/Forge + Pluie).
 import {
   type KeyEvent,
   mount,
@@ -25,6 +27,9 @@ type ViewportProps = {
   tier: string;
   tool: string;
   palette: string;
+  ambience: string;
+  cinema: boolean;
+  rain: boolean;
   playing: boolean;
   speed: number;
   settings: string;
@@ -45,7 +50,19 @@ type ViewportEvents = {
 };
 
 const Viewport = nativeComponent<ViewportProps, ViewportEvents>("flame/viewport", {
-  props: ["recipe", "profile", "tier", "tool", "palette", "playing", "speed", "settings"],
+  props: [
+    "recipe",
+    "profile",
+    "tier",
+    "tool",
+    "palette",
+    "ambience",
+    "cinema",
+    "rain",
+    "playing",
+    "speed",
+    "settings",
+  ],
   events: ["stats"],
 });
 
@@ -60,6 +77,9 @@ const RECIPES: { id: string; label: string }[] = [
   { id: "cabane", label: "Cabane" },
   { id: "arene", label: "Arène" },
   { id: "festival", label: "Festival" },
+  { id: "tornade", label: "Tornade" },
+  { id: "chalumeau", label: "Chalumeau" },
+  { id: "explosion", label: "Explosion" },
 ];
 
 const PROFILES: { id: string; label: string }[] = [
@@ -77,6 +97,14 @@ const TOOLS: { id: string; label: string; key: string }[] = [
   { id: "water", label: "Arrosoir", key: "2" },
   { id: "bellows", label: "Soufflet", key: "3" },
   { id: "paddle", label: "Palette", key: "4" },
+  { id: "powder", label: "Poudre", key: "5" },
+];
+
+const AMBIENCES: { id: string; label: string }[] = [
+  { id: "studio", label: "Studio" },
+  { id: "lune", label: "Pleine lune" },
+  { id: "pierre", label: "Cheminée" },
+  { id: "forge", label: "Forge" },
 ];
 
 const SPELLS: { id: string; label: string }[] = [
@@ -117,6 +145,9 @@ function App() {
   const tier = signal<string>("M");
   const tool = signal("orbit");
   const palette = signal("neutral");
+  const ambience = signal("studio");
+  const cinema = signal(true);
+  const rain = signal(false);
   const playing = signal(true);
   const speed = signal<number>(1);
   const zen = signal(false);
@@ -126,8 +157,10 @@ function App() {
   const windX = signal(0);
   const windZ = signal(0);
   const exposure = signal(1.0);
+  const sharpen = signal(0.45);
+  const emberRate = signal(1.3);
   const multiScatter = signal(0.35);
-  const detailStrength = signal(0.45);
+  const detailStrength = signal(0.55);
   const heatHaze = signal(true);
   const decorLight = signal<"field" | "point">("field");
   const audioEnabled = signal(false);
@@ -150,6 +183,8 @@ function App() {
       windX: windX(),
       windZ: windZ(),
       exposure: exposure(),
+      sharpen: sharpen(),
+      emberRate: emberRate(),
       multiScatter: multiScatter(),
       detailStrength: detailStrength(),
       heatHaze: heatHaze(),
@@ -176,6 +211,10 @@ function App() {
     viewportRef?.command("castSpell", { id });
   }
 
+  function detonate() {
+    viewportRef?.command("detonate", {});
+  }
+
   function exportPhoto() {
     viewportRef?.command("exportPhoto", {});
   }
@@ -194,6 +233,12 @@ function App() {
       inspectorOpen.set(!inspectorOpen());
     } else if (k === "g") {
       grimoireOpen.set(!grimoireOpen());
+    } else if (k === "c") {
+      cinema.set(!cinema());
+    } else if (k === "w") {
+      rain.set(!rain());
+    } else if (k === "x") {
+      detonate();
     } else if (k === "m") {
       audioEnabled.set(!audioEnabled());
     } else if (k === "p") {
@@ -208,6 +253,8 @@ function App() {
       tool.set("bellows");
     } else if (k === "4") {
       tool.set("paddle");
+    } else if (k === "5") {
+      tool.set("powder");
     } else if (k === "escape") {
       if (zen()) zen.set(false);
       else if (inspectorOpen()) inspectorOpen.set(false);
@@ -227,6 +274,9 @@ function App() {
         tier={tier()}
         tool={tool()}
         palette={palette()}
+        ambience={ambience()}
+        cinema={cinema()}
+        rain={rain()}
         playing={playing()}
         speed={speed()}
         settings={settingsJson()}
@@ -249,7 +299,7 @@ function App() {
           class="absolute inset-0 flex-col justify-between p-4"
           style={{ pointerEvents: "box-none" }}
         >
-          {/* Barre supérieure : Recettes + Profils qualité + Grille S/M/L */}
+          {/* Barre supérieure : 13 Recettes + Profils + Grille */}
           <View class="flex-col gap-2" style={{ pointerEvents: "box-none" }}>
             <View
               class="flex-row items-start justify-between gap-3"
@@ -269,7 +319,7 @@ function App() {
                     class={recipe() === r.id ? chipActive : chipIdle}
                     onPress={() => recipe.set(r.id)}
                   >
-                    <Text class="text-[12px] font-medium text-[#f7f5f0]">
+                    <Text class="text-[11px] font-medium text-[#f7f5f0]">
                       {r.label}
                     </Text>
                   </View>
@@ -308,13 +358,13 @@ function App() {
               </View>
             </View>
 
-            {/* Pilule outils directs + Grimoire + Photo + Son */}
+            {/* Pilule outils 1-5 + Détoner + Cinéma + Pluie + Sorts + Photo + Son */}
             <View
               class="flex-row items-center justify-between gap-3"
               style={{ pointerEvents: "box-none" }}
             >
               <View
-                class={`flex-row items-center gap-1 px-2 py-1 ${liquidPillClass}`}
+                class={`flex-row flex-wrap items-center gap-1 px-2 py-1 ${liquidPillClass}`}
                 style={liquidGlassStyle}
               >
                 {TOOLS.map((t) => (
@@ -332,6 +382,37 @@ function App() {
                 <View class="mx-1 h-[14px] w-[1px] bg-[rgba(255,255,255,0.18)]" />
                 <View
                   role="button"
+                  class={chipIdle}
+                  style={{
+                    borderColor: "rgba(255, 110, 64, 0.55)",
+                    borderWidth: 1,
+                  }}
+                  onPress={detonate}
+                >
+                  <Text class="text-[11px] font-semibold text-[#ff9366]">
+                    Détoner (X)
+                  </Text>
+                </View>
+                <View
+                  role="button"
+                  class={cinema() ? chipActive : pillBtnIdle}
+                  onPress={() => cinema.set(!cinema())}
+                >
+                  <Text class="text-[11px] font-medium text-[#f7f5f0]">
+                    Cinéma AgX (C)
+                  </Text>
+                </View>
+                <View
+                  role="button"
+                  class={rain() ? chipActive : pillBtnIdle}
+                  onPress={() => rain.set(!rain())}
+                >
+                  <Text class="text-[11px] font-medium text-[#f7f5f0]">
+                    Pluie (W)
+                  </Text>
+                </View>
+                <View
+                  role="button"
                   class={grimoireOpen() ? pillBtnActive : pillBtnIdle}
                   onPress={() => grimoireOpen.set(!grimoireOpen())}
                 >
@@ -341,7 +422,7 @@ function App() {
                 </View>
                 <View role="button" class={pillBtnIdle} onPress={exportPhoto}>
                   <Text class="text-[11px] font-medium text-[#f7f5f0]">
-                    Photo PNG (P)
+                    PNG (P)
                   </Text>
                 </View>
                 <View
@@ -350,7 +431,7 @@ function App() {
                   onPress={() => audioEnabled.set(!audioEnabled())}
                 >
                   <Text class="text-[11px] font-medium text-[#f7f5f0]">
-                    {audioEnabled() ? "Son : Actif (M)" : "Son : Coupé (M)"}
+                    {audioEnabled() ? "Son : ON (M)" : "Son : OFF (M)"}
                   </Text>
                 </View>
               </View>
@@ -415,12 +496,12 @@ function App() {
 
             {inspectorOpen() ? (
               <View
-                class={`w-[312px] flex-col gap-2.5 p-4 ${liquidGlassClass}`}
+                class={`w-[320px] flex-col gap-2 p-4 ${liquidGlassClass}`}
                 style={liquidGlassStyle}
               >
                 <View class="flex-row items-center justify-between">
                   <Text class="text-[13px] font-semibold text-[#f7f5f0]">
-                    Inspecteur physique & chimie
+                    Inspecteur Cinéma, Chimie & Écrin
                   </Text>
                   <View
                     role="button"
@@ -433,7 +514,27 @@ function App() {
 
                 <View class="flex-col gap-1">
                   <Text class="text-[11px] text-[#d8dce6]">
-                    Chimie des flammes (C152)
+                    Écrin / Ambiance
+                  </Text>
+                  <View class="flex-row flex-wrap gap-1">
+                    {AMBIENCES.map((a) => (
+                      <View
+                        key={a.id}
+                        role="button"
+                        class={ambience() === a.id ? chipActive : chipIdle}
+                        onPress={() => ambience.set(a.id)}
+                      >
+                        <Text class="text-[10px] font-medium text-[#f7f5f0]">
+                          {a.label}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+
+                <View class="flex-col gap-1">
+                  <Text class="text-[11px] text-[#d8dce6]">
+                    Chimie des flammes / Poudre (C152)
                   </Text>
                   <View class="flex-row flex-wrap gap-1">
                     {PALETTES.map((p) => (
@@ -452,9 +553,7 @@ function App() {
                 </View>
 
                 <View class="flex-col gap-1">
-                  <Text class="text-[11px] text-[#d8dce6]">
-                    Préréglages de vent
-                  </Text>
+                  <Text class="text-[11px] text-[#d8dce6]">Vent</Text>
                   <View class="flex-row flex-wrap gap-1">
                     {WIND_PRESETS.map((w) => (
                       <View
@@ -469,15 +568,6 @@ function App() {
                         <Text class="text-[10px] text-[#f7f5f0]">{w.label}</Text>
                       </View>
                     ))}
-                  </View>
-                </View>
-
-                <View class="flex-col gap-1">
-                  <View class="flex-row justify-between">
-                    <Text class="text-[11px] text-[#d8dce6]">Vent X / Z</Text>
-                    <Text class="text-[11px] text-[#ffb068]">
-                      {`${windX().toFixed(2)} / ${windZ().toFixed(2)}`}
-                    </Text>
                   </View>
                   <Slider
                     min={-2}
@@ -497,9 +587,11 @@ function App() {
 
                 <View class="flex-col gap-1">
                   <View class="flex-row justify-between">
-                    <Text class="text-[11px] text-[#d8dce6]">Exposition</Text>
+                    <Text class="text-[11px] text-[#d8dce6]">
+                      Exposition / Netteté
+                    </Text>
                     <Text class="text-[11px] text-[#ffb068]">
-                      {exposure().toFixed(2)}
+                      {`${exposure().toFixed(2)} · ${sharpen().toFixed(2)}`}
                     </Text>
                   </View>
                   <Slider
@@ -509,35 +601,31 @@ function App() {
                     value={exposure()}
                     onValueChange={(v) => exposure.set(v)}
                   />
-                </View>
-
-                <View class="flex-col gap-1">
-                  <View class="flex-row justify-between">
-                    <Text class="text-[11px] text-[#d8dce6]">
-                      Diffusion multiple
-                    </Text>
-                    <Text class="text-[11px] text-[#ffb068]">
-                      {multiScatter().toFixed(2)}
-                    </Text>
-                  </View>
                   <Slider
                     min={0}
                     max={1}
                     step={0.05}
-                    value={multiScatter()}
-                    onValueChange={(v) => multiScatter.set(v)}
+                    value={sharpen()}
+                    onValueChange={(v) => sharpen.set(v)}
                   />
                 </View>
 
                 <View class="flex-col gap-1">
                   <View class="flex-row justify-between">
                     <Text class="text-[11px] text-[#d8dce6]">
-                      Détail turbulent
+                      Étincelles / Détail
                     </Text>
                     <Text class="text-[11px] text-[#ffb068]">
-                      {detailStrength().toFixed(2)}
+                      {`${emberRate().toFixed(1)}× · ${detailStrength().toFixed(2)}`}
                     </Text>
                   </View>
+                  <Slider
+                    min={0}
+                    max={3}
+                    step={0.1}
+                    value={emberRate()}
+                    onValueChange={(v) => emberRate.set(v)}
+                  />
                   <Slider
                     min={0}
                     max={1.2}
@@ -549,11 +637,20 @@ function App() {
 
                 <View class="flex-col gap-1">
                   <View class="flex-row justify-between">
-                    <Text class="text-[11px] text-[#d8dce6]">Volume du feu</Text>
+                    <Text class="text-[11px] text-[#d8dce6]">
+                      Diffusion / Volume son
+                    </Text>
                     <Text class="text-[11px] text-[#ffb068]">
-                      {`${Math.round(audioVolume() * 100)} %`}
+                      {`${multiScatter().toFixed(2)} · ${Math.round(audioVolume() * 100)} %`}
                     </Text>
                   </View>
+                  <Slider
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={multiScatter()}
+                    onValueChange={(v) => multiScatter.set(v)}
+                  />
                   <Slider
                     min={0}
                     max={1}

@@ -1,11 +1,13 @@
 //! Surface Metal wgpu attachée à la vue native `gpui-fast` et pilotant `flame_core::sim::Core`.
-//! Aucun readback GPU -> CPU dans la boucle de frame.
+//! Intègre les 3 packs : Cinéma (AgX + Halation), Variété (Tornade/Chalumeau/Explosion + Poudre),
+//! et Écrins/Météo (Lune/Pierre/Forge + Pluie).
 
 use crate::audio::FireAudio;
+use crate::cinema::{Ambience, CinemaPass};
+use crate::recipes_extra;
 use flame_core::{
     bar::PaddleShape,
     grid::Tier,
-    recipe,
     render::{CameraPose, decor_light::DecorLightMode},
     scene::CoreScene,
     session::{Command, Playback, Score, Session, SpellAim, SpellId},
@@ -26,6 +28,7 @@ pub enum ToolMode {
     Water,
     Bellows,
     Paddle,
+    Powder,
 }
 
 impl ToolMode {
@@ -34,6 +37,7 @@ impl ToolMode {
             "water" => Self::Water,
             "bellows" => Self::Bellows,
             "paddle" => Self::Paddle,
+            "powder" => Self::Powder,
             _ => Self::Orbit,
         }
     }
@@ -121,8 +125,9 @@ impl Orbit {
 }
 
 pub struct FlameViewport {
-    // Ordre de Drop : `core` avant `surface`.
+    // Ordre de Drop : `core` et `cinema_pass` avant `surface`.
     pub core: Core,
+    cinema_pass: CinemaPass,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     pub adapter_name: String,
@@ -131,14 +136,22 @@ pub struct FlameViewport {
     pub step_once: bool,
     pub speed: f64,
     pub profile: String,
+    pub recipe_key: String,
     pub tool: ToolMode,
     pub palette: Palette,
+    pub ambience: Ambience,
+    pub cinema_enabled: bool,
+    pub rain_enabled: bool,
     pub tier: Tier,
     pub last_frame_ms: f64,
     decor_light: DecorLightMode,
     festival: Option<Session>,
     audio: FireAudio,
     paddle_active: bool,
+    powder_active: bool,
+    detonation_ticks: u32,
+    rain_rng: u64,
+    started_at: Instant,
     accumulator: f64,
     last_tick: Option<Instant>,
     home: CameraPose,
@@ -222,7 +235,8 @@ impl FlameViewport {
         };
         surface.configure(&device, &config);
 
-        let initial = recipe::native("bois")?;
+        let cinema_pass = CinemaPass::new(&device, format, w, h);
+        let initial = recipes_extra::load_recipe("bois")?;
         let grid = initial.grid(Tier::M);
         let mut core = Core::with_native_grid(device, queue, format, initial, grid)?;
         Self::attach_scene(&mut core)?;
@@ -230,12 +244,14 @@ impl FlameViewport {
         core.resize(w, h)?;
         let _ = core.set_render_profile("balanced");
         let _ = core.set_heat_haze_profile("balanced", None, false);
+        let _ = core.set_render_params(&json!({ "sharpen": 0.45 }));
 
         let home = core.get_camera_pose();
         let orbit = Orbit::from_pose(&home);
 
         Ok(Self {
             core,
+            cinema_pass,
             surface,
             config,
             adapter_name: info.name,
@@ -244,14 +260,22 @@ impl FlameViewport {
             step_once: false,
             speed: 1.0,
             profile: "balanced".into(),
+            recipe_key: "bois".into(),
             tool: ToolMode::Orbit,
             palette: Palette::Neutral,
+            ambience: Ambience::Studio,
+            cinema_enabled: true,
+            rain_enabled: false,
             tier: Tier::M,
             last_frame_ms: 0.0,
             decor_light: DecorLightMode::Field,
             festival: None,
             audio: FireAudio::new(),
             paddle_active: false,
+            powder_active: false,
+            detonation_ticks: 0,
+            rain_rng: 0x1234_5678_9abc_def0,
+            started_at: Instant::now(),
             accumulator: 0.0,
             last_tick: None,
             home,
@@ -274,7 +298,7 @@ impl FlameViewport {
 
     fn rebuild_core(&mut self, recipe_id: &str, tier: Tier) {
         self.release_tools();
-        let Ok(next_recipe) = recipe::native(recipe_id) else {
+        let Ok(next_recipe) = recipes_extra::load_recipe(recipe_id) else {
             return;
         };
         let grid = next_recipe.grid(tier);
@@ -287,11 +311,19 @@ impl FlameViewport {
             let _ = next.resize(self.config.width, self.config.height);
             let _ = next.set_render_profile(&self.profile);
             let _ = next.set_heat_haze_profile(&self.profile, None, false);
+            if recipe_id == "tornade" {
+                let _ = next.set_ember_rate(2.4);
+            }
+            if self.cinema_enabled {
+                let _ = next.set_render_params(&json!({ "sharpen": 0.45 }));
+            }
             let pose = next.get_camera_pose();
             self.core.dispose();
             self.core = next;
             self.tier = tier;
+            self.recipe_key = recipe_id.to_owned();
             self.festival = festival_session(recipe_id);
+            self.detonation_ticks = if recipe_id == "explosion" { 18 } else { 0 };
             self.home = pose.clone();
             self.orbit = Orbit::from_pose(&pose);
             self.accumulator = 0.0;
@@ -300,7 +332,7 @@ impl FlameViewport {
     }
 
     pub fn set_recipe(&mut self, id: &str) {
-        if self.core.recipe_id() == id {
+        if self.recipe_key == id {
             return;
         }
         self.rebuild_core(id, self.tier);
@@ -311,7 +343,7 @@ impl FlameViewport {
         if self.tier == next {
             return;
         }
-        let recipe_id = self.core.recipe_id().to_owned();
+        let recipe_id = self.recipe_key.clone();
         self.rebuild_core(&recipe_id, next);
     }
 
@@ -337,7 +369,17 @@ impl FlameViewport {
     pub fn set_palette(&mut self, id: &str) {
         let next = parse_palette(id);
         self.palette = next;
-        self.apply_palette_to_sources(next);
+        if self.tool != ToolMode::Powder {
+            self.apply_palette_to_sources(next);
+        }
+    }
+
+    pub fn set_ambience(&mut self, id: &str) {
+        self.ambience = Ambience::from_str(id);
+    }
+
+    pub fn detonate(&mut self) {
+        self.detonation_ticks = 18;
     }
 
     fn apply_palette_to_sources(&mut self, palette: Palette) {
@@ -391,6 +433,22 @@ impl FlameViewport {
                     self.paddle_active = true;
                 }
             }
+            ToolMode::Powder => {
+                if let Some(brush) = recipes_extra::chemical_brush(point) {
+                    let palette = if self.palette == Palette::Neutral {
+                        Palette::Copper
+                    } else {
+                        self.palette
+                    };
+                    if self.core.set_tool_brushes(&[brush]).is_ok() {
+                        self.powder_active = true;
+                        let _ = self.core.apply_commands(&[Command::SourcePalette {
+                            id: "poudre-chimique".into(),
+                            palette,
+                        }]);
+                    }
+                }
+            }
         }
     }
 
@@ -400,6 +458,10 @@ impl FlameViewport {
         if self.paddle_active {
             let _ = self.core.remove_paddle();
             self.paddle_active = false;
+        }
+        if self.powder_active {
+            let _ = self.core.set_tool_brushes(&[]);
+            self.powder_active = false;
         }
     }
 
@@ -428,8 +490,14 @@ impl FlameViewport {
         if let Some(v) = map.get("detailStrength").and_then(Value::as_f64) {
             render_patch.insert("detailStrength".into(), json!(v));
         }
+        if let Some(v) = map.get("sharpen").and_then(Value::as_f64) {
+            render_patch.insert("sharpen".into(), json!(v));
+        }
         if !render_patch.is_empty() {
             let _ = self.core.set_render_params(&Value::Object(render_patch));
+        }
+        if let Some(rate) = map.get("emberRate").and_then(Value::as_f64) {
+            let _ = self.core.set_ember_rate(rate);
         }
 
         if let Some(haze) = map.get("heatHaze").and_then(Value::as_bool) {
@@ -476,7 +544,8 @@ impl FlameViewport {
     pub fn reset(&mut self) {
         self.release_tools();
         self.core.reset();
-        self.festival = festival_session(self.core.recipe_id());
+        self.festival = festival_session(&self.recipe_key);
+        self.detonation_ticks = if self.recipe_key == "explosion" { 18 } else { 0 };
         self.accumulator = 0.0;
     }
 
@@ -487,11 +556,39 @@ impl FlameViewport {
         Ok(path.display().to_string())
     }
 
-    fn tick_festival(&mut self) {
+    fn tick_dynamic_fx(&mut self) {
+        // 1. Partition Festival (C124)
         if let Some(session) = self.festival.as_mut() {
             let step = self.core.simulation_step();
             if let Some(timed) = session.tick(step) {
                 let _ = self.core.apply_commands(&[timed.command]);
+            }
+        }
+        // 2. Impulsion Détonation (Pack 2)
+        if self.detonation_ticks > 0 {
+            let phase = (18 - self.detonation_ticks) as f64 / 18.0;
+            let brushes = recipes_extra::detonation_brushes(phase);
+            let _ = self.core.apply_commands(&[Command::ShowBrushes { brushes }]);
+            self.detonation_ticks -= 1;
+            if self.detonation_ticks == 0 {
+                let _ = self
+                    .core
+                    .apply_commands(&[Command::ShowBrushes { brushes: Vec::new() }]);
+            }
+        }
+        // 3. Pluie physique sur Brasier (vapeur de trempe intermittente)
+        if self.rain_enabled && self.core.recipe_id() == "brasier" && self.tool != ToolMode::Water {
+            let mut x = self.rain_rng;
+            x ^= x >> 12;
+            x ^= x << 25;
+            x ^= x >> 27;
+            self.rain_rng = x;
+            if (x & 7) == 0 {
+                let rx = (((x >> 8) & 0xff) as f64 / 255.0 - 0.5) * 0.7;
+                let rz = (((x >> 16) & 0xff) as f64 / 255.0 - 0.5) * 0.7;
+                let _ = self.core.water_at(Some([rx, 0.12, rz]));
+            } else {
+                let _ = self.core.water_at(None);
             }
         }
     }
@@ -507,6 +604,7 @@ impl FlameViewport {
             } else {
                 self.surface.configure(&self.core.device, &self.config);
             }
+            self.cinema_pass.ensure_size(&self.core.device, w, h);
             let _ = self.core.resize(w, h);
         }
 
@@ -538,18 +636,40 @@ impl FlameViewport {
             }
             _ => return,
         };
-        let view = frame.texture.create_view(&Default::default());
+        let swap_view = frame.texture.create_view(&Default::default());
+        let use_post =
+            self.cinema_enabled || self.ambience != Ambience::Studio || self.rain_enabled;
 
-        if steps_to_run == 0 {
-            self.core.frame(None, false, false, Some(&view));
-        } else {
+        if steps_to_run > 0 {
             for _ in 0..(steps_to_run - 1) {
-                self.tick_festival();
+                self.tick_dynamic_fx();
                 self.core.step();
             }
-            self.tick_festival();
-            self.core.frame(None, true, false, Some(&view));
+            self.tick_dynamic_fx();
         }
+
+        let target_view: &wgpu::TextureView = if use_post {
+            self.cinema_pass.input_view()
+        } else {
+            &swap_view
+        };
+        self.core
+            .frame(None, steps_to_run > 0, false, Some(target_view));
+
+        if use_post {
+            let elapsed = self.started_at.elapsed().as_secs_f32();
+            self.cinema_pass.render(
+                &self.core.device,
+                &self.core.queue,
+                &swap_view,
+                elapsed,
+                if self.cinema_enabled { 0.85 } else { 0.0 },
+                if self.cinema_enabled { 0.75 } else { 0.0 },
+                self.ambience,
+                if self.rain_enabled { 1.0 } else { 0.0 },
+            );
+        }
+
         self.core.queue.present(frame);
         self.audio
             .update(self.playing, self.speed, self.core.studio_fire_activity());
@@ -600,7 +720,7 @@ pub fn run_headless_metal_bench() -> Result<BenchReport, String> {
     let mut rows = Vec::new();
 
     for recipe_id in ["bois", "brasier"] {
-        let rec = recipe::native(recipe_id)?;
+        let rec = recipes_extra::load_recipe(recipe_id)?;
         let grid = rec.grid(Tier::M);
         let mut core = Core::with_native_grid(device.clone(), queue.clone(), FORMAT, rec, grid)?;
         if let Ok(v) = core.volumetric_mut() {
@@ -716,7 +836,7 @@ pub fn render_flame_offscreen(
     }))
     .map_err(|e| format!("request_device : {e}"))?;
 
-    let rec = recipe::native(recipe_id)?;
+    let rec = recipes_extra::load_recipe(recipe_id)?;
     let grid = rec.grid(Tier::S);
     let mut core = Core::with_native_grid(device, queue, FORMAT, rec, grid)?;
     if let Ok(v) = core.volumetric_mut() {
@@ -762,7 +882,8 @@ pub fn render_flame_offscreen(
     Ok(rgba)
 }
 
-/// Vérifie hors écran sur Metal : outils Brasier, export PNG, Festival (partition), Arène (sort), profil Basique.
+/// Vérifie hors écran sur Metal : Pack 1 (CinemaPass), Pack 2 (Tornade/Chalumeau/Explosion + Poudre),
+/// Pack 3 (Lune + Pluie), outils Brasier, Festival, Arène et export PNG.
 #[cfg(test)]
 pub fn exercise_tools_and_export_offscreen(png_path: &Path) -> Result<usize, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -783,7 +904,25 @@ pub fn exercise_tools_and_export_offscreen(png_path: &Path) -> Result<usize, Str
     }))
     .map_err(|e| format!("request_device : {e}"))?;
 
-    let mut core = Core::for_recipe(device, queue, FORMAT, "brasier", Tier::S)?;
+    // Validation CinemaPass (Pack 1 + Pack 3)
+    let cinema = CinemaPass::new(&device, FORMAT, 320, 200);
+    let out_tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("cinema-test-out"),
+        size: wgpu::Extent3d {
+            width: 320,
+            height: 200,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let out_view = out_tex.create_view(&Default::default());
+
+    let mut core = Core::for_recipe(device.clone(), queue.clone(), FORMAT, "brasier", Tier::S)?;
     if let Ok(v) = core.volumetric_mut() {
         v.scene = Some(CoreScene::new(&v.device, &v.queue, v.recipe_id(), [320, 200])?);
         v.bind_scene()?;
@@ -802,38 +941,52 @@ pub fn exercise_tools_and_export_offscreen(png_path: &Path) -> Result<usize, Str
     for _ in 0..8 {
         core.step();
     }
-    core.frame(None, true, true, None);
+    core.frame(None, true, true, Some(cinema.input_view()));
+    cinema.render(&device, &queue, &out_view, 1.5, 0.85, 0.75, Ambience::Moonlight, 1.0);
     let (size, readback) = export_photo(&core)?;
     write_readback_png(&core.device, size, readback, png_path)?;
     let bytes = std::fs::metadata(png_path)
         .map_err(|e| format!("metadata : {e}"))?
         .len() as usize;
-
-    // 2. Partition Festival
-    let fest_recipe = recipe::native("festival")?;
-    let fest_grid = fest_recipe.grid(Tier::S);
-    let dev = core.device.clone();
-    let q = core.queue.clone();
     core.dispose();
-    let mut core = Core::with_native_grid(dev.clone(), q.clone(), FORMAT, fest_recipe, fest_grid)?;
+
+    // Pack 2 : Tornade, Chalumeau, Explosion + pinceau chimique
+    for extra in ["tornade", "chalumeau", "explosion"] {
+        let rec = recipes_extra::load_recipe(extra)?;
+        let grid = rec.grid(Tier::S);
+        let mut c = Core::with_native_grid(device.clone(), queue.clone(), FORMAT, rec, grid)?;
+        c.resize(320, 200)?;
+        if extra == "explosion" {
+            let brushes = recipes_extra::detonation_brushes(0.2);
+            c.apply_commands(&[Command::ShowBrushes { brushes }])?;
+        }
+        if let Some(b) = recipes_extra::chemical_brush([0.0, 0.2, 0.0]) {
+            c.set_tool_brushes(&[b])?;
+        }
+        c.frame(None, true, true, None);
+        c.dispose();
+    }
+
+    // Partition Festival + Arène sort Boule + profil Basique
+    let fest_recipe = recipes_extra::load_recipe("festival")?;
+    let fest_grid = fest_recipe.grid(Tier::S);
+    let mut core = Core::with_native_grid(device.clone(), queue.clone(), FORMAT, fest_recipe, fest_grid)?;
     if let Some(mut session) = festival_session("festival")
         && let Some(timed) = session.tick(0)
     {
         core.apply_commands(&[timed.command])?;
     }
     core.frame(None, true, true, None);
-
-    // 3. Arène + sort Boule + profil Basique
-    let arene_recipe = recipe::native("arene")?;
-    let arene_grid = arene_recipe.grid(Tier::S);
     core.dispose();
-    let mut core = Core::with_native_grid(dev, q, FORMAT, arene_recipe, arene_grid)?;
+
+    let arene_recipe = recipes_extra::load_recipe("arene")?;
+    let arene_grid = arene_recipe.grid(Tier::S);
+    let mut core = Core::with_native_grid(device, queue, FORMAT, arene_recipe, arene_grid)?;
     if let Ok(v) = core.volumetric_mut() {
         v.scene = Some(CoreScene::new(&v.device, &v.queue, v.recipe_id(), [320, 200])?);
         v.bind_scene()?;
     }
     core.resize(320, 200)?;
-    let _ = core.set_render_profile("balanced");
     let pose = core.get_camera_pose();
     core.apply_commands(&[Command::CastSpell {
         id: SpellId::Boule,

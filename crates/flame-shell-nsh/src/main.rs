@@ -114,15 +114,12 @@ mod tests {
         for _ in 0..300 {
             cx.run_until_parked();
             let _ = cx.capture_screenshot(window.into());
-            let (ready, bounds) = cx.update(|cx| {
+            let ready = cx.update(|cx| {
                 window
-                    .read_with(cx, |h, _| {
-                        let s = h.slot.borrow();
-                        (s.context.is_some(), s.bounds)
-                    })
+                    .read_with(cx, |h, _| h.slot.borrow().context.is_some())
                     .unwrap()
             });
-            if ready && bounds.is_some_and(|b| f32::from(b.size.width) >= w) {
+            if ready {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -153,10 +150,113 @@ mod tests {
                     assert_eq!(slot.rain, Some(false));
                     assert_eq!(slot.playing, Some(true));
                     assert_eq!(slot.speed, Some(1.0));
-                    let b = slot.bounds.expect("NSH doit placer le viewport");
+                })
+                .unwrap();
+        });
+
+        let dispatch = |cx: &mut HeadlessAppContext, ev: gpui_kit::PlatformInput| {
+            let _ = cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_event(ev, cx)
+            });
+        };
+
+        // Preuve réelle de clic souris sur le bouton "Pause" en bas à gauche du dock
+        // (p-4 = 16px, dock px-2.5 py-1.5, bouton Pause ≈ x=52, y=866).
+        let pause_pt = gpui_kit::point(px(52.), px(866.));
+        dispatch(
+            &mut cx,
+            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: pause_pt,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+        );
+        dispatch(
+            &mut cx,
+            gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: pause_pt,
+                modifiers: Default::default(),
+                click_count: 1,
+            }),
+        );
+        for _ in 0..80 {
+            cx.run_until_parked();
+            let _ = cx.capture_screenshot(window.into());
+            let paused = cx.update(|cx| {
+                window
+                    .read_with(cx, |h, _| h.slot.borrow().playing == Some(false))
+                    .unwrap()
+            });
+            if paused {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        cx.update(|cx| {
+            window
+                .read_with(cx, |h, _| {
                     assert_eq!(
-                        (f32::from(b.size.width), f32::from(b.size.height)),
-                        (1440., 900.)
+                        h.slot.borrow().playing,
+                        Some(false),
+                        "le clic souris sur le bouton Pause doit passer playing à false"
+                    );
+                })
+                .unwrap();
+        });
+
+        // Preuve réelle de glisser-déposer caméra au centre de la scène (720, 450 -> 780, 460)
+        let p0 = gpui_kit::point(px(720.), px(450.));
+        let p1 = gpui_kit::point(px(780.), px(460.));
+        dispatch(
+            &mut cx,
+            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: p0,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+        );
+        dispatch(
+            &mut cx,
+            gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                position: p1,
+                pressed_button: Some(gpui_kit::MouseButton::Left),
+                modifiers: Default::default(),
+            }),
+        );
+        dispatch(
+            &mut cx,
+            gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: p1,
+                modifiers: Default::default(),
+                click_count: 1,
+            }),
+        );
+        for _ in 0..80 {
+            cx.run_until_parked();
+            let _ = cx.capture_screenshot(window.into());
+            let orbited = cx.update(|cx| {
+                window
+                    .read_with(cx, |h, _| h.slot.borrow().orbit_delta != (0.0, 0.0))
+                    .unwrap()
+            });
+            if orbited {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        cx.update(|cx| {
+            window
+                .read_with(cx, |h, _| {
+                    let delta = h.slot.borrow().orbit_delta;
+                    assert!(
+                        delta.0.abs() > 1.0,
+                        "le glisser-déposer sur la scène doit envoyer orbit_delta (reçu {delta:?})"
                     );
                 })
                 .unwrap();

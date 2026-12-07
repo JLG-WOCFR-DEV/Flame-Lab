@@ -40,6 +40,11 @@ pub struct ViewportSlot {
     pub reset_requested: bool,
     pub step_requested: bool,
     pub camera_reset: bool,
+    pub orbit_delta: (f32, f32),
+    pub zoom_delta: f32,
+    pub tool_pointer: Option<[f64; 2]>,
+    pub tool_pointer_dirty: bool,
+    pub tool_release_requested: bool,
     pub cast_spell: Option<String>,
     pub detonate_requested: bool,
     pub export_photo_requested: bool,
@@ -131,6 +136,28 @@ impl NativeComponent for ViewportComponent {
                 slot.step_requested = true;
             }
             "cameraReset" => slot.camera_reset = true,
+            "orbit" => {
+                let dx = payload.get("dx").and_then(JsonValue::as_f64).unwrap_or(0.0) as f32;
+                let dy = payload.get("dy").and_then(JsonValue::as_f64).unwrap_or(0.0) as f32;
+                slot.orbit_delta.0 += dx;
+                slot.orbit_delta.1 += dy;
+            }
+            "zoom" => {
+                let delta = payload.get("delta").and_then(JsonValue::as_f64).unwrap_or(0.0) as f32;
+                slot.zoom_delta += delta;
+            }
+            "toolPointer" => {
+                let active = payload.get("active").and_then(JsonValue::as_bool).unwrap_or(false);
+                if active {
+                    let u = payload.get("u").and_then(JsonValue::as_f64).unwrap_or(0.0);
+                    let v = payload.get("v").and_then(JsonValue::as_f64).unwrap_or(0.0);
+                    slot.tool_pointer = Some([u.clamp(-1.0, 1.0), v.clamp(-1.0, 1.0)]);
+                    slot.tool_pointer_dirty = true;
+                } else {
+                    slot.tool_pointer = None;
+                    slot.tool_release_requested = true;
+                }
+            }
             "castSpell" => {
                 slot.cast_spell = payload
                     .get("id")

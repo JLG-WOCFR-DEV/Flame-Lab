@@ -1,5 +1,9 @@
-//! Fenêtre native `gpui-fast` : vue Metal `FlameViewport` sur la couche de base,
+//! Fenêtre native `gpui-fast` : vue Metal/Vulkan `FlameViewport` sur la couche de base,
 //! et interface TSX `ui/App.tsx` (Native Shell 0.8) en `deferred` au-dessus.
+//!
+//! IMPORTANT : aucun gestionnaire souris sur `root` afin de ne jamais bloquer le hit-testing
+//! de `AppView` (`deferred`). Les gestes 3D (orbite, zoom, outils) transitent par la couche
+//! scène de `ui/App.tsx` via `viewportRef.command(...)`.
 
 use crate::nsh_host::{self, SharedSlot};
 use crate::viewport::{FlameViewport, ToolMode};
@@ -22,10 +26,9 @@ pub struct FlameNshHost {
     fps: f64,
     last_render: Option<Instant>,
     last_stats: Option<Instant>,
-    native_surface: Option<WindowCompositionSurface>,
+    // Ordre de Drop : `viewport` (wgpu::Surface) avant `native_surface` (sous-surface OS).
     viewport: Rc<RefCell<Option<FlameViewport>>>,
-    viewport_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
-    drag_last: Option<Point<Pixels>>,
+    native_surface: Option<WindowCompositionSurface>,
 }
 
 impl FlameNshHost {
@@ -34,48 +37,54 @@ impl FlameNshHost {
         let viewport = Rc::new(RefCell::new(None));
         let mut status = "sans GPU".to_string();
         if attach_gpu {
-            #[cfg(target_os = "macos")]
             match window
                 .enable_window_composition()
                 .and_then(|comp| comp.create_native_surface())
             {
                 Ok(surface) => {
-                    if let Ok(attachment) = surface.platform_surface()
-                        && let Ok(raw) = attachment.platform_handle()
-                        && let Some(&ns_view_ptr) = raw.downcast_ref::<usize>()
+                    #[cfg(target_os = "macos")]
                     {
-                        // SAFETY: `ns_view_ptr` vient de `MacNativeSurface` et vit
-                        // tant que `native_surface` appartient à la fenêtre.
-                        match unsafe { FlameViewport::attach_ns_view(ns_view_ptr, 1280, 800) } {
-                            Ok(vp) => {
-                                status = format!("natif · {} · {}", vp.adapter_name, vp.backend_name);
-                                *viewport.borrow_mut() = Some(vp);
+                        if let Ok(attachment) = surface.platform_surface()
+                            && let Ok(raw) = attachment.platform_handle()
+                            && let Some(&ns_view_ptr) = raw.downcast_ref::<usize>()
+                        {
+                            // SAFETY: `ns_view_ptr` vient de `MacNativeSurface` et vit
+                            // tant que `native_surface` appartient à la fenêtre.
+                            match unsafe { FlameViewport::attach_ns_view(ns_view_ptr, 1280, 800) } {
+                                Ok(vp) => {
+                                    status =
+                                        format!("natif · {} · {}", vp.adapter_name, vp.backend_name);
+                                    *viewport.borrow_mut() = Some(vp);
+                                }
+                                Err(e) => status = format!("échec wgpu : {e}"),
                             }
-                            Err(e) => status = format!("échec wgpu : {e}"),
+                        }
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        use raw_window_handle::{HasDisplayHandle, RawWindowHandle};
+                        if let Ok(attachment) = surface.platform_surface()
+                            && let Ok(raw) = attachment.platform_handle()
+                            && let Some(&raw_window) = raw.downcast_ref::<RawWindowHandle>()
+                            && let Ok(dh) = window.display_handle()
+                        {
+                            match unsafe {
+                                FlameViewport::attach_raw_handles(dh.as_raw(), raw_window, 1280, 800)
+                            } {
+                                Ok(vp) => {
+                                    status =
+                                        format!("natif · {} · {}", vp.adapter_name, vp.backend_name);
+                                    *viewport.borrow_mut() = Some(vp);
+                                }
+                                Err(e) => status = format!("échec wgpu : {e}"),
+                            }
+                        } else {
+                            status = "sous-surface native Linux indisponible".into();
                         }
                     }
                     native_surface = Some(surface);
                 }
                 Err(e) => status = format!("composition indisponible : {e}"),
-            }
-
-            #[cfg(not(target_os = "macos"))]
-            {
-                use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-                match (window.display_handle(), window.window_handle()) {
-                    (Ok(dh), Ok(wh)) => {
-                        match unsafe {
-                            FlameViewport::attach_raw_handles(dh.as_raw(), wh.as_raw(), 1280, 800)
-                        } {
-                            Ok(vp) => {
-                                status = format!("natif · {} · {}", vp.adapter_name, vp.backend_name);
-                                *viewport.borrow_mut() = Some(vp);
-                            }
-                            Err(e) => status = format!("échec wgpu : {e}"),
-                        }
-                    }
-                    _ => status = "handles fenêtre indisponibles".into(),
-                }
             }
         }
         let slot = SharedSlot::default();
@@ -97,20 +106,9 @@ impl FlameNshHost {
             fps: 0.0,
             last_render: None,
             last_stats: None,
-            native_surface,
             viewport,
-            viewport_bounds: Rc::new(RefCell::new(None)),
-            drag_last: None,
+            native_surface,
         }
-    }
-
-    fn point_to_ndc(&self, pos: Point<Pixels>) -> Option<[f64; 2]> {
-        let b = (*self.viewport_bounds.borrow())?;
-        let w = f64::from(f32::from(b.size.width)).max(1.0);
-        let h = f64::from(f32::from(b.size.height)).max(1.0);
-        let x = (f64::from(f32::from(pos.x - b.origin.x)) / w) * 2.0 - 1.0;
-        let y = 1.0 - (f64::from(f32::from(pos.y - b.origin.y)) / h) * 2.0;
-        Some([x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0)])
     }
 
     fn set_notice(&mut self, msg: impl Into<String>) {
@@ -129,7 +127,7 @@ fn default_photo_path(recipe: &str) -> PathBuf {
 }
 
 impl Render for FlameNshHost {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let now = Instant::now();
         if let Some(at) = self.last_render {
             let dt = now.duration_since(at).as_secs_f64();
@@ -167,6 +165,10 @@ impl Render for FlameNshHost {
             reset,
             step,
             cam_reset,
+            orbit_delta,
+            zoom_delta,
+            tool_pointer,
+            tool_release,
             cast_spell,
             detonate,
             export_photo,
@@ -208,6 +210,11 @@ impl Render for FlameNshHost {
             } else {
                 None
             };
+            let tool_pointer = if std::mem::take(&mut slot.tool_pointer_dirty) {
+                slot.tool_pointer
+            } else {
+                None
+            };
             (
                 slot.bounds,
                 slot.playing,
@@ -224,6 +231,10 @@ impl Render for FlameNshHost {
                 std::mem::take(&mut slot.reset_requested),
                 std::mem::take(&mut slot.step_requested),
                 std::mem::take(&mut slot.camera_reset),
+                std::mem::take(&mut slot.orbit_delta),
+                std::mem::take(&mut slot.zoom_delta),
+                tool_pointer,
+                std::mem::take(&mut slot.tool_release_requested),
                 slot.cast_spell.take(),
                 std::mem::take(&mut slot.detonate_requested),
                 std::mem::take(&mut slot.export_photo_requested),
@@ -270,6 +281,23 @@ impl Render for FlameNshHost {
             }
             if let Some(raw) = settings_patch {
                 vp.apply_settings_json(&raw);
+            }
+            if orbit_delta.0 != 0.0 || orbit_delta.1 != 0.0 {
+                vp.orbit(orbit_delta.0, orbit_delta.1);
+            }
+            if zoom_delta != 0.0 {
+                vp.zoom(-zoom_delta);
+            }
+            if let Some(ndc) = tool_pointer {
+                vp.apply_tool_ndc(ndc);
+            }
+            if tool_release
+                && matches!(
+                    vp.tool,
+                    ToolMode::Water | ToolMode::Bellows | ToolMode::Powder
+                )
+            {
+                vp.release_tools();
             }
             if let Some(spell) = cast_spell {
                 match vp.cast_spell(&spell) {
@@ -332,13 +360,14 @@ impl Render for FlameNshHost {
             );
         }
 
+        // Couche de base : la vue Metal/Vulkan plein écran (quand `<Viewport>` NSH est à 0×0).
         let surface = self.native_surface.clone();
         let vp_ref = self.viewport.clone();
-        let bounds_ref = self.viewport_bounds.clone();
         let viewport = canvas(
             move |bounds, window, _| {
-                let target = placed.unwrap_or(bounds);
-                *bounds_ref.borrow_mut() = Some(target);
+                let target = placed
+                    .filter(|b| f32::from(b.size.width) > 0.0 && f32::from(b.size.height) > 0.0)
+                    .unwrap_or(bounds);
                 let dev = target.to_device_pixels(window.scale_factor());
                 if let Some(surface) = surface.as_ref()
                     && let Ok(attachment) = surface.platform_surface()
@@ -360,61 +389,6 @@ impl Render for FlameNshHost {
             .relative()
             .size_full()
             .bg(rgb(self.backdrop.unwrap_or(0x06080c)))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, ev: &MouseDownEvent, _, _| {
-                    this.drag_last = Some(ev.position);
-                    let ndc = this.point_to_ndc(ev.position);
-                    if let Some(vp) = this.viewport.borrow_mut().as_mut()
-                        && vp.tool != ToolMode::Orbit
-                        && let Some(ndc) = ndc
-                    {
-                        vp.apply_tool_ndc(ndc);
-                    }
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, _| {
-                    this.drag_last = None;
-                    if let Some(vp) = this.viewport.borrow_mut().as_mut()
-                        && matches!(
-                            vp.tool,
-                            ToolMode::Water | ToolMode::Bellows | ToolMode::Powder
-                        )
-                    {
-                        vp.release_tools();
-                    }
-                }),
-            )
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, _| {
-                if ev.pressed_button == Some(MouseButton::Left) {
-                    let ndc = this.point_to_ndc(ev.position);
-                    if let Some(vp) = this.viewport.borrow_mut().as_mut() {
-                        if vp.tool == ToolMode::Orbit {
-                            if let Some(prev) = this.drag_last {
-                                let dx = f32::from(ev.position.x - prev.x);
-                                let dy = f32::from(ev.position.y - prev.y);
-                                vp.orbit(dx, dy);
-                            }
-                        } else if let Some(ndc) = ndc {
-                            vp.apply_tool_ndc(ndc);
-                        }
-                    }
-                    this.drag_last = Some(ev.position);
-                } else {
-                    this.drag_last = None;
-                }
-            }))
-            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, _| {
-                let dy = match ev.delta {
-                    ScrollDelta::Lines(p) => p.y * 24.0,
-                    ScrollDelta::Pixels(p) => f32::from(p.y),
-                };
-                if let Some(vp) = this.viewport.borrow_mut().as_mut() {
-                    vp.zoom(-dy);
-                }
-            }))
             .child(div().absolute().inset_0().child(viewport));
 
         match (&self.ui, &self.ui_error) {

@@ -3,12 +3,15 @@
 // et Écrins/Météo (Lune/Pierre/Forge + Pluie).
 import {
   type KeyEvent,
+  type MouseEvent,
   mount,
   nativeComponent,
   type NativeComponentRef,
+  type PressEvent,
   signal,
   Text,
   View,
+  type WheelEvent,
 } from "nsh";
 import { Slider, Switch } from "nsh/base";
 import {
@@ -262,13 +265,72 @@ function App() {
     }
   }
 
+  let stageSize = { width: 1440, height: 900 };
+  let dragLast: { x: number; y: number } | null = null;
+
+  function sendToolPointer(pageX: number, pageY: number) {
+    const w = Math.max(1, stageSize.width);
+    const h = Math.max(1, stageSize.height);
+    const u = (pageX / w) * 2 - 1;
+    const v = 1 - (pageY / h) * 2;
+    viewportRef?.command("toolPointer", { active: true, u, v });
+  }
+
+  function onStagePressDown(e: PressEvent) {
+    dragLast = { x: e.pagePosition.x, y: e.pagePosition.y };
+    if (tool() !== "orbit") {
+      sendToolPointer(e.pagePosition.x, e.pagePosition.y);
+    }
+  }
+
+  function onStageMouseMove(e: MouseEvent) {
+    if (e.pressedButton === "left") {
+      if (tool() !== "orbit") {
+        sendToolPointer(e.pagePosition.x, e.pagePosition.y);
+      } else if (dragLast) {
+        const dx = e.pagePosition.x - dragLast.x;
+        const dy = e.pagePosition.y - dragLast.y;
+        if (dx !== 0 || dy !== 0) {
+          viewportRef?.command("orbit", { dx, dy });
+        }
+      }
+      dragLast = { x: e.pagePosition.x, y: e.pagePosition.y };
+    } else {
+      dragLast = null;
+    }
+  }
+
+  function onStageRelease() {
+    dragLast = null;
+    if (tool() !== "orbit") {
+      viewportRef?.command("toolPointer", { active: false });
+    }
+  }
+
+  function onStageWheel(e: WheelEvent) {
+    const dy = e.deltaMode === "lines" ? e.delta.y * 24 : e.delta.y;
+    if (dy !== 0) {
+      viewportRef?.command("zoom", { delta: dy });
+    }
+  }
+
   return (
-    <View class="flex-1" focusable onKeyDown={onKeyDown}>
+    <View
+      class="flex-1"
+      focusable
+      onKeyDown={onKeyDown}
+      onLayout={(e) => {
+        if (e.bounds.size.width > 0 && e.bounds.size.height > 0) {
+          stageSize = { width: e.bounds.size.width, height: e.bounds.size.height };
+        }
+      }}
+    >
+      {/* En natif GPUI, le composant natif reste à 0×0 pour ne jamais bloquer la hitbox des boutons. */}
       <Viewport
         ref={(r) => {
           viewportRef = r;
         }}
-        class="absolute inset-0"
+        class="h-0 w-0"
         recipe={recipe()}
         profile={profile()}
         tier={tier()}
@@ -281,6 +343,22 @@ function App() {
         speed={speed()}
         settings={settingsJson()}
         onStats={(s) => stats.set(s)}
+      />
+
+      {/* Couche de gestes 3D (orbite, zoom, outils) derrière les panneaux flottants */}
+      <View
+        testID="native-stage-gestures"
+        class="absolute inset-0"
+        onLayout={(e) => {
+          if (e.bounds.size.width > 0 && e.bounds.size.height > 0) {
+            stageSize = { width: e.bounds.size.width, height: e.bounds.size.height };
+          }
+        }}
+        onPressDown={onStagePressDown}
+        onMouseMove={onStageMouseMove}
+        onPressUp={onStageRelease}
+        onMouseUp={onStageRelease}
+        onWheel={onStageWheel}
       />
 
       {zen() ? (

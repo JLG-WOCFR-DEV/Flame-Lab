@@ -34,6 +34,7 @@ impl FlameNshHost {
         let viewport = Rc::new(RefCell::new(None));
         let mut status = "sans GPU".to_string();
         if attach_gpu {
+            #[cfg(target_os = "macos")]
             match window
                 .enable_window_composition()
                 .and_then(|comp| comp.create_native_surface())
@@ -56,6 +57,25 @@ impl FlameNshHost {
                     native_surface = Some(surface);
                 }
                 Err(e) => status = format!("composition indisponible : {e}"),
+            }
+
+            #[cfg(not(target_os = "macos"))]
+            {
+                use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+                match (window.display_handle(), window.window_handle()) {
+                    (Ok(dh), Ok(wh)) => {
+                        match unsafe {
+                            FlameViewport::attach_raw_handles(dh.as_raw(), wh.as_raw(), 1280, 800)
+                        } {
+                            Ok(vp) => {
+                                status = format!("natif · {} · {}", vp.adapter_name, vp.backend_name);
+                                *viewport.borrow_mut() = Some(vp);
+                            }
+                            Err(e) => status = format!("échec wgpu : {e}"),
+                        }
+                    }
+                    _ => status = "handles fenêtre indisponibles".into(),
+                }
             }
         }
         let slot = SharedSlot::default();

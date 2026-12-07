@@ -6,7 +6,6 @@ publish = false
 
 [dependencies]
 flame-core = { path = "../flame-core" }
-wgpu = { version = "=30.0.2", default-features = false, features = ["std", "metal", "wgsl"] }
 bytemuck = { version = "=1.25.2", features = ["derive"] }
 pollster = "0.4"
 raw-window-handle = "0.6.2"
@@ -19,6 +18,14 @@ gpui-kit = { version = "0.12.0", default-features = false, features = ["gpui-fas
 nsh-platform-gpui = { git = "https://github.com/longbridge/nsh", tag = "v0.8.0", default-features = false, features = ["js", "svg"] }
 nsh-core = { git = "https://github.com/longbridge/nsh", tag = "v0.8.0" }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "=30.0.2", default-features = false, features = ["std", "metal", "wgsl"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+wgpu = { version = "=30.0.2", default-features = false, features = ["std", "vulkan", "wgsl"] }
+
 [dev-dependencies]
 gpui-kit = { version = "0.12.0", default-features = false, features = ["gpui-fast", "component", "assets", "test-support"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
 gpui-fast-apple = "0.1.20"

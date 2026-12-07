@@ -163,6 +163,7 @@ impl FlameViewport {
     ///
     /// # Safety
     /// `ns_view_ptr` doit provenir de `MacNativeSurface` et rester vivant tant que `FlameViewport` existe.
+    #[cfg(target_os = "macos")]
     pub unsafe fn attach_ns_view(
         ns_view_ptr: usize,
         width: u32,
@@ -177,7 +178,19 @@ impl FlameViewport {
             .ok_or_else(|| "handle NSView nul".to_string())?;
         let raw_window_handle = RawWindowHandle::AppKit(AppKitWindowHandle::new(ns_view));
         let raw_display_handle = RawDisplayHandle::AppKit(AppKitDisplayHandle::new());
+        unsafe { Self::attach_raw_handles(raw_display_handle, raw_window_handle, width, height) }
+    }
 
+    /// Attache `wgpu::Surface` aux handles bruts (Wayland/X11/AppKit).
+    ///
+    /// # Safety
+    /// Les handles doivent rester valides tant que `FlameViewport` existe.
+    pub unsafe fn attach_raw_handles(
+        raw_display_handle: raw_window_handle::RawDisplayHandle,
+        raw_window_handle: raw_window_handle::RawWindowHandle,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, String> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = unsafe {
             instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {

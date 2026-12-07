@@ -94,6 +94,7 @@ mod tests {
     use gpui_kit::{AppContext as _, HeadlessAppContext, px, size};
     use std::{sync::Arc, time::Duration};
 
+    #[cfg(target_os = "macos")]
     fn headless_host(w: f32, h: f32) -> (HeadlessAppContext, gpui_kit::WindowHandle<FlameNshHost>) {
         let text = Arc::new(gpui_apple::AppleTextSystem::new());
         let mut cx = HeadlessAppContext::with_platform(
@@ -129,6 +130,7 @@ mod tests {
         (cx, window)
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn the_nsh_interface_drives_the_flame_viewport() {
         let (mut cx, window) = headless_host(1440., 900.);

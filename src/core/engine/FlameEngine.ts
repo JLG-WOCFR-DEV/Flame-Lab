@@ -188,6 +188,19 @@ export interface FlameEngine {
   setWeather?(id: import('../render/ambience.ts').WeatherId): void;
   /** Chemical powder thrown in the fire: a coloured flare (TSL only). */
   throwPowder?(id: import('../fx/pyro.ts').PowderId): void;
+  /** Gasoline trail painted on the floor, lit by the fire, a spark or the flamethrower (TSL only, visual). */
+  pourFuel?(ndcX: number, ndcY: number, start: boolean): boolean;
+  endPour?(): void;
+  showPourZone?(on: boolean): void;
+  clearFuelTrail?(): void;
+  /** Reactive props by the fire: canister, glass bell, steel plate (TSL only, visual). */
+  setReactiveProp?(id: import('../sim/reactiveProps.ts').ReactivePropId, on: boolean): void;
+  readonly workshop?: {
+    puddles: number; burning: number; full: boolean;
+    bidon: 'absent' | 'present' | 'burst'; bidonHeat: number;
+    cloche: 'absent' | 'present' | 'lifting'; smother: number;
+    plaque: 'absent' | 'present'; plateHeat: number;
+  };
   dispose(): void;
   onMetrics(listener: (metrics: FlameCoreMetrics) => void): () => void;
   setObstacleMask(mask: Uint8Array | null): void;

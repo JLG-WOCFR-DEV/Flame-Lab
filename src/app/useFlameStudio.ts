@@ -10,6 +10,7 @@ import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
 import { createCoreHost, createStudioEngine } from './coreHost.ts';
 import { applyParameter, type ParameterDescriptor } from './parameters.ts';
 import { useToolInput } from './useToolInput.ts';
+import { usePourInput } from './usePourInput.ts';
 import { useFirstPersonInput } from './useFirstPersonInput.ts';
 import { useGrimoireInput } from './useGrimoireInput.ts';
 import type { SpellId } from '../core/spells/grimoire.ts';
@@ -491,7 +492,10 @@ export function useFlameStudio() {
       canvas.removeEventListener('wheel', stopSpectacle, true);
     };
   }, [attempt, grimoireActive, shortcutsEnabled, stopSpectacle]);
-  useToolInput(canvasRef, coreRef, tool, ready, setToolNotice, !grimoireActive);
+  const [pouringRequest, setPouring] = useState(false);
+  const pouring = pouringRequest && !grimoireActive && !firstPerson;
+  useToolInput(canvasRef, coreRef, tool, ready, setToolNotice, !grimoireActive && !pouring);
+  usePourInput(canvasRef, coreRef, pouring, ready);
   const savePilot = useEffectEvent((lit: boolean) => saveToolSettings({ carriedPilot: lit }));
   useFirstPersonInput(canvasRef, coreRef, tool, ready, setToolNotice, savePilot);
   // C73: the panel shows refusals only; every message still reaches the live region.
@@ -1029,7 +1033,7 @@ export function useFlameStudio() {
   const snapshotDocument = () => documentWithCamera(documentRef.current, cameraWatchRef.current?.peek());
   return { saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice, historyNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     spectacleAvailable, spectacleCue, toggleSpectacle, pyroVj, authoredWind: sceneDocument.flow.wind ?? preset.flow.wind ?? DEFAULT_FLOW.wind,
-    paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
+    paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, pouring, setPouring,
     history: historyView, undo: () => { void moveHistory('undo'); }, redo: () => { void moveHistory('redo'); },
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     windOrientation: sceneDocument.windOrientation, changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };

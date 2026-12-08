@@ -23,6 +23,9 @@ import { FireFieldLight, registerFireFieldLight } from './render/FireFieldLight.
 import { createFanProp, createFlowArrows, createJetTrail, createLanceProp, createShockRing, guideRim, placeJetTrail } from './render/guideProps.ts';
 import { POWDERS, PyroSession, type PowderId } from './fx/pyro.ts';
 import { Ambience, Weather, type AmbienceId, type WeatherId } from './render/ambience.ts';
+import { FuelTrail, type TrailSource } from './sim/fuelTrail.ts';
+import { ReactiveProps, type ReactivePropId } from './sim/reactiveProps.ts';
+import { ReactiveMeshes, TrailMesh } from './render/reactiveMeshes.ts';
 import { FlameEmbers } from './embers/FlameEmbers.ts';
 import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createGridSpec, type GridTier } from './sim/gridSpec.ts';
 import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type SteamPuff, type Vec3 } from './sim/emitters.ts';
@@ -157,6 +160,11 @@ export class FlameCore implements FlameEngine {
   private readonly jetTrail = createJetTrail();
   private readonly shockRing = createShockRing();
   private pyro = new PyroSession();
+  private trail = new FuelTrail();
+  private reactive = new ReactiveProps();
+  private readonly trailMesh = new TrailMesh();
+  private readonly reactiveMeshes = new ReactiveMeshes();
+  private pendingIgnition: TrailSource[] = [];
   private ambience: Ambience | null = null;
   private readonly weather = new Weather();
   private readonly weatherSteam = createFireSteam();
@@ -307,6 +315,7 @@ export class FlameCore implements FlameEngine {
     this.scene.add(floor);
     this.ambience = new Ambience(this.scene, floor);
     this.scene.add(this.weather.mesh, this.weatherSteam.group);
+    this.scene.add(this.trailMesh.group, this.trailMesh.zone, this.reactiveMeshes.group);
     this.scene.add(this.hemisphereLight);
     this.scene.add(this.keyLight);
     this.scene.add(this.fireLight);
@@ -464,6 +473,8 @@ export class FlameCore implements FlameEngine {
     this.dropFlowArrows();
     this.ambience?.dispose();
     this.weather?.dispose();
+    this.trailMesh?.dispose();
+    this.reactiveMeshes?.dispose();
     this.weatherSteam?.dispose();
     this.volume.dispose();
     // C125: the field light holds no GPU resource of its own (its field went with the volume).
@@ -740,6 +751,8 @@ export class FlameCore implements FlameEngine {
     if (this.wetFuel) { this.wetFuel = undefined; this.solver.setWetBed(); this.syncBrushes(); }
     this.solver.reset();
     this.pyro?.reset();
+    this.trail?.clear();
+    this.reactive?.reset();
     if (this.runoff) this.runoff = new PaddleRunoff();
     this.paddleHeat?.reset();
     // C83: a reset re-arms the second-octave retries of the governor (guarded: CPU harnesses).
@@ -903,6 +916,7 @@ export class FlameCore implements FlameEngine {
     if (this.disposed || this.warming) return;
     const h = this.preset.worldHeight;
     this.pyro.detonate(point, h);
+    this.pendingIgnition?.push({ point: [point[0], 0, point[2]], radius: h * 0.3 });
     this.punch.flash = 0.8; this.punch.shake = 1; this.punch.shock = 0;
     this.shockRing.position.set(point[0], point[1], point[2]);
   }
@@ -958,7 +972,114 @@ export class FlameCore implements FlameEngine {
   }
 
   private advanceEffects(dt: number, room: number): readonly FlameBrush[] {
-    return this.pyro ? this.pyro.update(dt, Math.max(0, room)) : NO_BRUSHES;
+    if (!this.pyro) return NO_BRUSHES;
+    const h = this.preset.worldHeight;
+    const c = this.fireCenter();
+    const base = this.fireBase();
+    const trail = this.trail, reactive = this.reactive;
+    // Reactive props first: a burst plays through the pyro session this very step.
+    let boost = 0;
+    if (trail && reactive?.state.bidon === 'present') {
+      const at = reactive.layout(base, h).bidon;
+      for (const p of trail.points) if (p.state === 1 && Math.hypot(p.x - at[0], p.z - at[2]) < h * 0.1) boost += 0.5;
+    }
+    const props = reactive ? reactive.update(dt, this.metrics.activity.fire, base, h, Math.max(0, room), Math.min(2, boost)) : null;
+    if (props?.event) {
+      const event = props.event;
+      const point: Vec3 = event.kind === 'backdraft' ? [c[0], c[1] + h * 0.12, c[2]] : event.point;
+      this.detonate(point);
+      if (event.kind === 'backdraft') { this.punch.flash *= 0.4 + 0.6 * event.power; this.punch.shake *= 0.5 * event.power; }
+    }
+    const out: FlameBrush[] = [...this.pyro.update(dt, Math.max(0, room))];
+    for (const b of props?.brushes ?? []) if (out.length < room) out.push(b);
+    if (trail && trail.points.length > 0) {
+      const sources: TrailSource[] = this.pendingIgnition.splice(0);
+      const smothered = (reactive?.state.smother ?? 0) > 0.8;
+      if (this.metrics.activity.fire > 0.15 && !smothered) {
+        // The recipe's own fuel lights the puddles around it (segments for logs and jets).
+        for (const b of this.preset.brushes) {
+          if (b.kind !== 'fuel' || !b.enabled || b.a[1] > h * 0.35) continue;
+          if (b.shape === 'capsule') sources.push({ point: b.a, b: b.b, radius: b.radius + h * 0.03 });
+          else sources.push({ point: b.a, radius: (b.shape === 'box' ? Math.max(b.b[0], b.b[2]) : b.radius) + h * 0.03 });
+        }
+      }
+      const aim = this.toolInput;
+      if (aim?.active && (aim.tool === 'lance' || aim.tool === 'etincelle' || aim.tool === 'explosion')) sources.push({ point: aim.point, radius: h * 0.07 });
+      // Keep a slot for the tools: the trail never fills the last one.
+      out.push(...trail.update(dt, sources, h, Math.min(3, room - out.length - 1)));
+    } else this.pendingIgnition.length = 0;
+    return out;
+  }
+
+  /** Floor point under the middle of the recipe's fuel (capsule midpoints), for the reactive props. */
+  private fireBase(): Vec3 {
+    let x = 0, z = 0, n = 0;
+    for (const b of this.preset.brushes) {
+      if (b.kind !== 'fuel') continue;
+      const capsule = b.shape === 'capsule';
+      x += capsule ? (b.a[0] + b.b[0]) / 2 : b.a[0];
+      z += capsule ? (b.a[2] + b.b[2]) / 2 : b.a[2];
+      n += 1;
+    }
+    if (n === 0) { const c = this.fireCenter(); return [c[0], 0, c[2]]; }
+    return [x / n, 0, z / n];
+  }
+
+  /** Floor point under the pointer (y = 0), inside the domain footprint. */
+  private pickFloor(ndcX: number, ndcY: number): Vec3 | null {
+    const raycaster = (this.pickRaycaster ??= new THREE.Raycaster());
+    raycaster.setFromCamera((this.pickNdc ??= new THREE.Vector2()).set(ndcX, ndcY), this.camera);
+    const { origin, direction } = raycaster.ray;
+    if (direction.y > -1e-4) return null;
+    const t = -origin.y / direction.y;
+    const { min, size } = this.solver.bounds;
+    const x = origin.x + direction.x * t, z = origin.z + direction.z * t;
+    if (x < min.x || x > min.x + size.x || z < min.z || z > min.z + size.z) return null;
+    return [x, 0, z];
+  }
+
+  /** Pour gasoline under the pointer; `start` opens a new stroke. False when off the floor or the trail is full. */
+  pourFuel(ndcX: number, ndcY: number, start: boolean): boolean {
+    if (this.disposed || this.warming || this.view) return false;
+    const point = this.pickFloor(ndcX, ndcY);
+    if (!point) return false;
+    return this.trail.pour(point, this.preset.worldHeight, start);
+  }
+
+  endPour(): void { this.trail?.end(); }
+
+  /** Outline the pourable floor (the simulated footprint) while the pour mode is on. */
+  showPourZone(on: boolean): void {
+    if (this.disposed || !this.trailMesh) return;
+    const { min, size } = this.solver.bounds;
+    this.trailMesh.showZone(on, min, size, this.preset.worldHeight);
+  }
+
+  clearFuelTrail(): void { this.trail?.clear(); }
+
+  /** Put a reactive prop by the fire or take it away (lifting the bell may flare back). */
+  setReactiveProp(id: ReactivePropId, on: boolean): void {
+    if (this.disposed || this.warming || !this.reactive) return;
+    const base = this.fireBase();
+    const yaw = Math.atan2(this.camera.position.x - base[0], this.camera.position.z - base[2]);
+    const event = this.reactive.set(id, on, yaw);
+    if (event?.kind === 'backdraft') {
+      const c = this.fireCenter(), h = this.preset.worldHeight;
+      this.detonate([c[0], c[1] + h * 0.12, c[2]]);
+      this.punch.flash *= 0.4 + 0.6 * event.power;
+      this.punch.shake *= 0.5 * event.power;
+    }
+  }
+
+  /** CPU snapshot for the workshop panel (no GPU state). */
+  get workshop(): NonNullable<FlameEngine['workshop']> {
+    const t = this.trail, r = this.reactive?.state;
+    return {
+      puddles: t?.points.length ?? 0, burning: t?.burning ?? 0, full: (t?.points.length ?? 0) >= 96,
+      bidon: r?.bidon ?? 'absent', bidonHeat: r?.bidonHeat ?? 0,
+      cloche: r?.cloche ?? 'absent', smother: r?.smother ?? 0,
+      plaque: r?.plaque ?? 'absent', plateHeat: r?.plateHeat ?? 0,
+    };
   }
 
   /** Decay of the punch, on simulated time (a pause freezes it). */
@@ -1283,6 +1404,8 @@ export class FlameCore implements FlameEngine {
     this.toolBrushes = [];
     this.toolSession = createToolSession();
     this.pyro?.reset();
+    this.trail?.clear();
+    this.reactive?.clear();
     this.sessionBrushes = NO_BRUSHES;
     this.showSession = showSession;
     this.showStep = 0;
@@ -1702,6 +1825,10 @@ export class FlameCore implements FlameEngine {
     this.propClock = now;
     this.applyPunch(dt);
     this.advanceWeather(dt);
+    if (this.trailMesh && this.trail) this.trailMesh.update(this.trail, this.preset.worldHeight, now);
+    if (this.reactiveMeshes && this.reactive) {
+      this.reactiveMeshes.update(this.reactive.state, this.fireBase(), this.preset.worldHeight, now);
+    }
     const h = this.preset.worldHeight;
     const aim = this.toolInput;
     lance.visible = !this.view && aim?.tool === 'lance';

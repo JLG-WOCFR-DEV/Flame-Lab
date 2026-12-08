@@ -16,7 +16,7 @@ type Node = any;
 /** Fire tint of the rims, set each frame from the fire light (colour × intensity). */
 export const guideRim = uniform(new THREE.Color(0, 0, 0));
 
-function rimmed(options: ConstructorParameters<typeof THREE.MeshStandardNodeMaterial>[0]): THREE.MeshStandardNodeMaterial {
+export function rimmed(options: ConstructorParameters<typeof THREE.MeshStandardNodeMaterial>[0]): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial(options);
   const facing = abs(dot(normalView, positionViewDirection));
   material.emissiveNode = (guideRim as unknown as Node).mul(pow(float(1).sub(facing), 2.5)).add(material.emissive ? vec3(material.emissive.r, material.emissive.g, material.emissive.b).mul(material.emissiveIntensity) : vec3(0));

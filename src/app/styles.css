@@ -567,6 +567,7 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 }
 /* Petits téléphones : le logo et l'aide clavier cèdent leur place aux commandes. */
 @media (max-width: 400px) {
+  .studio-bottom .action-bar { gap: 3px; }
   .wordmark { display: none; }
   .graphics-fps { min-width: 0; }
   /* L'aide clavier ne sert pas sur un téléphone : 3D/2D prend sa place. */
@@ -604,10 +605,14 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
   /* Téléphone : bas d'écran en deux rangées au lieu de cinq. */
   .tool-help--idle, .studio-bottom .action-notice--routine { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .studio-bottom .action-bar > :is(.play-action, .pause-action)[aria-pressed="true"] { display: none; }
+  /* Une seule rangée : le pas à pas (outil de mise au point) reste sur grand écran. */
+  .studio-bottom .action-bar > .step-action { display: none; }
+  .studio-bottom .action-bar { flex-wrap: nowrap; }
   .studio-bottom .action-bar > .speed-key { display: grid; place-items: center; width: 46px; padding: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
   .speed-key[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
   .speed-area { display: block; position: relative; width: 100%; height: 0; }
   .speed-area .speed-strip { display: none; }
+  .studio-bottom .action-bar > .action-spectacle { display: grid; place-items: center; }
   .speed-area .speed-strip.is-open { display: flex; position: absolute; z-index: 3; bottom: 4px; left: 50%; transform: translateX(-50%); background: var(--glass-strong); }
 }
 /* Icônes explicites sans libellé : le nom reste dans aria-label et l'infobulle. */

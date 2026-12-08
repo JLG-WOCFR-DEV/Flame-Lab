@@ -171,16 +171,17 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       <HistoryButton kind="redo" ready={ready} enabled={history.canRedo} label={history.redoLabel} onClick={onRedo} />
       <span className="action-gap" aria-hidden="true" />
       <button type="button" className="icon-action" disabled={!ready} aria-label="Relancer la simulation" title="Relancer la simulation (garde les réglages)"
-        onClick={() => { coreRef.current?.resetSimulation(); setMessage(''); }}><Icon name="reset" size={17} /></button>
+        onClick={() => { coreRef.current?.resetSimulation(); setMessage(''); }}><Icon name="replay" size={18} /></button>
       <button type="button" className="icon-action play-action" disabled={!ready} aria-label="Reprendre l’animation" title="Lecture (P)" aria-pressed={!paused} aria-keyshortcuts="P" onClick={() => play(true)}><Icon name="play" size={17} /></button>
       <button type="button" className="icon-action pause-action" disabled={!ready} aria-label="Mettre en pause" title="Pause (P)" aria-pressed={paused} onClick={() => play(false)}><Icon name="pause" size={17} /></button>
-      {coreRef.current?.stepOnce && <button type="button" className="icon-action" disabled={!ready || !paused} aria-label="Avancer d’un pas" title="Avancer d’un pas (en pause)"
+      {coreRef.current?.stepOnce && <button type="button" className="icon-action step-action" disabled={!ready || !paused} aria-label="Avancer d’un pas" title="Avancer d’un pas (en pause)"
         onClick={() => coreRef.current?.stepOnce?.()}><Icon name="step" size={17} /></button>}
       {canSpeed && <button type="button" className="icon-action speed-key" aria-label={`Vitesse ×${formatSpeed(speed)}`} title="Vitesse de la simulation"
         aria-expanded={speedOpen} aria-controls="speed-strip" onClick={() => setSpeedOpen(!speedOpen)}>×{formatSpeed(speed)}</button>}
       <span className="action-gap" aria-hidden="true" />
-      <SpectacleButton action={spectacle} disabled={!canCapture} className="action-spectacle surface" />
-      <button type="button" className="text-action surface" disabled={!canExport} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
+      <SpectacleButton action={spectacle} disabled={!canCapture} className="icon-action action-spectacle surface" iconOnly />
+      <button type="button" className="icon-action surface" disabled={!canExport} aria-label="Réinitialiser" title="Réinitialiser : revenir aux réglages de départ de la recette"
+        onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={18} /></button>
     </div>
     {exportMount ? createPortal(exportMenu, exportMount) : exportMenu}
     {canRecoverDraft && <button type="button" className="recover-draft surface" disabled={!ready} onClick={() => {

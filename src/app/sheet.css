@@ -21,6 +21,5 @@
 @media (max-width: 640px) {
   .sheet-choice button { min-width: 48px; padding: 0 6px; font-size: 12px; }
   .scene-actions .action-bar { flex-wrap: nowrap; }
-  .scene-actions .action-bar .text-action svg { display: none; }
   .scene-actions .action-bar button { padding: 0 5px; }
 }

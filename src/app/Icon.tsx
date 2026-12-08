@@ -1,6 +1,6 @@
 import type { ToolId } from '../core/tools.ts';
 
-export type IconName = ToolId | 'grimoire' | 'paddle' | 'sliders' | 'close' | 'more' | 'reset' | 'flame' | 'share' | 'photo' | 'undo' | 'redo' | 'layers' | 'play' | 'pause' | 'step' | 'gauge' | 'export' | 'pyro' | 'moon' | 'workshop' | 'orbit' | 'cinema' | 'eye';
+export type IconName = ToolId | 'grimoire' | 'paddle' | 'sliders' | 'close' | 'more' | 'reset' | 'flame' | 'share' | 'photo' | 'undo' | 'redo' | 'layers' | 'play' | 'pause' | 'step' | 'gauge' | 'export' | 'pyro' | 'moon' | 'workshop' | 'orbit' | 'cinema' | 'eye' | 'spectacle' | 'replay';
 const paths: Record<IconName, string> = {
   none: 'M12 3a9 9 0 1 0 9 9M12 3v5m0-5 4 3M8 12a4 4 0 1 0 4-4',
   lance: 'm3 16 5-5 5 5-5 5zm6-6 3-3m2 6 3-3m-3-7c4 0 2 4 6 4-3 1-1 5-5 5',
@@ -18,6 +18,10 @@ const paths: Record<IconName, string> = {
   close: 'm6 6 12 12M6 18 18 6',
   play: 'M8 5.5v13l10.5-6.5z',
   moon: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z',
+  // Two sparkles: the recipe's show.
+  spectacle: 'M10 3l1.6 4.4L16 9l-4.4 1.6L10 15l-1.6-4.4L4 9l4.4-1.6Zm8 10 .9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9Z',
+  // Clockwise arrow around a play mark: start the simulation again, settings kept.
+  replay: 'M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5M10.5 9.5v5l4-2.5Z',
   // Frame corners: hide the interface around the picture.
   cinema: 'M4 9V5h4m8 0h4v4m0 6v4h-4M8 19H4v-4',
   eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z',

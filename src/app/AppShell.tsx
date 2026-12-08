@@ -27,7 +27,7 @@ const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équil
 
 export function AppShell() {
   const { saveToolSettings, toolRadii, toolSelection, gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
-    paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, pouring, setPouring, history, undo, redo,
+    paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, floorMode, setFloorMode, history, undo, redo,
     spectacleAvailable, spectacleCue, toggleSpectacle, pyroVj, authoredWind,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     windOrientation, changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
@@ -39,7 +39,7 @@ export function AppShell() {
   const [exportMount, setExportMount] = useState<HTMLDivElement | null>(null);
   const [pyroOpen, setPyroOpen] = useState(false);
   const [workshopOpen, setWorkshopOpen] = useState(false);
-  const closeWorkshop = () => { setWorkshopOpen(false); setPouring(false); };
+  const closeWorkshop = () => { setWorkshopOpen(false); setFloorMode(null); };
   const [ambience, setAmbience] = useState<AmbienceId>('studio');
   const [weather, setWeather] = useState<WeatherId>('aucune');
   const [fieldScale, setFieldScale] = useState(1);
@@ -54,7 +54,7 @@ export function AppShell() {
   const paddleAvailable = profile !== 'approx' && Boolean(core?.configurePaddle) && phase !== 'error';
   const activeTool = tool === 'porte' ? CARRIED_TOOL : TOOLS.find((entry) => entry.id === tool)!;
   const movingPaddle = paddleActive && tool === 'none';
-  const toolHelp = pouring ? 'Essence · glissez au sol pour verser une traînée jusqu’au feu' : tool === 'eau' ? 'Maintenez pour arroser le foyer ou le métal chaud · relâchez pour remplir l’arrosoir'
+  const toolHelp = floorMode === 'pour' ? 'Essence · glissez au sol pour verser une traînée jusqu’au feu' : floorMode === 'bidon' ? 'Bidons · cliquez au sol pour en poser (trois au plus), près du feu ou au bout d’une traînée' : tool === 'eau' ? 'Maintenez pour arroser le foyer ou le métal chaud · relâchez pour remplir l’arrosoir'
     : tool === 'souffle' && preset.id === 'brasier' ? 'Maintenez le souffle sur les braises encore rouges pour raviver le foyer'
     : movingPaddle ? 'Saisissez la palette et glissez-la dans le feu'
     : grimoireOpen ? 'Choisissez un sort · cliquez dans la scène pour déplacer la cible'
@@ -162,7 +162,7 @@ export function AppShell() {
             ? { active: paddleActive, panelOpen: paddleActive, change: paddleChange, onToggle: togglePaddle } : null} />
       </div>
     </div>
-    {!cinema && <WorkshopPanel open={workshopOpen && Boolean(core?.pourFuel) && !firstPerson} onClose={closeWorkshop} coreRef={coreRef} ready={ready} pouring={pouring} onPouring={setPouring} />}
+    {!cinema && <WorkshopPanel open={workshopOpen && Boolean(core?.pourFuel) && !firstPerson} onClose={closeWorkshop} coreRef={coreRef} ready={ready} mode={floorMode} onMode={setFloorMode} />}
     {!cinema && <PyroPanel open={pyroOpen && Boolean(core?.detonate)} onClose={() => setPyroOpen(false)} onDetonate={detonate} onPowder={id => coreRef.current?.throwPowder?.(id)} disabled={!ready} />}
     {helpOpen && <KeyboardHelp open firstPerson={firstPerson} grimoire={grimoireAvailable} paddleAvailable={paddleAvailable} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={closeHelp} />}
     <DeferredExpertDrawer preset={preset} onResetParameter={resetParameter} open={expertOpen} disabled={!ready} values={values} fps={hud.fps} dims={hud.dims}

@@ -1,12 +1,17 @@
 import { useEffect, type RefObject } from 'react';
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 
+/** Floor modes of the workshop: pour gasoline (drag) or put canisters (click). */
+export type FloorMode = 'pour' | 'bidon';
+
 /**
- * Pouring gasoline: while `active`, a left drag on the canvas pours a trail on
- * the floor (the core picks the floor point). The tool input is off meanwhile
- * (useFlameStudio); right drag still orbits.
+ * Floor input of the workshop: in `pour` mode a left drag pours a trail on
+ * the floor, in `bidon` mode a left click puts a canister there (the core
+ * picks the floor point). The tool input is off meanwhile (useFlameStudio);
+ * right drag still orbits. The simulated footprint is outlined.
  */
-export function usePourInput(canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameEngine | null>, active: boolean, ready: boolean) {
+export function usePourInput(canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameEngine | null>, mode: FloorMode | null, ready: boolean) {
+  const active = mode !== null;
   useEffect(() => {
     const canvas = canvasRef.current;
     const core = coreRef.current;
@@ -20,6 +25,7 @@ export function usePourInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       if (event.button !== 0 || !event.isPrimary || pointer !== null) return;
       event.stopImmediatePropagation();
       event.preventDefault();
+      if (mode === 'bidon') { core.placeBidon?.(...ndc(event)); return; }
       pointer = event.pointerId;
       canvas.setPointerCapture(pointer);
       core.pourFuel?.(...ndc(event), true);
@@ -52,5 +58,5 @@ export function usePourInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       core.showPourZone?.(false);
       core.endPour?.();
     };
-  }, [canvasRef, coreRef, active, ready]);
+  }, [canvasRef, coreRef, active, mode, ready]);
 }

@@ -12,6 +12,8 @@ export const TRAIL_MAX_POINTS = 96;
 export const TRAIL_BURN_SECONDS = 3.2;
 /** Seconds a burning puddle takes to light its neighbours. */
 export const TRAIL_SPREAD_SECONDS = 0.07;
+/** Puddles closer than this (× h) touch: the fire crosses between strokes. */
+export const TRAIL_TOUCH = 0.04;
 /** Longest run of puddles one capsule may cover. */
 const RUN_POINTS = 6;
 
@@ -82,13 +84,18 @@ export class FuelTrail {
         if (s.point[1] <= h * 0.35 && floorDistance(p, s) <= s.radius) { p.state = 1; p.burn = 0; changed = true; break; }
       }
     }
-    // The front: a puddle burning long enough lights its stroke neighbours.
+    // The front: a puddle burning long enough lights its stroke neighbours and
+    // any wet puddle it touches, so crossing or joined strokes carry the fire
+    // (at most 96², bounded).
+    const touch = h * TRAIL_TOUCH;
     for (let i = 0; i < points.length; i += 1) {
       const p = points[i];
       if (p.state !== 1 || p.burn < TRAIL_SPREAD_SECONDS) continue;
-      for (const j of [i - 1, i + 1]) {
+      for (let j = 0; j < points.length; j += 1) {
         const q = points[j];
-        if (q && q.stroke === p.stroke && q.state === 0) { q.state = 1; q.burn = -dt; changed = true; }
+        if (q.state !== 0) continue;
+        const linked = (j === i - 1 || j === i + 1) && q.stroke === p.stroke;
+        if (linked || Math.hypot(q.x - p.x, q.z - p.z) <= touch) { q.state = 1; q.burn = -dt; changed = true; }
       }
     }
     for (const p of points) {

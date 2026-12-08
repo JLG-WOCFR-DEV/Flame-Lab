@@ -584,6 +584,7 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 @media (max-width: 640px) { .ambience .field-trigger span { display: none; } }
 
 .workshop-row { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.workshop-row--three { grid-template-columns: 1.3fr 1fr auto; }
 .workshop-row button { min-height: 44px; padding: 0 12px; border-radius: 12px; background: rgb(255 255 255 / 6%); font-size: 12px; font-weight: 600; }
 .workshop-pour.is-on { color: #1b0d05; background: linear-gradient(135deg, #ffd36b, #ff8a2b); box-shadow: 0 0 18px rgb(255 150 50 / 40%); }
 .workshop-props { display: grid; gap: 6px; }

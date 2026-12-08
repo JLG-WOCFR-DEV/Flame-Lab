@@ -10,7 +10,7 @@ import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
 import { createCoreHost, createStudioEngine } from './coreHost.ts';
 import { applyParameter, type ParameterDescriptor } from './parameters.ts';
 import { useToolInput } from './useToolInput.ts';
-import { usePourInput } from './usePourInput.ts';
+import { usePourInput, type FloorMode } from './usePourInput.ts';
 import { useFirstPersonInput } from './useFirstPersonInput.ts';
 import { useGrimoireInput } from './useGrimoireInput.ts';
 import type { SpellId } from '../core/spells/grimoire.ts';
@@ -492,10 +492,10 @@ export function useFlameStudio() {
       canvas.removeEventListener('wheel', stopSpectacle, true);
     };
   }, [attempt, grimoireActive, shortcutsEnabled, stopSpectacle]);
-  const [pouringRequest, setPouring] = useState(false);
-  const pouring = pouringRequest && !grimoireActive && !firstPerson;
-  useToolInput(canvasRef, coreRef, tool, ready, setToolNotice, !grimoireActive && !pouring);
-  usePourInput(canvasRef, coreRef, pouring, ready);
+  const [floorRequest, setFloorMode] = useState<FloorMode | null>(null);
+  const floorMode = grimoireActive || firstPerson ? null : floorRequest;
+  useToolInput(canvasRef, coreRef, tool, ready, setToolNotice, !grimoireActive && floorMode === null);
+  usePourInput(canvasRef, coreRef, floorMode, ready);
   const savePilot = useEffectEvent((lit: boolean) => saveToolSettings({ carriedPilot: lit }));
   useFirstPersonInput(canvasRef, coreRef, tool, ready, setToolNotice, savePilot);
   // C73: the panel shows refusals only; every message still reaches the live region.
@@ -1033,7 +1033,7 @@ export function useFlameStudio() {
   const snapshotDocument = () => documentWithCamera(documentRef.current, cameraWatchRef.current?.peek());
   return { saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice, historyNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     spectacleAvailable, spectacleCue, toggleSpectacle, pyroVj, authoredWind: sceneDocument.flow.wind ?? preset.flow.wind ?? DEFAULT_FLOW.wind,
-    paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, pouring, setPouring,
+    paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, floorMode, setFloorMode,
     history: historyView, undo: () => { void moveHistory('undo'); }, redo: () => { void moveHistory('redo'); },
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     windOrientation: sceneDocument.windOrientation, changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };

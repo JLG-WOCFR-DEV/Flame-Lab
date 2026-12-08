@@ -194,10 +194,13 @@ export interface FlameEngine {
   showPourZone?(on: boolean): void;
   clearFuelTrail?(): void;
   /** Reactive props by the fire: canister, glass bell, steel plate (TSL only, visual). */
+  /** Put a canister on the floor under the pointer; false when off the floor or three stand. */
+  placeBidon?(ndcX: number, ndcY: number): boolean;
   setReactiveProp?(id: import('../sim/reactiveProps.ts').ReactivePropId, on: boolean): void;
   readonly workshop?: {
     puddles: number; burning: number; full: boolean;
-    bidon: 'absent' | 'present' | 'burst'; bidonHeat: number;
+    /** Canisters standing (0–3) and the hottest one's heat (0–1). */
+    bidons: number; bidonHeat: number;
     cloche: 'absent' | 'present' | 'lifting'; smother: number;
     plaque: 'absent' | 'present'; plateHeat: number;
   };

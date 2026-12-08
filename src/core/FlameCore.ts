@@ -313,7 +313,7 @@ export class FlameCore implements FlameEngine {
     floor.name = 'core/floor';
     this.floorMesh = floor;
     this.scene.add(floor);
-    this.ambience = new Ambience(this.scene, floor);
+    this.ambience = new Ambience(this.scene, floor, this.weather);
     this.scene.add(this.weather.mesh, this.weatherSteam.group);
     this.scene.add(this.trailMesh.group, this.trailMesh.zone, this.reactiveMeshes.group);
     this.scene.add(this.hemisphereLight);
@@ -958,6 +958,8 @@ export class FlameCore implements FlameEngine {
     const [fx, fy, fz] = this.fireCenter();
     const fire = Math.min(1.5, this.metrics.activity.fire);
     weather.fire.value.set(fx, fy + this.preset.worldHeight * 0.15, fz, fire);
+    const wind = this.solver.effectiveWind;
+    weather.setWind([wind[0], wind[1], wind[2]]);
     weather.fireColor.value.copy(this.fireLight.color);
     this.weatherPuffClock += dt;
     const every = weather.id === 'pluie' ? 0.12 : 0.3;
@@ -978,12 +980,13 @@ export class FlameCore implements FlameEngine {
     const base = this.fireBase();
     const trail = this.trail, reactive = this.reactive;
     // Reactive props first: a burst plays through the pyro session this very step.
-    let boost = 0;
-    if (trail && reactive?.state.bidon === 'present') {
-      const at = reactive.layout(base, h).bidon;
-      for (const p of trail.points) if (p.state === 1 && Math.hypot(p.x - at[0], p.z - at[2]) < h * 0.1) boost += 0.5;
-    }
-    const props = reactive ? reactive.update(dt, this.metrics.activity.fire, base, h, Math.max(0, room), Math.min(2, boost)) : null;
+    // Burning gasoline at a canister's foot heats it too (bounded: 96 puddles × 3 canisters).
+    const heatAt = trail && trail.burning > 0 ? (x: number, z: number) => {
+      let boost = 0;
+      for (const p of trail.points) if (p.state === 1 && Math.hypot(p.x - x, p.z - z) < h * 0.1) boost += 0.5;
+      return Math.min(2, boost);
+    } : undefined;
+    const props = reactive ? reactive.update(dt, this.metrics.activity.fire, base, h, Math.max(0, room), heatAt) : null;
     if (props?.event) {
       const event = props.event;
       const point: Vec3 = event.kind === 'backdraft' ? [c[0], c[1] + h * 0.12, c[2]] : event.point;
@@ -1062,7 +1065,7 @@ export class FlameCore implements FlameEngine {
     if (this.disposed || this.warming || !this.reactive) return;
     const base = this.fireBase();
     const yaw = Math.atan2(this.camera.position.x - base[0], this.camera.position.z - base[2]);
-    const event = this.reactive.set(id, on, yaw);
+    const event = this.reactive.set(id, on, yaw, base, this.preset.worldHeight);
     if (event?.kind === 'backdraft') {
       const c = this.fireCenter(), h = this.preset.worldHeight;
       this.detonate([c[0], c[1] + h * 0.12, c[2]]);
@@ -1071,12 +1074,21 @@ export class FlameCore implements FlameEngine {
     }
   }
 
+  /** Put a canister on the floor under the pointer (three at most, inside the domain). */
+  placeBidon(ndcX: number, ndcY: number): boolean {
+    if (this.disposed || this.warming || this.view || !this.reactive) return false;
+    const point = this.pickFloor(ndcX, ndcY);
+    if (!point) return false;
+    const yaw = Math.atan2(this.camera.position.x - point[0], this.camera.position.z - point[2]);
+    return this.reactive.placeBidon(point, this.preset.worldHeight, yaw);
+  }
+
   /** CPU snapshot for the workshop panel (no GPU state). */
   get workshop(): NonNullable<FlameEngine['workshop']> {
     const t = this.trail, r = this.reactive?.state;
     return {
       puddles: t?.points.length ?? 0, burning: t?.burning ?? 0, full: (t?.points.length ?? 0) >= 96,
-      bidon: r?.bidon ?? 'absent', bidonHeat: r?.bidonHeat ?? 0,
+      bidons: r?.bidons.length ?? 0, bidonHeat: r?.bidons.reduce((m, b) => Math.max(m, b.heat), 0) ?? 0,
       cloche: r?.cloche ?? 'absent', smother: r?.smother ?? 0,
       plaque: r?.plaque ?? 'absent', plateHeat: r?.plateHeat ?? 0,
     };

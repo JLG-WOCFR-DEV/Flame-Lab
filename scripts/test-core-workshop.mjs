@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FuelTrail, TRAIL_BURN_SECONDS, TRAIL_MAX_POINTS, TRAIL_SPREAD_SECONDS, intensity } from '../src/core/sim/fuelTrail.ts';
-import { BIDON_SECONDS, CLOCHE_SECONDS, LIFT_SECONDS, ReactiveProps, reactiveLayout } from '../src/core/sim/reactiveProps.ts';
+import { BIDON_SECONDS, CHAIN_REACH, CLOCHE_SECONDS, LIFT_SECONDS, MAX_BIDONS, ReactiveProps, reactiveLayout } from '../src/core/sim/reactiveProps.ts';
 
 const h = 2, dt = 1 / 60;
 const line = (trail, from, to, start = true) => {
@@ -27,12 +27,12 @@ test('pouring fills gaps, opens strokes and stays bounded', () => {
   assert.equal(trail.points.length, 0);
 });
 
-test('the front runs along its stroke, not across, then burns out', () => {
+test('the front runs along its stroke, skips a distant one, then burns out', () => {
   const trail = new FuelTrail();
   line(trail, 0, 1);
   trail.end();
   line(trail, 0, 1, true);
-  for (const p of trail.points.slice(trail.points.findIndex(q => q.stroke !== trail.points[0].stroke))) p.z = 0.03; // second stroke alongside
+  for (const p of trail.points.slice(trail.points.findIndex(q => q.stroke !== trail.points[0].stroke))) p.z = 0.4; // second stroke apart
   const first = trail.points.filter(p => p.stroke === trail.points[0].stroke).length;
   const sources = [{ point: [0, 0, -0.01], radius: 0.01 }];
   trail.update(dt, sources, h, 6);
@@ -43,6 +43,23 @@ test('the front runs along its stroke, not across, then burns out', () => {
   assert.ok(trail.points.slice(first).every(p => p.state === 0), 'le second trait reste mouillé');
   for (let i = 0; i < (TRAIL_BURN_SECONDS + 1) / dt; i += 1) trail.update(dt, [], h, 6);
   assert.ok(trail.points.slice(0, first).every(p => p.state === 2), 'tout le trait finit consumé');
+});
+
+test('the fire crosses to a stroke that touches the burning one', () => {
+  const trail = new FuelTrail();
+  line(trail, 0, 1);
+  trail.end();
+  trail.pour([0.5, 0, -0.5], h, true);
+  trail.pour([0.5, 0, 0.5], h, false); // crosses the first at x = 0.5
+  trail.end();
+  trail.pour([2, 0, 2], h, true);
+  trail.pour([2.4, 0, 2], h, false); // far away
+  trail.update(dt, [{ point: [0, 0, 0], radius: 0.01 }], h, 6);
+  for (let i = 0; i < 3 / dt; i += 1) trail.update(dt, [], h, 6);
+  const strokes = [...new Set(trail.points.map(p => p.stroke))];
+  const lit = s => trail.points.filter(p => p.stroke === s).every(p => p.state !== 0);
+  assert.ok(lit(strokes[0]) && lit(strokes[1]), 'la croix brûle entièrement');
+  assert.ok(!lit(strokes[2]), 'le trait éloigné reste mouillé');
 });
 
 test('brushes are bounded capsules on the floor, finite, at most room', () => {
@@ -63,24 +80,48 @@ test('brushes are bounded capsules on the floor, finite, at most room', () => {
   assert.equal(intensity(1), 1);
 });
 
-test('canister heats by the fire, faster on burning gasoline, then bursts once', () => {
+test('canisters heat by the fire, faster on burning gasoline, then burst once', () => {
   const props = new ReactiveProps();
-  props.set('bidon', true);
+  props.set('bidon', true, 0, [0, 0, 0], h);
+  assert.equal(props.state.bidons.length, 1);
   let t = 0, event = null;
   while (!event && t < 20) { event = props.update(dt, 1, [0, 0, 0], h, 4).event; t += dt; }
   assert.equal(event?.kind, 'explosion');
   assert.ok(Math.abs(t - BIDON_SECONDS) < 0.1, `éclate en ${t.toFixed(2)} s`);
-  assert.equal(props.state.bidon, 'burst');
+  assert.equal(props.state.bidons.length, 0, 'le bidon éclaté disparaît');
   assert.equal(props.update(dt, 1, [0, 0, 0], h, 4).event, null, 'un seul éclatement');
   const boosted = new ReactiveProps();
-  boosted.set('bidon', true);
+  boosted.set('bidon', true, 0, [0, 0, 0], h);
   t = 0; event = null;
-  while (!event && t < 20) { event = boosted.update(dt, 1, [0, 0, 0], h, 4, 1).event; t += dt; }
+  while (!event && t < 20) { event = boosted.update(dt, 1, [0, 0, 0], h, 4, () => 1).event; t += dt; }
   assert.ok(t < BIDON_SECONDS * 0.6, 'l’essence en feu au pied accélère');
   const cold = new ReactiveProps();
-  cold.set('bidon', true);
+  cold.set('bidon', true, 0, [0, 0, 0], h);
   for (let i = 0; i < 600; i += 1) cold.update(dt, 0, [0, 0, 0], h, 4);
-  assert.equal(cold.state.bidonHeat, 0, 'sans feu il ne chauffe pas');
+  assert.equal(cold.state.bidons[0].heat, 0, 'sans feu il ne chauffe pas');
+  const far = new ReactiveProps();
+  assert.ok(far.placeBidon([h * 0.9, 0, 0], h));
+  for (let i = 0; i < 600; i += 1) far.update(dt, 1, [0, 0, 0], h, 4);
+  assert.equal(far.state.bidons[0].heat, 0, 'loin du feu il reste froid');
+});
+
+test('three canisters at most, placed apart, and a burst sets off its neighbours', () => {
+  const props = new ReactiveProps();
+  for (let n = 0; n < 5; n += 1) props.set('bidon', true, 0, [0, 0, 0], h);
+  assert.equal(props.state.bidons.length, MAX_BIDONS);
+  assert.equal(props.placeBidon([0, 0, 0], h), false, 'plein');
+  props.set('bidon', false);
+  assert.equal(props.state.bidons.length, 0);
+  assert.ok(props.placeBidon([h * 0.2, 0, 0], h));
+  assert.equal(props.placeBidon([h * 0.21, 0, 0], h), false, 'trop près');
+  assert.ok(props.placeBidon([h * 0.5, 0, 0], h)); // out of the fire's reach, within chain reach
+  assert.ok(props.placeBidon([h * 2, 0, 0], h)); // out of both
+  const events = [];
+  for (let i = 0; i < 10 / dt; i += 1) { const e = props.update(dt, 1, [0, 0, 0], h, 4).event; if (e) events.push(e); }
+  assert.equal(events.length, 2, 'le premier puis son voisin');
+  assert.ok(events[1].point[0] > events[0].point[0]);
+  assert.equal(props.state.bidons.length, 1, 'le bidon éloigné tient');
+  assert.ok(CHAIN_REACH * h > h * 0.3);
 });
 
 test('the bell smothers with one quench brush and flares back when lifted', () => {
@@ -114,5 +155,5 @@ test('the plate glows toward yellow in the fire and cools down; layout scales wi
   assert.equal(props.state.plaque, 'absent');
   const a = reactiveLayout([0, 0, 0], 1), b = reactiveLayout([0, 0, 0], 2);
   assert.equal(b.clocheRadius, 2 * a.clocheRadius);
-  assert.equal(b.bidon[0], 2 * a.bidon[0]);
+  assert.equal(b.plaque[0], 2 * a.plaque[0]);
 });

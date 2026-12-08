@@ -1,18 +1,24 @@
 /**
  * Meshes of the gasoline trail and of the reactive props (no simulation
  * effect; the CPU state in sim/fuelTrail.ts and sim/reactiveProps.ts drives
- * them). Two instanced disc layers for the puddles (sheen, then additive glow),
- * a jerrycan, a glass bell and a steel plate lit by the scene and the fire rim.
+ * them). Two instanced disc layers for the puddles (sheen with a soft, ragged
+ * edge so neighbours merge into one wet streak, then additive glow), up to
+ * three jerrycans, a glass bell and a steel plate whose face glows hottest
+ * where the flame licks it, lit by the scene and the fire rim.
  */
 import * as THREE from 'three/webgpu';
+import { atan, clamp, exp, float, instanceIndex, length, mix, positionGeometry, sin, smoothstep, step, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { TRAIL_MAX_POINTS, intensity, type FuelTrail } from '../sim/fuelTrail.ts';
-import { reactiveLayout, type ReactiveState } from '../sim/reactiveProps.ts';
+import { MAX_BIDONS, reactiveLayout, type ReactiveState } from '../sim/reactiveProps.ts';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- TSL node typing, as in the other render files.
+type Node = any;
 import type { Vec3 } from '../sim/emitters.ts';
 import { rimmed } from './guideProps.ts';
 
 export class TrailMesh {
   readonly group = new THREE.Group();
-  private readonly geometry = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
+  private readonly geometry = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2);
   private readonly baseMaterial = new THREE.MeshStandardNodeMaterial({ roughness: 0.04, metalness: 0.55, transparent: true, opacity: 0.92, depthWrite: false });
   private readonly glowMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   private readonly base = new THREE.InstancedMesh(this.geometry, this.baseMaterial, TRAIL_MAX_POINTS);
@@ -33,6 +39,14 @@ export class TrailMesh {
     this.zone.frustumCulled = false;
     this.base.renderOrder = 1;
     this.glow.renderOrder = 2;
+    // Soft, ragged rim (per-instance phase): overlapping discs read as one puddle.
+    const centred = (uv() as Node).sub(vec2(0.5, 0.5));
+    const r = (length(centred) as Node).mul(2);
+    const angle = atan(centred.y, centred.x) as Node;
+    const seed = float(instanceIndex as Node).mul(1.7);
+    const ragged = sin(angle.mul(5).add(seed)).mul(0.08).add(sin(angle.mul(9).add(seed.mul(0.37))).mul(0.05));
+    this.baseMaterial.opacityNode = float(0.9).mul(smoothstep(1, 0.55, r.add(ragged)));
+    this.glowMaterial.opacityNode = (smoothstep(1, 0, r.add(ragged.mul(0.6))) as Node).pow(1.6);
   }
 
   update(trail: FuelTrail, h: number, time: number): void {
@@ -47,7 +61,7 @@ export class TrailMesh {
       if (layout) {
         pose.position.set(p.x, h * 0.0015 + i * 1e-6, p.z);
         pose.rotation.set(0, i * 2.4, 0);
-        pose.scale.set(h * 0.034 * wobble, 1, h * 0.027 * wobble);
+        pose.scale.set(h * 0.04 * wobble, 1, h * 0.032 * wobble);
         pose.updateMatrix();
         this.base.setMatrixAt(i, pose.matrix);
         pose.position.y += h * 0.0008;
@@ -105,13 +119,15 @@ function glowColor(t: number, out: THREE.Color): THREE.Color {
 
 export class ReactiveMeshes {
   readonly group = new THREE.Group();
-  private readonly bidon = new THREE.Group();
+  private readonly bidons: THREE.Group[] = [];
+  private readonly paints: THREE.MeshStandardNodeMaterial[] = [];
   private readonly cloche = new THREE.Group();
   private readonly plaque = new THREE.Group();
-  private readonly bidonPaint = new THREE.MeshStandardNodeMaterial({ color: 0xb3201a, roughness: 0.38, metalness: 0.45 });
   private readonly glass = rimmed({ color: 0xcfe6ee, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
   private readonly steel = rimmed({ color: 0x3d3f43, roughness: 0.55, metalness: 0.8 });
-  private readonly glowSteel = new THREE.MeshStandardNodeMaterial({ color: 0x26272a, roughness: 0.72, metalness: 0.45 });
+  /** Plate face: dark mill-scale steel; its glow is a TSL map of `plateHeat`. */
+  private readonly glowSteel = new THREE.MeshStandardNodeMaterial({ color: 0x17181b, roughness: 0.78, metalness: 0.35 });
+  private readonly plateHeat = uniform(0);
   private readonly materials: THREE.Material[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly color = new THREE.Color();
@@ -120,19 +136,31 @@ export class ReactiveMeshes {
     this.group.name = 'core/objets-reactifs';
     const dark = rimmed({ color: 0x1d1e21, roughness: 0.5, metalness: 0.5 });
     const brass = rimmed({ color: 0xc49a45, roughness: 0.3, metalness: 0.9 });
-    this.materials.push(this.bidonPaint, this.glass, this.steel, this.glowSteel, dark, brass);
-    const add = (parent: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material) => {
-      this.geometries.push(geometry);
+    this.materials.push(this.glass, this.steel, this.glowSteel, dark, brass);
+    const add = (parent: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material, own = true) => {
+      if (own) this.geometries.push(geometry);
       const mesh = new THREE.Mesh(geometry, material);
       parent.add(mesh);
       return mesh;
     };
-    // Jerrycan, 1 unit = its height; base on the floor.
-    add(this.bidon, new THREE.BoxGeometry(0.68, 0.86, 0.42).translate(0, 0.43, 0), this.bidonPaint);
-    add(this.bidon, new THREE.BoxGeometry(0.5, 0.06, 0.44).translate(0, 0.6, 0), dark);
-    add(this.bidon, new THREE.TorusGeometry(0.11, 0.035, 8, 20, Math.PI).translate(-0.12, 0.86, 0), this.bidonPaint);
-    add(this.bidon, new THREE.CylinderGeometry(0.07, 0.07, 0.12, 16).rotateZ(-0.5).translate(0.26, 0.92, 0), brass);
-    add(this.bidon, new THREE.BoxGeometry(0.69, 0.04, 0.3).translate(0, 0.25, 0), dark);
+    // Jerrycans, 1 unit = height; base on the floor. Shared geometry, own paint (heat glow).
+    const can = [
+      new THREE.BoxGeometry(0.68, 0.86, 0.42).translate(0, 0.43, 0),
+      new THREE.BoxGeometry(0.5, 0.06, 0.44).translate(0, 0.6, 0),
+      new THREE.TorusGeometry(0.11, 0.035, 8, 20, Math.PI).translate(-0.12, 0.86, 0),
+      new THREE.CylinderGeometry(0.07, 0.07, 0.12, 16).rotateZ(-0.5).translate(0.26, 0.92, 0),
+      new THREE.BoxGeometry(0.69, 0.04, 0.3).translate(0, 0.25, 0),
+    ];
+    this.geometries.push(...can);
+    for (let i = 0; i < MAX_BIDONS; i += 1) {
+      const paint = new THREE.MeshStandardNodeMaterial({ color: 0xb3201a, roughness: 0.38, metalness: 0.45 });
+      this.materials.push(paint);
+      this.paints.push(paint);
+      const group = new THREE.Group();
+      group.name = `core/bidon-${i}`;
+      [paint, dark, paint, brass, dark].forEach((material, k) => add(group, can[k], material, false));
+      this.bidons.push(group);
+    }
     // Bell, 1 unit = its height; radius 0.48.
     const profile: THREE.Vector2[] = [];
     for (let i = 0; i <= 16; i += 1) {
@@ -143,30 +171,41 @@ export class ReactiveMeshes {
     add(this.cloche, new THREE.CylinderGeometry(0.48, 0.48, 0.52, 40, 1, true).translate(0, 0.26, 0), this.glass);
     add(this.cloche, new THREE.SphereGeometry(0.06, 16, 10).translate(0, 0.96, 0), brass);
     add(this.cloche, new THREE.TorusGeometry(0.49, 0.012, 8, 48).rotateX(Math.PI / 2).translate(0, 0.01, 0), brass);
-    // Plate, 1 unit = its height; thin along X, two feet.
-    add(this.plaque, new THREE.BoxGeometry(0.04, 1, 0.86).translate(0, 0.54, 0), this.glowSteel);
+    // Plate, 1 unit = its height; thin along X (its +X face looks at the fire), two feet.
+    add(this.plaque, new THREE.BoxGeometry(0.04, 1, 0.86, 1, 24, 20).translate(0, 0.54, 0), this.glowSteel);
     add(this.plaque, new THREE.BoxGeometry(0.3, 0.04, 0.06).translate(0, 0.02, 0.36), this.steel);
     add(this.plaque, new THREE.BoxGeometry(0.3, 0.04, 0.06).translate(0, 0.02, -0.36), this.steel);
     add(this.plaque, new THREE.BoxGeometry(0.03, 0.08, 0.06).translate(0, 0.07, 0.36), this.steel);
     add(this.plaque, new THREE.BoxGeometry(0.03, 0.08, 0.06).translate(0, 0.07, -0.36), this.steel);
-    for (const g of [this.bidon, this.cloche, this.plaque]) { g.visible = false; this.group.add(g); }
+    // Hottest low and central on the fire side, cooler at the edges and on the back:
+    // black, cherry red, orange, then yellow as the plate soaks up heat.
+    const p = positionGeometry as Node;
+    const spot = exp(p.y.sub(0.38).pow(2).div(0.07).add(p.z.pow(2).div(0.1)).negate()) as Node;
+    const face = mix(float(0.7), float(1), step(0, p.x)) as Node;
+    const t = clamp((this.plateHeat as unknown as Node).mul(float(0.3).add(spot.mul(1.05))).mul(face).mul(1.25), 0, 1) as Node;
+    const cherry = mix(vec3(0, 0, 0), vec3(0.55, 0.025, 0.0), smoothstep(0.18, 0.45, t));
+    const orange = mix(cherry, vec3(1.35, 0.36, 0.03), smoothstep(0.45, 0.75, t));
+    this.glowSteel.emissiveNode = mix(orange, vec3(1.75, 1.1, 0.38), smoothstep(0.78, 1, t));
+    for (const g of [...this.bidons, this.cloche, this.plaque]) { g.visible = false; this.group.add(g); }
     this.cloche.renderOrder = 3;
   }
 
   update(state: ReactiveState, c: Vec3, h: number, time: number): void {
-    const layout = reactiveLayout(c, h, state.bidonYaw, state.plaqueYaw);
-    const bidon = state.bidon === 'present';
-    this.bidon.visible = bidon;
-    if (bidon) {
-      const heat = state.bidonHeat;
+    const layout = reactiveLayout(c, h, state.plaqueYaw);
+    this.bidons.forEach((group, i) => {
+      const b = state.bidons[i];
+      group.visible = Boolean(b);
+      if (!b) return;
+      const heat = b.heat;
       const swell = 1 + 0.12 * heat ** 2;
       const shake = heat > 0.7 ? (heat - 0.7) * 0.04 * h : 0;
-      this.bidon.position.set(layout.bidon[0] + shake * Math.sin(time * 61), 0, layout.bidon[2] + shake * Math.cos(time * 47));
-      this.bidon.rotation.set(0, layout.bidonYaw - 0.6, 0);
-      this.bidon.scale.set(layout.bidonSize[0] / 0.68 * swell, layout.bidonSize[1], layout.bidonSize[2] / 0.42 * swell);
-      this.bidonPaint.color.setRGB(0.7 - 0.45 * heat, 0.12 - 0.08 * heat, 0.1 - 0.07 * heat);
-      this.bidonPaint.emissive.copy(glowColor(heat * 0.8, this.color)).multiplyScalar(0.55);
-    }
+      group.position.set(b.x + shake * Math.sin(time * 61 + i), 0, b.z + shake * Math.cos(time * 47 + i));
+      group.rotation.set(0, b.yaw - 0.6 + i * 0.9, 0);
+      group.scale.set(layout.bidonSize[0] / 0.68 * swell, layout.bidonSize[1], layout.bidonSize[2] / 0.42 * swell);
+      const paint = this.paints[i];
+      paint.color.setRGB(0.7 - 0.45 * heat, 0.12 - 0.08 * heat, 0.1 - 0.07 * heat);
+      paint.emissive.copy(glowColor(heat * 0.8, this.color)).multiplyScalar(0.55);
+    });
     const cloche = state.cloche !== 'absent';
     this.cloche.visible = cloche;
     if (cloche) {
@@ -184,10 +223,9 @@ export class ReactiveMeshes {
       this.plaque.position.set(layout.plaque[0], 0, layout.plaque[2]);
       this.plaque.rotation.set(0, layout.plaqueTurn, 0);
       this.plaque.scale.set(layout.plaqueSize[1], layout.plaqueSize[1], layout.plaqueSize[2] / 0.86);
-      glowColor(state.plateHeat, this.glowSteel.emissive);
-      this.glowSteel.emissiveIntensity = 1;
+      this.plateHeat.value = state.plateHeat;
     }
-    this.group.visible = bidon || cloche || plaque;
+    this.group.visible = state.bidons.length > 0 || cloche || plaque;
   }
 
   dispose(): void {

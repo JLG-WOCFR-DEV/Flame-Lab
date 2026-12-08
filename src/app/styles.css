@@ -409,11 +409,11 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
 
 /* Verre dépoli inspiré de Fluid Simulation TSL : flou, translucidité, grands arrondis. */
 :root {
-  --glass: rgb(18 17 22 / 62%);
-  --glass-strong: rgb(18 17 22 / 80%);
+  --glass: rgb(16 15 20 / 70%);
+  --glass-strong: rgb(16 15 20 / 86%);
   --glass-edge: rgb(255 255 255 / 13%);
   --glass-hover: rgb(255 255 255 / 8%);
-  --glass-blur: blur(20px) saturate(160%);
+  --glass-blur: blur(22px) saturate(140%) brightness(0.55);
 }
 .surface, .wordmark, .scene-status--error {
   background: var(--glass);
@@ -550,3 +550,10 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
   .header-controls .export-menu summary span { display: none; }
   .speed-strip input { width: 110px; }
 }
+
+/* Legibility over a near-white flame: the glass darkens what it blurs, text keeps a soft dark halo. */
+.surface, .tool-help, .action-notice, .field-legend, .wet-fire-notice p, .speed-strip, .cinema-toggle { text-shadow: 0 1px 2px rgb(0 0 0 / 55%); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --glass: rgb(16 15 20 / 92%); --glass-strong: rgb(16 15 20 / 96%); }
+}
+.field-dot { width: 10px; height: 10px; border-radius: 50%; }

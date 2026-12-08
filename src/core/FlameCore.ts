@@ -20,6 +20,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
 import { FireFieldLight, registerFireFieldLight } from './render/FireFieldLight.ts';
+import { createFanProp, createFlowArrows, createJetTrail, createLanceProp, guideRim, placeJetTrail } from './render/guideProps.ts';
 import { FlameEmbers } from './embers/FlameEmbers.ts';
 import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createGridSpec, type GridTier } from './sim/gridSpec.ts';
 import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type Vec3 } from './sim/emitters.ts';
@@ -151,6 +152,9 @@ export class FlameCore implements FlameEngine {
   /** Visible lance and wind fan: guide meshes only, placed on the CPU from the aim and the wind. */
   private readonly lanceProp = createLanceProp();
   private readonly fanProp = createFanProp();
+  private readonly jetTrail = createJetTrail();
+  private flowArrows: ReturnType<typeof createFlowArrows> | null = null;
+  private readonly flowRef = { value: 1 };
   private propClock = 0;
   private fieldView: FieldView = 0;
   private fieldScale = 1;
@@ -158,6 +162,7 @@ export class FlameCore implements FlameEngine {
   private readonly propRight = new THREE.Vector3();
   private readonly propUp = new THREE.Vector3();
   private readonly propToward = new THREE.Vector3();
+  private readonly jetStart = new THREE.Vector3();
   private readonly propNozzle: MutableVec3 = [0, 0, 0];
   private readonly propAim: MutableVec3 = [1, 0, 0];
   private readonly lookPoint = new THREE.Vector3();
@@ -293,7 +298,7 @@ export class FlameCore implements FlameEngine {
     this.scene.add(this.propGroup);
     this.lanceProp.visible = false;
     this.fanProp.visible = false;
-    this.scene.add(this.lanceProp, this.fanProp);
+    this.scene.add(this.lanceProp, this.fanProp, this.jetTrail);
     registerFireFieldLight(renderer);
 
     this.metrics = {
@@ -441,6 +446,7 @@ export class FlameCore implements FlameEngine {
     this.coalBed?.dispose();
     this.fireSteam?.dispose();
     this.waterSpray?.mesh.dispose();
+    this.dropFlowArrows();
     this.volume.dispose();
     // C125: the field light holds no GPU resource of its own (its field went with the volume).
     if (this.fireField) this.scene.remove(this.fireField);
@@ -843,14 +849,26 @@ export class FlameCore implements FlameEngine {
     if (this.paused) this.renderFrame();
   }
 
+  private dropFlowArrows(): void {
+    if (!this.flowArrows) return;
+    this.scene.remove(this.flowArrows.mesh);
+    this.flowArrows.dispose();
+    this.flowArrows = null;
+  }
+
   /** Field view uniforms; references scale with the recipe's height (visual, not calibrated). */
   private applyFieldView(): void {
     const volume = this.volume;
     if (!volume) return;
     const h = this.preset.worldHeight;
     const speed = h * 1.2;
-    volume.debugField.value = this.fieldView;
-    volume.debugScale.value = this.fieldScale;
+    volume.debugField.value = this.fieldView ?? 0;
+    if (this.flowRef) this.flowRef.value = speed;
+    if (this.fieldView === 5 && !this.flowArrows && this.solver) {
+      this.flowArrows = createFlowArrows(this.solver, this.flowRef);
+      this.scene.add(this.flowArrows.mesh);
+    } else if (this.fieldView !== 5 && this.flowArrows) this.dropFlowArrows();
+    volume.debugScale.value = this.fieldScale ?? 1;
     (volume.debugRefs.value as THREE.Vector3).set(speed, speed / (h * 0.02), speed * h * 0.0005);
   }
 
@@ -1064,6 +1082,7 @@ export class FlameCore implements FlameEngine {
     this.playback?.stop();
     this.cancelExport('Planche annulée : la scène a changé.');
     this.warmupPromise = undefined;
+    this.dropFlowArrows();
     this.volume?.dispose();
     this.embers?.dispose();
     this.embers = null;
@@ -1553,29 +1572,27 @@ export class FlameCore implements FlameEngine {
     const h = this.preset.worldHeight;
     const aim = this.toolInput;
     lance.visible = !this.view && aim?.tool === 'lance';
+    this.jetTrail.visible = lance.visible;
+    // Rims catch the fire: colour × CPU light estimate (no readback).
+    guideRim.value.copy(this.fireLight.color).multiplyScalar(Math.min(1.2, 0.15 + this.metrics.activity.fire * 0.45));
     if (lance.visible && aim) {
-      // Held at the lower right of the view, a constant share of the screen,
-      // nozzle aimed at the jet's root; a light beam shows the line of fire.
+      // The jet starts at the aim point along the tool's own direction (tools.ts):
+      // the gun is held beside it, barrel parallel to the jet, and glowing dots
+      // trace the jet's path, straight out then rising with buoyancy.
       const [px, py, pz] = aim.point;
+      const [fx, fy, fz] = aim.cameraForward;
+      const dir = this.propToward.set(fx, Math.max(fy, 0) + 0.1, fz).normalize();
       const cam = this.camera.position;
       const distance = Math.max(1e-3, Math.hypot(px - cam.x, py - cam.y, pz - cam.z));
       const size = Math.min(distance * 0.42, h * 0.5);
       const right = this.propRight.setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
       const up = this.propUp.setFromMatrixColumn(this.camera.matrixWorld, 1).normalize();
-      const toward = this.propToward.set(px - cam.x, py - cam.y, pz - cam.z).divideScalar(distance);
-      // Nozzle a short way back from the target, toward the camera, right and below.
-      const back = size * 0.4, side = size * 0.3, drop = size * 0.18;
-      lance.position.set(
-        px - toward.x * back + right.x * side - up.x * drop,
-        py - toward.y * back + right.y * side - up.y * drop,
-        pz - toward.z * back + right.z * side - up.z * drop);
+      const side = size * 0.3, drop = size * 0.22, back = size * 0.12;
+      lance.position.set(px + right.x * side - up.x * drop - dir.x * back, py + right.y * side - up.y * drop - dir.y * back, pz + right.z * side - up.z * drop - dir.z * back);
       lance.scale.setScalar(size);
-      lance.lookAt(px, py, pz);
-      const reach = lance.position.distanceTo(this.propToward.set(px, py, pz)) / size;
-      const beam = lance.getObjectByName('core/lance-beam');
-      if (beam) beam.scale.set(1, 1, reach);
-      const target = lance.getObjectByName('core/lance-target');
-      if (target) target.position.z = reach;
+      lance.lookAt(lance.position.x + dir.x, lance.position.y + dir.y, lance.position.z + dir.z);
+      this.jetStart.set(px, py, pz);
+      placeJetTrail(this.jetTrail, this.jetStart, dir, h * 0.4, 0.35, Math.max(h * 0.008, size * 0.02), (now * 6) % 16);
       const tip = lance.getObjectByName('core/lance-pilot') as THREE.Mesh | undefined;
       const glow = tip?.material as THREE.MeshStandardNodeMaterial | undefined;
       if (glow) glow.emissiveIntensity = aim.active ? 6 : 1.5;
@@ -1718,76 +1735,6 @@ function createNozzleProp(): THREE.Group {
   ];
   for (const [geometry, material] of parts) group.add(new THREE.Mesh(geometry, material));
   group.children[2].name = 'core/carried-nozzle-tip';
-  return group;
-}
-
-/** Flamethrower guide, 1 unit = worldHeight; nozzle tip at the origin, body toward -Z. */
-function createLanceProp(): THREE.Group {
-  const group = new THREE.Group();
-  group.name = 'core/lance-prop';
-  const metal = new THREE.MeshStandardNodeMaterial({ color: 0xa9adb3, roughness: 0.35, metalness: 0.6 });
-  const dark = new THREE.MeshStandardNodeMaterial({ color: 0x24262a, roughness: 0.65, metalness: 0.3 });
-  const tank = new THREE.MeshStandardNodeMaterial({ color: 0xb2362a, roughness: 0.45, metalness: 0.35 });
-  const along = (geometry: THREE.BufferGeometry, z: number, y = 0) => geometry.rotateX(Math.PI / 2).translate(0, y, z);
-  const parts: [THREE.BufferGeometry, THREE.Material, string?][] = [
-    [along(new THREE.CylinderGeometry(0.009, 0.012, 0.2, 16), -0.1), metal],
-    [along(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 16), -0.004), dark],
-    [along(new THREE.CylinderGeometry(0.019, 0.019, 0.08, 18), -0.24), dark],
-    [along(new THREE.CylinderGeometry(0.004, 0.004, 0.17, 8), -0.12, -0.022), metal],
-    [new THREE.BoxGeometry(0.018, 0.06, 0.025).rotateX(-0.3).translate(0, -0.04, -0.23), dark],
-    [new THREE.BoxGeometry(0.016, 0.05, 0.022).rotateX(-0.3).translate(0, -0.035, -0.13), dark],
-    [along(new THREE.CylinderGeometry(0.032, 0.032, 0.15, 20), -0.27, -0.065), tank],
-    [new THREE.SphereGeometry(0.032, 16, 10).translate(0, -0.065, -0.195), tank],
-    [new THREE.TorusGeometry(0.011, 0.003, 8, 18), new THREE.MeshStandardNodeMaterial({ color: 0x6d7177, roughness: 0.4, metalness: 0.7, emissive: 0xff7a2a, emissiveIntensity: 1.5 }), 'core/lance-pilot'],
-  ];
-  for (const [geometry, material, name] of parts) {
-    const mesh = new THREE.Mesh(geometry, material);
-    if (name) mesh.name = name;
-    group.add(mesh);
-  }
-  // Line of fire, from the nozzle (z 0) to the target (z 1 before its per-frame stretch).
-  const glow = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(6, 2.6, 0.7), transparent: true, opacity: 0.85, depthWrite: false, depthTest: false, toneMapped: false });
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 1, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5), glow);
-  beam.name = 'core/lance-beam';
-  beam.renderOrder = 10;
-  group.add(beam);
-  const target = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.007, 8, 32), glow);
-  target.name = 'core/lance-target';
-  target.renderOrder = 10;
-  group.add(target);
-  return group;
-}
-
-/** Floor fan guide, 1 unit = scale; faces +Z (the wind), rotor spins about Z. */
-function createFanProp(): THREE.Group {
-  const group = new THREE.Group();
-  group.name = 'core/fan-prop';
-  const frame = new THREE.MeshStandardNodeMaterial({ color: 0xd9d4cc, roughness: 0.5, metalness: 0.2 });
-  const blade = new THREE.MeshStandardNodeMaterial({ color: 0x5f8fb0, roughness: 0.4, metalness: 0.1, side: THREE.DoubleSide });
-  const hubY = 0.62;
-  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, parent: THREE.Object3D = group) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    parent.add(mesh);
-    return mesh;
-  };
-  add(new THREE.CylinderGeometry(0.2, 0.24, 0.04, 28).translate(0, 0.02, 0), frame);
-  add(new THREE.CylinderGeometry(0.025, 0.03, hubY - 0.04, 12).translate(0, 0.04 + (hubY - 0.04) / 2, -0.06), frame);
-  add(new THREE.TorusGeometry(0.33, 0.012, 8, 48).translate(0, hubY, 0), frame);
-  add(new THREE.TorusGeometry(0.2, 0.006, 6, 40).translate(0, hubY, 0.03), frame);
-  for (let i = 0; i < 6; i += 1) {
-    const angle = (i / 6) * Math.PI * 2;
-    add(new THREE.BoxGeometry(0.006, 0.33, 0.006).translate(0, 0.165, 0.035).rotateZ(angle).translate(0, hubY, 0), frame);
-  }
-  add(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 20).rotateX(Math.PI / 2).translate(0, hubY, -0.07), frame);
-  const rotor = new THREE.Group();
-  rotor.name = 'core/fan-rotor';
-  rotor.position.set(0, hubY, 0);
-  group.add(rotor);
-  add(new THREE.SphereGeometry(0.05, 16, 10), frame, rotor);
-  for (let i = 0; i < 4; i += 1) {
-    const mesh = add(new THREE.BoxGeometry(0.11, 0.28, 0.008).translate(0, 0.17, 0), blade, rotor);
-    mesh.rotation.set(0, 0.45, (i / 4) * Math.PI * 2, 'ZYX');
-  }
   return group;
 }
 

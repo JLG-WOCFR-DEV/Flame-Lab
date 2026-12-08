@@ -117,7 +117,7 @@ try {
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.presetId), edited.preset);
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.renderParams.exposure), 3.25);
   closeCamera(await page.evaluate(() => window.__FLAME_CORE__.getCameraPose()), sharedDocument.camera);
-  if (!await page.locator('#panel-Rendu').isVisible()) await page.getByRole('button', { name: 'FPS, rendu, qualité et diagnostic' }).click();
+  if (!await page.locator('#graphics-settings').isVisible()) await page.getByRole('button', { name: 'FPS, rendu, qualité et diagnostic' }).click();
   await page.getByRole('combobox', { name: 'Qualité de la grille' }).selectOption('M'); await ready();
   const tiered = await scene();
   assert.equal(tiered.tier, 'M'); assert.deepEqual(tiered.render, edited.render); closeCamera(tiered.camera, sharedDocument.camera);

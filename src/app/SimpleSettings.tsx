@@ -69,21 +69,20 @@ function SimpleSlider({ id, label, position, onChange, onPreview, onCancel }: Sl
   </div>;
 }
 
-const sections = ['Rendu', 'Domaine', 'Vent', 'Outil'] as const;
+const sections = ['Flamme', 'Domaine', 'Vent', 'Outil'] as const;
 type InspectorSection = typeof sections[number];
 
-export function SimpleSettings({ profile, onProfile, fps, qualityControl, toolSelection, toolPanel, windPanel, wireControl, debugField, allowShrink, domainSize, domainScale, domainSteps, cellSize, onDomainAxis, onDomainScale, showGrid, onShowGrid, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
-  fps: number; qualityControl: React.ReactNode; toolSelection: number; toolPanel: React.ReactNode;
-  windPanel: React.ReactNode; wireControl: React.ReactNode; debugField: React.ReactNode; allowShrink?: boolean;
+export function SimpleSettings({ toolSelection, toolPanel, windPanel, wireControl, allowShrink, domainSize, domainScale, domainSteps, cellSize, onDomainAxis, onDomainScale, showGrid, onShowGrid, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+  toolSelection: number; toolPanel: React.ReactNode;
+  windPanel: React.ReactNode; wireControl: React.ReactNode; allowShrink?: boolean;
   domainSteps?: DomainSteps; cellSize?: number; onDomainAxis?: (axis: number, step: number) => void;
   domainSize?: readonly number[]; domainScale?: number; onDomainScale?: (scale: number) => void;
   showGrid?: boolean; onShowGrid?: (show: boolean) => void;
-  profile: RenderProfileId; onProfile: (profile: RenderProfileId) => void; showHud: boolean; onShowHud: (show: boolean) => void;
   disabled: boolean; positions: SimpleControlPositions; expertOpen: boolean;
   onReset: () => void; onOpenExpert: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [section, setSection] = useState<InspectorSection>('Rendu');
+  const [section, setSection] = useState<InspectorSection>('Flamme');
   useEffect(() => {
     if (toolSelection > 0) {
       setSection('Outil');
@@ -124,10 +123,6 @@ export function SimpleSettings({ profile, onProfile, fps, qualityControl, toolSe
       trigger.current?.focus();
     }
   }}>
-    <button type="button" className="hud surface" hidden={!showHud} title="Rendu, qualité et diagnostic" aria-label="FPS, rendu, qualité et diagnostic"
-      aria-expanded={open && section === 'Rendu'} aria-controls="simple-settings" onClick={() => { onCancel(); setSection('Rendu'); setOpen(!(open && section === 'Rendu')); }}>
-      {fps > 0 ? fps : '—'} fps
-    </button>
     <button type="button" className="wind-trigger surface" aria-label="Réglages du vent" title="Vent et rafales"
       aria-expanded={open && section === 'Vent'} aria-controls="simple-settings" onClick={() => { onCancel(); setSection('Vent'); setOpen(!(open && section === 'Vent')); }}>
       <Icon name="souffle" size={20} />
@@ -154,18 +149,8 @@ export function SimpleSettings({ profile, onProfile, fps, qualityControl, toolSe
             document.getElementById(`tab-${next}`)?.focus();
           }}>{name}</button>)}
       </div>
-      <div className="inspector-body" role="tabpanel" id="panel-Rendu" aria-labelledby="tab-Rendu" hidden={section !== 'Rendu'}>
-        <label className="profile-setting">Profil de rendu
-          <select value={profile} disabled={disabled} onChange={(event) => onProfile(event.currentTarget.value as RenderProfileId)}>
-            {RENDER_PROFILE_IDS.map((id) => <option key={id} value={id}>{id === 'approx' ? RENDER_PROFILES[id].label : RENDER_PROFILES[id].shortLabel}</option>)}
-          </select>
-        </label>
-        {qualityControl}
-        <fieldset className="render-diagnostics"><legend>Diagnostic</legend>
-          {debugField}
-          <label className="hud-setting"><input type="checkbox" checked={showHud} onChange={event => onShowHud(event.currentTarget.checked)} />Afficher les FPS</label>
-        </fieldset>
-        {open && section === 'Rendu' && <fieldset disabled={disabled}>
+      <div className="inspector-body" role="tabpanel" id="panel-Flamme" aria-labelledby="tab-Flamme" hidden={section !== 'Flamme'}>
+        {open && section === 'Flamme' && <fieldset disabled={disabled}>
           <legend className="sr-only">Réglages simples</legend>
           {SIMPLE_CONTROLS.filter(control => control.id !== 'wind').map(({ id, label }) => <SimpleSlider key={`${id}-${disabled}`} id={id} label={label}
             position={positions[id]} onCancel={onCancel} {...sliderActions} />)}
@@ -200,6 +185,55 @@ export function SimpleSettings({ profile, onProfile, fps, qualityControl, toolSe
       <div className="settings-actions">
         <button type="button" disabled={disabled} onClick={onReset}><Icon name="reset" size={16} />Remettre la recette</button>
         <button type="button" aria-haspopup="dialog" aria-expanded={expertOpen} aria-controls="expert-drawer" onClick={onOpenExpert}>Expert</button>
+      </div>
+    </section>
+  </div>;
+}
+
+/** Graphics options live apart from the scene inspector, on the left of the header. */
+export function GraphicsSettings({ fps, showHud, onShowHud, profile, onProfile, qualityControl, debugField, disabled }: {
+  fps: number; showHud: boolean; onShowHud: (show: boolean) => void;
+  profile: RenderProfileId; onProfile: (profile: RenderProfileId) => void;
+  qualityControl: React.ReactNode; debugField: React.ReactNode; disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const closeOutside = useEffectEvent(() => setOpen(false));
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !container.current?.contains(event.target)) closeOutside();
+    };
+    window.addEventListener('pointerdown', outside);
+    return () => window.removeEventListener('pointerdown', outside);
+  }, [open]);
+  return <div className="graphics-launcher" ref={container} onKeyDown={(event) => {
+    if (event.key === 'Escape' && open) {
+      event.stopPropagation();
+      setOpen(false);
+      trigger.current?.focus();
+    }
+  }}>
+    <button ref={trigger} type="button" className="graphics-trigger surface" title="Rendu, qualité et diagnostic"
+      aria-label="FPS, rendu, qualité et diagnostic" aria-expanded={open} aria-controls="graphics-settings" onClick={() => setOpen(!open)}>
+      <Icon name="sliders" size={16} />{showHud ? <span className="graphics-fps">{fps > 0 ? fps : '—'} fps</span> : <span>Graphismes</span>}
+    </button>
+    <section id="graphics-settings" className="simple-settings graphics-settings surface" aria-label="Graphismes" hidden={!open}>
+      <div className="inspector-heading"><strong>Graphismes</strong>
+        <button type="button" aria-label="Fermer les graphismes" onClick={() => { setOpen(false); trigger.current?.focus(); }}>×</button>
+      </div>
+      <div className="inspector-body">
+        <label className="profile-setting">Profil de rendu
+          <select value={profile} disabled={disabled} onChange={(event) => onProfile(event.currentTarget.value as RenderProfileId)}>
+            {RENDER_PROFILE_IDS.map((id) => <option key={id} value={id}>{id === 'approx' ? RENDER_PROFILES[id].label : RENDER_PROFILES[id].shortLabel}</option>)}
+          </select>
+        </label>
+        {qualityControl}
+        <fieldset className="render-diagnostics"><legend>Diagnostic</legend>
+          {debugField}
+          <label className="hud-setting"><input type="checkbox" checked={showHud} onChange={event => onShowHud(event.currentTarget.checked)} />Afficher les FPS</label>
+        </fieldset>
       </div>
     </section>
   </div>;

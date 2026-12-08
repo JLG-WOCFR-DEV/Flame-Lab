@@ -80,7 +80,7 @@ try {
   report.checks.push('Six recipes: stop → setPreset → warmup → start, then stop → decor → start before ready');
   for (const tier of ['S', 'M']) {
     await page.evaluate(() => { window.appEvents = []; });
-    if (!await page.locator('#panel-Rendu').isVisible()) await page.getByRole('button', { name: 'FPS, rendu, qualité et diagnostic' }).click();
+    if (!await page.locator('#graphics-settings').isVisible()) await page.getByRole('button', { name: 'FPS, rendu, qualité et diagnostic' }).click();
     await page.getByRole('combobox', { name: 'Qualité de la grille' }).selectOption(tier);
     await ready();
     assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setTier', 'warmup', 'warmed', 'start', 'stop', 'start']);

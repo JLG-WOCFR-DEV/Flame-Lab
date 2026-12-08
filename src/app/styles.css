@@ -394,3 +394,15 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
 
 .wind-tip { position: absolute; right: -10px; top: -10px; width: 20px; height: 20px; border-radius: 50%; pointer-events: auto; cursor: grab; }
 .wind-tip:hover { background: rgb(142 216 238 / 20%); }
+
+/* Graphismes : rendu, qualité, diagnostic et FPS, à gauche, séparés de l’inspecteur de scène. */
+.header-start { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.graphics-launcher { position: relative; }
+.graphics-trigger { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 44px; padding: 0 12px; border-radius: 8px; font-size: 12px; cursor: pointer; }
+.graphics-trigger[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.graphics-fps { font-variant-numeric: tabular-nums; min-width: 6ch; text-align: left; }
+.simple-settings.graphics-settings { left: 0; right: auto; width: min(340px, calc(100vw - 32px)); }
+@media (max-width: 540px) {
+  .header-start { gap: 4px; }
+  .graphics-trigger { padding: 0 8px; }
+}

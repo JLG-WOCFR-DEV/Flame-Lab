@@ -115,7 +115,7 @@ async function verify(page, viewport, entry, { port, out, fixture, baseline }) {
     }
   }
   if (!baseline && entry.scene) {
-    if (!await page.locator('#panel-Rendu').isVisible()) await page.getByRole('button', { name: 'FPS, rendu, qualité et diagnostic' }).click();
+    if (!await page.locator('#graphics-settings').isVisible()) await page.getByRole('button', { name: 'FPS, rendu, qualité et diagnostic' }).click();
     const grid = page.getByRole('combobox', { name: 'Qualité de la grille' });
     const recipe = fixture.entries.find(({ id }) => id === entry.preset);
     const verifyRebuild = async (action, expected) => {

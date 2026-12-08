@@ -6,7 +6,7 @@ import { CARRIED_TOOL, TOOLS } from '../core/tools.ts';
 import { CarriedGauge } from './CarriedGauge.tsx';
 import { GrimoirePanel } from './GrimoirePanel.tsx';
 import { DeferredExpertDrawer } from './DeferredExpertDrawer.tsx';
-import { SimpleSettings, WindSettings } from './SimpleSettings.tsx';
+import { GraphicsSettings, SimpleSettings, WindSettings } from './SimpleSettings.tsx';
 import { Icon } from './Icon.tsx';
 import { PresetBar } from './PresetBar.tsx';
 import { ToolDock } from './ToolDock.tsx';
@@ -71,7 +71,18 @@ export function AppShell() {
     </div>
     <div hidden={cinema}>
     <header className="studio-header">
-      <a className="wordmark" href="./" aria-label="Flame Lab, accueil du studio"><Icon name="flame" size={23} /><span>Flame<span className="wordmark-light"> lab</span></span><span className="alpha-label">Core v2</span></a>
+      <div className="header-start">
+        <a className="wordmark" href="./" aria-label="Flame Lab, accueil du studio"><Icon name="flame" size={23} /><span>Flame<span className="wordmark-light"> lab</span></span><span className="alpha-label">Core v2</span></a>
+        <GraphicsSettings fps={ready ? hud.fps : 0} showHud={showHud} onShowHud={setShowHud} profile={profile} onProfile={selectProfile} disabled={!ready}
+          qualityControl={<label className="profile-setting"><span>Qualité</span><select aria-label="Qualité de la grille" value={tier} disabled={!ready} onChange={(event) => { void rebuild(presetId, event.target.value as GridTier); }}>
+            {GRID_TIERS.map((entry) => <option key={entry} value={entry}>{tierLabels[entry]}</option>)}
+          </select></label>}
+          debugField={core?.setDebugField && <label className="profile-setting">Champ du volume
+              <select value={field} onChange={e => setField(Number(e.target.value) as 0 | 1 | 2)}>
+                <option value={0}>Rendu normal</option><option value={1}>Température relative</option><option value={2}>Densité de suie</option>
+              </select></label>}
+        />
+      </div>
       <div className="header-controls">
         <nav className="mode-switch surface" aria-label="Mode">
           <a href="./" aria-current="page">3D</a>
@@ -79,9 +90,7 @@ export function AppShell() {
         </nav>
         <button type="button" className="help-trigger surface" aria-label="Aide clavier" aria-haspopup="dialog" aria-expanded={helpOpen} aria-controls={helpOpen ? 'keyboard-help' : undefined} aria-keyshortcuts="Shift+/" onClick={openHelp}>?</button>
         <StudioAudioControl audio={audio} pyroVj={core?.setSimulationPlayback ? pyroVj : undefined} shortcutsEnabled={shortcutsEnabled} />
-        <SimpleSettings fps={ready ? hud.fps : 0} qualityControl={<label className="profile-setting"><span>Qualité</span><select aria-label="Qualité de la grille" value={tier} disabled={!ready} onChange={(event) => { void rebuild(presetId, event.target.value as GridTier); }}>
-          {GRID_TIERS.map((entry) => <option key={entry} value={entry}>{tierLabels[entry]}</option>)}
-        </select></label>} toolSelection={toolSelection} toolPanel={<>
+        <SimpleSettings toolSelection={toolSelection} toolPanel={<>
           <strong>{grimoireOpen ? 'Sorts' : movingPaddle ? 'Palette' : tool === 'none' ? (firstPerson ? 'Regard' : 'Sans outil') : activeTool.label}</strong>
           <p className="tool-inspector-hint">{toolHelp}</p>
           {!grimoireOpen && tool !== 'none' && tool !== 'porte' && core?.toolRadiusScales && <label className="profile-setting">Rayon d’action
@@ -102,15 +111,11 @@ export function AppShell() {
             paused={paused} allowDrag={movingPaddle} shortcutsEnabled={shortcutsEnabled} />}
         </>} allowShrink={!preset.show} domainSteps={core?.domainSteps} cellSize={core?.solverForTools.grid.cellSize}
           onDomainAxis={(axis, step) => { void rebuild(presetId, tier, false, undefined, { axis, step }); }} domainScale={core?.domainScale} domainSize={core?.solverForTools.grid.worldSize}
-          onDomainScale={scale => { void rebuild(presetId, tier, false, scale); }} showGrid={showGrid} onShowGrid={setShowGrid} profile={profile} onProfile={selectProfile} showHud={showHud} onShowHud={setShowHud} disabled={!ready} positions={simplePositions} expertOpen={expertOpen}
+          onDomainScale={scale => { void rebuild(presetId, tier, false, scale); }} showGrid={showGrid} onShowGrid={setShowGrid} disabled={!ready} positions={simplePositions} expertOpen={expertOpen}
           onPreview={previewSimpleControl} onChange={changeSimpleControl} onCancel={cancelSimpleControl}
           onReset={resetRecipe} onOpenExpert={openExpert}
           windPanel={core && <WindSettings mount={windMount} key={presetId} core={core} wind={authoredWind} gust={gust} orientation={windOrientation} supportsGust={Boolean(core.setGust)} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
           wireControl={<label className="hud-setting"><input type="checkbox" checked={wire} onChange={e => setWire(e.target.checked)} />Domaine en fil de fer</label>}
-          debugField={core?.setDebugField && <label className="profile-setting">Champ du volume
-              <select value={field} onChange={e => setField(Number(e.target.value) as 0 | 1 | 2)}>
-                <option value={0}>Rendu normal</option><option value={1}>Température relative</option><option value={2}>Densité de suie</option>
-              </select></label>}
         />
       </div>
     </header>

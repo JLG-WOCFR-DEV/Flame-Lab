@@ -177,7 +177,7 @@ try {
     const state = await readyStudio(cold);
     // firstWindow can attach after the initial document's init-script point.
     await page.evaluate(() => { window.__C24_document ??= `${Date.now()}-${Math.random()}`; });
-    await page.waitForFunction(() => /\d+ fps/.test(document.querySelector('.hud')?.textContent ?? ''));
+    await page.waitForFunction(() => /\d+ fps/.test(document.querySelector('.graphics-fps')?.textContent ?? ''));
     await page.screenshot({ path: resolve(artifacts, 'studio.png') });
     assert.ok((await menuLabels()).includes('Réinitialiser le studio…'));
     assert.ok(!(await menuLabels()).includes('Exporter la scène…'));

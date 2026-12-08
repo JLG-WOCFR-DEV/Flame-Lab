@@ -17,6 +17,7 @@ import { PreparationPreview } from './PreparationPreview.tsx';
 import { PaddlePanel } from './PaddlePanel.tsx';
 import { WetFireNotice } from './WetFireNotice.tsx';
 import { FieldLegend, FieldViews } from './FieldViews.tsx';
+import { PyroPanel, useDetonateKey } from './PyroPanel.tsx';
 import type { FieldView } from '../core/engine/FlameEngine.ts';
 
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
@@ -33,9 +34,12 @@ export function AppShell() {
   const [windMount, setWindMount] = useState<HTMLDivElement | null>(null);
   const [field, setField] = useState<FieldView>(0);
   const [exportMount, setExportMount] = useState<HTMLDivElement | null>(null);
+  const [pyroOpen, setPyroOpen] = useState(false);
   const [fieldScale, setFieldScale] = useState(1);
   const firstPerson = preset.firstPerson !== undefined;
+  const detonate = () => { if (ready) coreRef.current?.detonate?.(); };
   const core = coreRef.current;
+  useDetonateKey(ready && shortcutsEnabled && Boolean(core?.detonate) && !firstPerson, detonate);
   useEffect(() => { if (ready) core?.setDebugField?.(field, fieldScale); }, [core, ready, field, fieldScale]);
   const effectiveWind = core?.effectiveWind ?? core?.flow.wind;
   const paddleAvailable = profile !== 'approx' && Boolean(core?.configurePaddle) && phase !== 'error';
@@ -137,13 +141,16 @@ export function AppShell() {
       {!preset.show && <WetFireNotice soaked={hud.soaked} preset={presetId} tool={tool} disabled={!ready} onDry={() => coreRef.current?.resetSimulation()} />}
       <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} exportMount={exportMount}
         history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} />
+      {presetId === 'explosion' && ready && <button type="button" className="detonate-cta" aria-keyshortcuts="X" onClick={detonate}>Détoner <kbd>X</kbd></button>}
       <div className="bottom-row">
         <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson} spectacle={spectacle}
+          pyro={core?.detonate && !firstPerson ? { open: pyroOpen, onToggle: () => setPyroOpen(!pyroOpen) } : null}
           grimoire={grimoireAvailable ? { open: grimoireOpen, onToggle: toggleGrimoire } : null}
           paddle={paddleAvailable
             ? { active: paddleActive, panelOpen: paddleActive, change: paddleChange, onToggle: togglePaddle } : null} />
       </div>
     </div>
+    {!cinema && <PyroPanel open={pyroOpen && Boolean(core?.detonate)} onClose={() => setPyroOpen(false)} onDetonate={detonate} onPowder={id => coreRef.current?.throwPowder?.(id)} disabled={!ready} />}
     {helpOpen && <KeyboardHelp open firstPerson={firstPerson} grimoire={grimoireAvailable} paddleAvailable={paddleAvailable} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={closeHelp} />}
     <DeferredExpertDrawer preset={preset} onResetParameter={resetParameter} open={expertOpen} disabled={!ready} values={values} fps={hud.fps} dims={hud.dims}
       onChange={changeParameter} onClose={closeExpert} onReset={resetRecipe} />

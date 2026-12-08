@@ -20,7 +20,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
 import { FireFieldLight, registerFireFieldLight } from './render/FireFieldLight.ts';
-import { createFanProp, createFlowArrows, createJetTrail, createLanceProp, guideRim, placeJetTrail } from './render/guideProps.ts';
+import { createFanProp, createFlowArrows, createJetTrail, createLanceProp, createShockRing, guideRim, placeJetTrail } from './render/guideProps.ts';
+import { POWDERS, PyroSession, type PowderId } from './fx/pyro.ts';
 import { FlameEmbers } from './embers/FlameEmbers.ts';
 import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createGridSpec, type GridTier } from './sim/gridSpec.ts';
 import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type Vec3 } from './sim/emitters.ts';
@@ -153,6 +154,10 @@ export class FlameCore implements FlameEngine {
   private readonly lanceProp = createLanceProp();
   private readonly fanProp = createFanProp();
   private readonly jetTrail = createJetTrail();
+  private readonly shockRing = createShockRing();
+  private pyro = new PyroSession();
+  /** Visual punch of a detonation or powder: decays on simulated time. */
+  private readonly punch = { flash: 0, shake: 0, shock: 1, powder: 0 };
   private flowArrows: ReturnType<typeof createFlowArrows> | null = null;
   private readonly flowRef = { value: 1 };
   private propClock = 0;
@@ -163,6 +168,7 @@ export class FlameCore implements FlameEngine {
   private readonly propUp = new THREE.Vector3();
   private readonly propToward = new THREE.Vector3();
   private readonly jetStart = new THREE.Vector3();
+  private readonly shakeSaved = new THREE.Vector3();
   private readonly propNozzle: MutableVec3 = [0, 0, 0];
   private readonly propAim: MutableVec3 = [1, 0, 0];
   private readonly lookPoint = new THREE.Vector3();
@@ -298,7 +304,7 @@ export class FlameCore implements FlameEngine {
     this.scene.add(this.propGroup);
     this.lanceProp.visible = false;
     this.fanProp.visible = false;
-    this.scene.add(this.lanceProp, this.fanProp, this.jetTrail);
+    this.scene.add(this.lanceProp, this.fanProp, this.jetTrail, this.shockRing);
     registerFireFieldLight(renderer);
 
     this.metrics = {
@@ -721,6 +727,7 @@ export class FlameCore implements FlameEngine {
     this.cancelExport('Planche annulée : la scène a été réinitialisée.');
     if (this.wetFuel) { this.wetFuel = undefined; this.solver.setWetBed(); this.syncBrushes(); }
     this.solver.reset();
+    this.pyro?.reset();
     if (this.runoff) this.runoff = new PaddleRunoff();
     this.paddleHeat?.reset();
     // C83: a reset re-arms the second-octave retries of the governor (guarded: CPU harnesses).
@@ -872,6 +879,58 @@ export class FlameCore implements FlameEngine {
     (volume.debugRefs.value as THREE.Vector3).set(speed, speed / (h * 0.02), speed * h * 0.0005);
   }
 
+  /** Where effects aimed at « the fire » land: the first recipe source, else low in the domain. */
+  private fireCenter(): Vec3 {
+    const source = this.preset.brushes.find(b => b.kind === 'fuel') ?? this.preset.brushes[0];
+    if (source) return [source.a[0], source.a[1] + this.preset.worldHeight * 0.03, source.a[2]];
+    return [0, this.preset.worldHeight * 0.2, 0];
+  }
+
+  /** Visual detonation at `point` (default: the fire): fireball, blast, flash, shock ring, shake. */
+  detonate(point: Vec3 = this.fireCenter()): void {
+    if (this.disposed || this.warming) return;
+    const h = this.preset.worldHeight;
+    this.pyro.detonate(point, h);
+    this.punch.flash = 0.8; this.punch.shake = 1; this.punch.shock = 0;
+    this.shockRing.position.set(point[0], point[1], point[2]);
+  }
+
+  /** Throw a chemical powder in the fire: a coloured flare for a few seconds. */
+  throwPowder(id: PowderId, point: Vec3 = this.fireCenter()): void {
+    const powder = POWDERS.find(entry => entry.id === id);
+    if (!powder || this.disposed || this.warming) return;
+    this.pyro.powder(point, this.preset.worldHeight);
+    this.volume.powderColor.value.setRGB(...powder.color);
+    this.punch.powder = 1;
+    this.punch.flash = Math.max(this.punch.flash, powder.flash);
+  }
+
+  private advanceEffects(dt: number, room: number): readonly FlameBrush[] {
+    return this.pyro ? this.pyro.update(dt, Math.max(0, room)) : NO_BRUSHES;
+  }
+
+  /** Decay of the punch, on simulated time (a pause freezes it). */
+  private applyPunch(dt: number): void {
+    const punch = this.punch;
+    if (!punch || !this.volume) return;
+    punch.flash *= Math.exp(-dt / 0.22);
+    punch.shake *= Math.exp(-dt / 0.12);
+    punch.powder *= Math.exp(-dt / 2.4);
+    if (punch.flash < 1e-3) punch.flash = 0;
+    if (punch.shake < 1e-3) punch.shake = 0;
+    if (punch.powder < 1e-3) punch.powder = 0;
+    this.volume.flashGain.value = punch.flash;
+    this.volume.powderAmount.value = Math.min(0.85, punch.powder);
+    const ring = this.shockRing;
+    if (punch.shock < 1) {
+      punch.shock = Math.min(1, punch.shock + dt / 0.4);
+      const h = this.preset.worldHeight;
+      ring.visible = true;
+      ring.scale.setScalar(h * (0.05 + 0.75 * punch.shock));
+      (ring.material as THREE.MeshBasicNodeMaterial).opacity = 0.35 * (1 - punch.shock) ** 2;
+    } else ring.visible = false;
+  }
+
   /** Simulated seconds per wall second (0.25 to 2); above 1 the substep budget still caps it. */
   get timeScale(): number { return this.speed ?? 1; }
   set timeScale(value: number) { this.speed = Number.isFinite(value) ? Math.max(0.25, Math.min(2, value)) : 1; }
@@ -968,6 +1027,7 @@ export class FlameCore implements FlameEngine {
       // Discard any manual release tail or one-shot still buffered at takeover. A tool the
       // user still holds keeps its input: it starts again, as a new press, after the show.
       this.toolSession = createToolSession();
+    this.pyro?.reset();
     }
     if (this.sessionBrushes.length === 0) return;
     const previous = this.sessionBrushes;
@@ -1167,6 +1227,7 @@ export class FlameCore implements FlameEngine {
     this.applyQuality();
     this.toolBrushes = [];
     this.toolSession = createToolSession();
+    this.pyro?.reset();
     this.sessionBrushes = NO_BRUSHES;
     this.showSession = showSession;
     this.showStep = 0;
@@ -1232,7 +1293,9 @@ export class FlameCore implements FlameEngine {
     const spells = this.advanceSpells();
     // C66: then the carried tool (pilot, jet), only in first-person recipes.
     const carried = this.advanceCarried(dt, MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length);
-    input.room = MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length;
+    // Pyrotechnics (detonation, powders) and later CPU effects take the room the score, spells and carried tool leave.
+    const fx = this.advanceEffects(dt, MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length);
+    input.room = MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length - fx.length;
     // Remember the old count before the borrowed session buffer is overwritten:
     // the last release step must remove stale tool slots from the solver too.
     const previousCount = this.toolBrushes.length;
@@ -1240,15 +1303,16 @@ export class FlameCore implements FlameEngine {
     this.sessionBrushes = brushes;
     const runoff = this.runoff;
     if (runoff && this.scenePaddle) runoff.step(this.scenePaddle.body, brushes.find(b => b.id === 'outil-eau'), dt, input.domainHeight);
-    if (!runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && previousCount === 0) return;
+    if (!runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && fx.length === 0 && previousCount === 0) return;
     let transient = brushes;
-    if (show.length > 0 || spells.length > 0 || carried.length > 0) {
+    if (show.length > 0 || spells.length > 0 || carried.length > 0 || fx.length > 0) {
       // Light and activity read toolBrushes: the score and the spells count as transient brushes.
       const merged = this.transientBrushes;
       let slot = 0;
       for (let i = 0; i < show.length; i += 1) merged[slot++] = show[i];
       for (let i = 0; i < spells.length; i += 1) merged[slot++] = spells[i];
       for (let i = 0; i < carried.length; i += 1) merged[slot++] = carried[i];
+      for (let i = 0; i < fx.length; i += 1) merged[slot++] = fx[i];
       for (let i = 0; i < brushes.length; i += 1) merged[slot++] = brushes[i];
       merged.length = slot;
       transient = merged;
@@ -1540,7 +1604,19 @@ export class FlameCore implements FlameEngine {
       this.applyHeatHaze();
     }
     this.embers?.setExtinction(this.volume.params.sootExtinction);
-    this.volume.render(this.solver.simulationTime);
+    const shake = this.punch?.shake ?? 0;
+    if (shake > 0 && !this.motionPreference.matches) {
+      // Damped camera shake after a detonation; reduced motion skips it.
+      const amount = shake * this.preset.worldHeight * 0.012;
+      const t = this.solver.simulationTime * 90;
+      const saved = this.shakeSaved.copy(this.camera.position);
+      this.camera.position.x += Math.sin(t) * amount;
+      this.camera.position.y += Math.sin(t * 1.3 + 1) * amount;
+      this.camera.updateMatrixWorld();
+      this.volume.render(this.solver.simulationTime);
+      this.camera.position.copy(saved);
+      this.camera.updateMatrixWorld();
+    } else this.volume.render(this.solver.simulationTime);
   }
 
   private activity(): void {
@@ -1569,6 +1645,7 @@ export class FlameCore implements FlameEngine {
     const now = this.solver.simulationTime;
     const dt = Math.max(0, Math.min(0.1, now - this.propClock));
     this.propClock = now;
+    this.applyPunch(dt);
     const h = this.preset.worldHeight;
     const aim = this.toolInput;
     lance.visible = !this.view && aim?.tool === 'lance';

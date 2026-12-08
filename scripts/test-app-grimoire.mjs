@@ -77,9 +77,9 @@ function arenaView() {
   assert.ok(arena.props.some((prop) => prop.solid.a[1] < 0), 'the slab lies under the floor, a mesh only');
   assert.deepEqual(grid.dims, [96, 64, 96]);
   assert.ok(grid.cellCount <= createGridSpec('M', 2.6, [6, 2.5, 2.5]).cellCount, 'no more cells than the corridor');
-  assert.ok(PRESETS.at(-1).id === 'arene');
+  assert.ok(PRESETS.some(({ id }) => id === 'arene'));
   const deepLink = await readFile(new URL('../electron/deepLink.mjs', import.meta.url), 'utf8');
-  assert.match(deepLink, /'couloir', 'arene'\]/, 'deep-link whitelist');
+  assert.match(deepLink, /'couloir', 'arene', 'tornade', 'chalumeau', 'explosion'\]/, 'deep-link whitelist');
   // Brushes and solids inside the domain; braziers clear of their stands.
   for (const brush of arena.brushes) for (let axis = 0; axis < 3; axis += 1) {
     assert.ok(brush.a[axis] - brush.radius > domain.min[axis] && brush.a[axis] + brush.radius < domain.max[axis], `${brush.id} dans le domaine`);

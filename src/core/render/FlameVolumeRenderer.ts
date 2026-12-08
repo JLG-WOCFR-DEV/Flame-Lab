@@ -214,6 +214,10 @@ export class FlameVolumeRenderer {
    * 6 vortices, 7 pressure. Flow views march without empty-space skipping.
    */
   readonly debugField = uniform(0);
+  /** Powder flame colour and its weight (0 = blackbody only); flash: extra exposure (0 = none). */
+  readonly powderColor = uniform(new THREE.Color(1, 1, 1));
+  readonly powderAmount = uniform(0);
+  readonly flashGain = uniform(0);
   /** User contrast of the field views (1 = reference). */
   readonly debugScale = uniform(1);
   /** References: flow speed (m/s), vorticity (1/s), kinematic pressure (m²/s). */
@@ -1085,9 +1089,11 @@ export class FlameVolumeRenderer {
         });
 
         const lut = u.kelvinBase.add(heat.max(0).mul(u.kelvinPerHeat)).sub(BLACKBODY_TEMPERATURE_MIN_K).div(kelvinRange).clamp(0, 1);
-        const chroma = texture(this.blackbodyLut, vec2(lut, 0.5)).rgb;
+        // Chemical powders tint the hot gas toward their flame colour (0 leaves the blackbody).
+        const chroma = mix(texture(this.blackbodyLut, vec2(lut, 0.5)).rgb, this.powderColor,
+          this.powderAmount.mul(smoothstep(u.heatFloor, u.heatFloor.add(0.3), heat)));
         const sigmaT = u.sootExtinction.mul(soot).toVar();
-        const radianceB = u.exposure.mul(pow(heat.sub(u.heatFloor).max(0), u.emissionGamma));
+        const radianceB = u.exposure.mul(this.flashGain.add(1)).mul(pow(heat.sub(u.heatFloor).max(0), u.emissionGamma));
         const intensity = radianceB.mul(sigmaT.mul(float(1).sub(u.smokeAlbedo)).add(u.gasGlow));
         const blue = u.blueColor.mul(u.blueStrength.mul(reaction).mul(float(1).sub(smoothstep(0, u.blueSootCut, soot))));
         const light = texture3D(this.lightVolume, uvw, 0);

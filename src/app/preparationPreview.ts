@@ -5,6 +5,8 @@ export const PREVIEW_ATLAS: Readonly<Record<PresetId, string>> = {
   bougie: 'bougie', bois: 'bois', torche: 'torche', brasier: 'brasier',
   lance: 'lance', fumee: 'fumee', cabane: 'cabane', festival: 'festival',
   couloir: 'couloir', arene: 'arene',
+  // Spectacle recipes borrow the nearest capture until their own atlas exists.
+  tornade: 'brasier', chalumeau: 'torche', explosion: 'brasier',
 };
 export const PREVIEW_SCENE_ATLAS = {
   piece: { preset: 'bois', atlas: 'scene-piece' },

@@ -557,3 +557,23 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
   :root { --glass: rgb(16 15 20 / 92%); --glass-strong: rgb(16 15 20 / 96%); }
 }
 .field-dot { width: 10px; height: 10px; border-radius: 50%; }
+
+/* Pyrotechnics */
+.pyro-panel { position: fixed; z-index: 6; left: 112px; top: 50%; transform: translateY(-50%); width: min(300px, calc(100vw - 32px)); padding: 0 12px 12px; border-radius: 20px; background: var(--glass-strong); }
+.pyro-panel .inspector-heading { display: flex; align-items: center; justify-content: space-between; padding: 12px 2px 8px; }
+.pyro-panel .inspector-heading button { min-width: 36px; min-height: 36px; border-radius: 12px; }
+.pyro-detonate, .detonate-cta { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 48px; border-radius: 14px; border: 0; font-size: 14px; font-weight: 700; color: #1b0d05; background: linear-gradient(135deg, #ffb347, #ff5a1f); box-shadow: 0 0 22px rgb(255 110 40 / 45%); cursor: pointer; }
+.pyro-detonate kbd, .detonate-cta kbd { padding: 1px 6px; border-radius: 6px; background: rgb(0 0 0 / 18%); font: 11px ui-monospace, monospace; }
+.pyro-detonate:disabled { opacity: .5; }
+.pyro-caption { margin: 12px 2px 6px; color: var(--muted); font-size: 11px; }
+.pyro-powders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.pyro-powders button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 12px; background: rgb(255 255 255 / 5%); font-size: 12px; text-align: left; }
+.pyro-swatch { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+.detonate-cta { width: auto; padding: 0 22px; pointer-events: auto; }
+.recipe-art--tornade { background-image: url('/effect-library/brasier-card.webp'); filter: hue-rotate(-12deg) saturate(1.4); }
+.recipe-art--chalumeau { background-image: url('/effect-library/torche-card.webp'); filter: hue-rotate(185deg) saturate(1.6); }
+.recipe-art--explosion { background-image: url('/effect-library/brasier-card.webp'); filter: contrast(1.3) brightness(1.15); }
+@media (max-width: 640px) {
+  .pyro-panel { left: 16px; top: auto; bottom: 170px; transform: none; }
+}
+.scene-heading { z-index: 5; }

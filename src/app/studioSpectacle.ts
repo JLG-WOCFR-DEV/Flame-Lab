@@ -46,6 +46,7 @@ const logs: SpectacleScore = {
 const scores: Readonly<Record<PresetId, SpectacleScore | null>> = {
   brasier: brazier, bois: logs, bougie: windOnly, torche: windOnly, fumee: smoke,
   lance: windOnly, cabane: windOnly, arene: windOnly, couloir: null, festival: null,
+  tornade: windOnly, chalumeau: null, explosion: null,
 };
 // Smaller sources are swept away sooner. Scale their whole progression so
 // Brise, Rafales and Tempête still build in strength.

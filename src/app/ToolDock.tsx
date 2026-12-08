@@ -28,12 +28,14 @@ function PaddleButton({ active, panelOpen, change, onToggle, disabled }: PaddleB
   </button>;
 }
 
-export function ToolDock({ selected, disabled, onSelect, carried = false, grimoire = null, paddle = null, spectacle }: {
+export function ToolDock({ selected, disabled, onSelect, carried = false, grimoire = null, paddle = null, spectacle, pyro = null }: {
   selected: ToolId; disabled: boolean; onSelect: (id: ToolId) => void; carried?: boolean;
   /** C68: the grimoire entry (orbit recipes only); while open, it is the current tool. */
   grimoire?: { open: boolean; onToggle: () => void } | null;
   paddle?: PaddleButtonProps | null;
   spectacle?: SpectacleAction;
+  /** Pyrotechnics panel (detonate, powders), TSL engine only. */
+  pyro?: { open: boolean; onToggle: () => void } | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
@@ -124,6 +126,10 @@ export function ToolDock({ selected, disabled, onSelect, carried = false, grimoi
         onClick={() => setExpanded(!expanded)} title={extras.map((entry) => `${label(entry)} · ${catalogue.indexOf(entry) + 1}`).join(', ')}>
         <Icon name={extra?.id ?? 'more'} /><span>{extra?.label ?? 'Effets'}</span>
       </button>
+      {pyro && <button type="button" disabled={disabled} aria-pressed={pyro.open} aria-controls={pyro.open ? 'pyro-panel' : undefined}
+        title="Pyrotechnie : détoner, poudres chimiques" onClick={pyro.onToggle}>
+        <Icon name="pyro" /><span>Pyro</span>
+      </button>}
       {grimoire && <button type="button" disabled={disabled} aria-pressed={grimoire.open} aria-keyshortcuts="G" aria-controls={grimoire.open ? 'grimoire-panel' : undefined}
         title="Sorts · G — six boutons de sorts" onClick={grimoire.onToggle}>
         <Icon name="grimoire" /><span>Sorts</span><kbd>G</kbd>

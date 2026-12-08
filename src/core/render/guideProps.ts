@@ -189,3 +189,22 @@ function mergeTwo(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.Buffe
   merged.setIndex([...ia, ...Array.from(ib, v => v + offset)]);
   return merged;
 }
+
+/** Expanding translucent shell of a detonation; scaled and faded by the core. */
+export function createShockRing(): THREE.Mesh {
+  const material = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(1.2, 0.85, 0.55), transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  const facing = abs(dot(normalView, positionViewDirection));
+  material.opacityNode = pow(float(1).sub(facing), 5).mul(uniformOpacity(material));
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), material);
+  mesh.name = 'core/shock-ring';
+  mesh.visible = false;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 9;
+  return mesh;
+}
+
+function uniformOpacity(material: THREE.Material): Node {
+  const u = uniform(0);
+  u.onObjectUpdate(() => material.opacity);
+  return u as unknown as Node;
+}

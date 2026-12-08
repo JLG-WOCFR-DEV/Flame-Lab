@@ -781,6 +781,198 @@
           "tier": "L"
         }
       }
+    },
+    {
+      "id": "recette-tornade",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "tornade",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              4.4,
+              1.9,
+              5.1
+            ],
+            "target": [
+              0,
+              1.6,
+              0
+            ],
+            "fov": 44
+          },
+          "tier": "M"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "tornade",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              4.4,
+              1.9,
+              5.1
+            ],
+            "target": [
+              0,
+              1.6,
+              0
+            ],
+            "fov": 44
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "recette-chalumeau",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "chalumeau",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              0.3,
+              0.42,
+              1.25
+            ],
+            "target": [
+              0,
+              0.3,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "chalumeau",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              0.3,
+              0.42,
+              1.25
+            ],
+            "target": [
+              0,
+              0.3,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "recette-explosion",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "explosion",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              4.2,
+              2.1,
+              5
+            ],
+            "target": [
+              0,
+              1.4,
+              0
+            ],
+            "fov": 44
+          },
+          "tier": "M"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "explosion",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              4.2,
+              2.1,
+              5
+            ],
+            "target": [
+              0,
+              1.4,
+              0
+            ],
+            "fov": 44
+          },
+          "tier": "M"
+        }
+      }
     }
   ]
 }

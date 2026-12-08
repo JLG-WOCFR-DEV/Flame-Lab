@@ -18,7 +18,7 @@ import type { ShowScore } from './show/score.ts';
 import type { FirstPersonParams } from './tools.ts';
 import type { EmberParams } from './embers/emberModel.ts';
 
-export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane' | 'festival' | 'couloir' | 'arene';
+export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane' | 'festival' | 'couloir' | 'arene' | 'tornade' | 'chalumeau' | 'explosion';
 /** C55: authored visual meshes for capsule props (src/core/props). */
 export type PropModelId = 'buche';
 
@@ -458,6 +458,65 @@ export const PRESETS: readonly FlamePreset[] = [
     decorLight: 100,
     heatHaze: 2,
     sceneLight: { hemisphere: 0.06, key: 0.05 },
+  },
+  {
+    id: 'tornade',
+    label: 'Tornade',
+    description: 'Tourbillon de feu : quatre souffles tangents font tourner la colonne.',
+    worldHeight: 3.2,
+    aspect: [1.2, 2.2, 1.2],
+    boundary: OPEN,
+    combustion: { burnRate: 9, heatRelease: 2.3, sootYield: 0.3, sootOxidation: 3, sootDissipation: 1, linearCooling: 3 },
+    flow: { buoyancy: 9, turbulence: 4, vorticity: 2, turbulenceScale: 3, drag: 0.15, sootWeight: 0.15 },
+    render: { exposure: 1.5, sootExtinction: 10, smokeAlbedo: 0.45, gasGlow: 0.8, detailAmplitude: 1, detailScale: 6, bloomStrength: 0.2, fireGlow: 0.2, edgeFade: 1, sharpen: 0.8 },
+    brushes: [
+      createBrush('foyer', { kind: 'fuel', shape: 'sphere', a: [0, 0.08, 0], radius: 0.17, softness: 0.07, fuelRate: 22, heat: 1, speed: 2.5, velocityResponse: 12, flicker: 0.5 }),
+      createBrush('aspiration', { kind: 'force', shape: 'capsule', a: [0, 0.2, 0], b: [0, 2.2, 0], radius: 0.16, softness: 0.12, direction: [0, 1, 0], strength: 14, flicker: 0 }),
+      ...([[1, 0, 0, 0, 0, 1], [0, 0, 1, -1, 0, 0], [-1, 0, 0, 0, 0, -1], [0, 0, -1, 1, 0, 0]] as const).map(([x, , z, dx, , dz], i) =>
+        createBrush(`spirale-${i}`, { kind: 'force', shape: 'capsule', a: [x * 0.3, 0.1, z * 0.3], b: [x * 0.3, 2, z * 0.3], radius: 0.18, softness: 0.14, direction: [dx - x * 0.3, 0.2, dz - z * 0.3], strength: 8, flicker: 0 })),
+    ],
+    solids: [],
+    props: [],
+    camera: { position: [4.4, 1.9, 5.1], target: [0, 1.6, 0], fov: 44 },
+    lightGain: 12,
+    decorLight: 2,
+    heatHaze: 2,
+  },
+  {
+    id: 'chalumeau',
+    label: 'Chalumeau',
+    description: 'Dard bleu rapide et propre, presque sans suie.',
+    worldHeight: 0.8,
+    aspect: [1.6, 2, 1],
+    boundary: OPEN,
+    combustion: { burnRate: 40, heatRelease: 2.8, sootYield: 0.04, sootOxidation: 8, sootDissipation: 2, linearCooling: 5, radiativeCooling: 1.6, ignitionHeat: 0.2 },
+    flow: { buoyancy: 3, turbulence: 6, vorticity: 0.6, turbulenceScale: 18, drag: 0.4 },
+    render: { exposure: 3, emissionGamma: 2.6, blueStrength: 3.5, blueSootCut: 0.3, blueColor: [0.2, 0.42, 1], gasGlow: 1.4, detailAmplitude: 1.2, detailScale: 30, bloomStrength: 0.3, fireGlow: 0.15, edgeFade: 1, sharpen: 1 },
+    brushes: [createBrush('dard', { kind: 'fuel', shape: 'capsule', a: [-0.28, 0.2, 0], b: [-0.25, 0.21, 0], radius: 0.022, softness: 0.012, fuelRate: 30, heat: 1, speed: 4, velocityResponse: 60, direction: [1, 0.3, 0], flicker: 0.15 })],
+    solids: [{ shape: 'capsule', a: [-0.42, 0.17, 0], b: [-0.29, 0.2, 0], radius: 0.014 }],
+    props: [{ solid: { shape: 'capsule', a: [-0.5, 0.15, 0], b: [-0.29, 0.2, 0], radius: 0.014 }, color: '#8a8d93' }],
+    camera: { position: [0.3, 0.42, 1.25], target: [0, 0.3, 0], fov: 40 },
+    lightGain: 90,
+    decorLight: 20,
+    heatHaze: 1.5,
+  },
+  {
+    id: 'explosion',
+    label: 'Explosion',
+    description: 'Une mèche qui couve : appuyez sur Détoner (X) pour la boule de feu.',
+    worldHeight: 4,
+    aspect: [1.6, 1.6, 1.6],
+    boundary: OPEN,
+    combustion: { burnRate: 14, heatRelease: 2.6, sootYield: 0.6, sootOxidation: 2.5, sootDissipation: 0.6, linearCooling: 2.6, expansion: 0.35 },
+    flow: { buoyancy: 6, turbulence: 10, vorticity: 0.8, turbulenceScale: 2.5, drag: 0.3, sootWeight: 0.3 },
+    render: { exposure: 1.8, sootExtinction: 14, smokeAlbedo: 0.45, ambientColor: [0.02, 0.022, 0.03], gasGlow: 1, detailAmplitude: 1, detailScale: 5, bloomStrength: 0.3, fireGlow: 0.2, edgeFade: 1, sharpen: 0.6 },
+    brushes: [createBrush('meche', { kind: 'fuel', shape: 'sphere', a: [0, 0.5, 0], radius: 0.05, softness: 0.03, fuelRate: 6, heat: 0.9, flicker: 0.7 })],
+    solids: [{ shape: 'box', a: [0, 0.22, 0], b: [0.2, 0.22, 0.2], radius: 0.02 }],
+    props: [{ solid: { shape: 'box', a: [0, 0.22, 0], b: [0.2, 0.22, 0.2], radius: 0.02 }, color: '#5b3a24' }],
+    camera: { position: [4.2, 2.1, 5], target: [0, 1.4, 0], fov: 44 },
+    lightGain: 10,
+    decorLight: 2,
+    heatHaze: 3,
   },
 ];
 

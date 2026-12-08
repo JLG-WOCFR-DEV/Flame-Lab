@@ -181,6 +181,10 @@ export interface FlameEngine {
   timeScale?: number;
   /** While paused: advance one fixed step and render it (absent on wasm). */
   stepOnce?(): void;
+  /** Visual detonation at a point (default: the fire), with flash, shock ring and shake (TSL only). */
+  detonate?(point?: readonly [number, number, number]): void;
+  /** Chemical powder thrown in the fire: a coloured flare (TSL only). */
+  throwPowder?(id: import('../fx/pyro.ts').PowderId): void;
   dispose(): void;
   onMetrics(listener: (metrics: FlameCoreMetrics) => void): () => void;
   setObstacleMask(mask: Uint8Array | null): void;

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { useStudioAudio } from './useStudioAudio.ts';
 import type { usePyroVj } from './usePyroVj.ts';
 
@@ -9,16 +9,38 @@ export function StudioAudioControl({ audio, pyroVj, shortcutsEnabled }: {
 }) {
   const { preferences, status, toggle, setVolume } = audio;
   const label = preferences.muted ? 'Son coupé' : 'Son activé';
+  const percent = Math.round(preferences.volume * 100);
+  // The volume lives in a small drop-down; the speaker keeps one-click mute (it unlocks audio in the gesture).
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  const group = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!volumeOpen) return;
+    const away = (event: PointerEvent) => { if (!group.current?.contains(event.target as Node)) setVolumeOpen(false); };
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [volumeOpen]);
   return <div className="studio-audio">
-    <button type="button" className="sound-toggle surface" aria-label={label} aria-pressed={!preferences.muted}
-      title={status === 'unavailable' ? 'Audio indisponible dans ce navigateur' : label} onClick={toggle}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M11 4 6 8H3v8h3l5 4Z" />
-        <path d={preferences.muted ? 'm16 9 6 6m0-6-6 6' : 'M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14'} />
-      </svg>
-    </button>
-    <input className="sound-volume" type="range" aria-label="Volume du feu" aria-valuetext={`${Math.round(preferences.volume * 100)} %`}
-      min="0" max="1" step="0.05" value={preferences.volume} onChange={(event) => setVolume(Number(event.target.value))} />
+    <div className="sound-group" ref={group} onKeyDown={(event) => {
+      if (event.key === 'Escape' && volumeOpen) { event.stopPropagation(); setVolumeOpen(false); more.current?.focus(); }
+    }}>
+      <button type="button" className="sound-toggle surface" aria-label={label} aria-pressed={!preferences.muted}
+        title={status === 'unavailable' ? 'Audio indisponible dans ce navigateur' : label} onClick={toggle}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M11 4 6 8H3v8h3l5 4Z" />
+          <path d={preferences.muted ? 'm16 9 6 6m0-6-6 6' : 'M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14'} />
+        </svg>
+      </button>
+      <button ref={more} type="button" className="sound-more surface" aria-label="Volume" title={`Volume du feu · ${percent} %`}
+        aria-expanded={volumeOpen} aria-controls="sound-volume-panel" onClick={() => setVolumeOpen(!volumeOpen)}>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      <div id="sound-volume-panel" className="sound-volume-panel surface" hidden={!volumeOpen}>
+        <input className="sound-volume" type="range" aria-label="Volume du feu" aria-valuetext={`${percent} %`}
+          min="0" max="1" step="0.05" value={preferences.volume} onChange={(event) => setVolume(Number(event.target.value))} />
+        <output aria-hidden="true">{percent} %</output>
+      </div>
+    </div>
     {pyroVj && <PyroVjControl vj={pyroVj} shortcutsEnabled={shortcutsEnabled} />}
   </div>;
 }

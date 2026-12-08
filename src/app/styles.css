@@ -573,6 +573,15 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
   .help-trigger { display: none; }
   .mode-switch { right: 0; }
 }
+/* Son : haut-parleur et flèche de volume accolés, volume dans un menu déroulant. */
+.sound-group { position: relative; display: flex; align-items: center; gap: 1px; }
+.studio-audio .sound-group .sound-toggle { border-radius: 14px 4px 4px 14px; padding: 0; }
+.studio-audio .sound-group .sound-more { display: grid; place-items: center; width: 26px; min-height: 44px; padding: 0; border-radius: 4px 14px 14px 4px; color: var(--muted); }
+.sound-more[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+.studio-audio .sound-volume-panel { position: absolute; z-index: 4; top: calc(100% + 8px); right: 0; display: flex; align-items: center; gap: 10px; padding: 4px 14px; border-radius: 14px; background: var(--glass-strong); }
+.sound-volume-panel .sound-volume { width: 140px; }
+.sound-volume-panel output { min-width: 4ch; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+@media (pointer: coarse) { .studio-audio .sound-group .sound-more { width: 44px; } }
 /* Icônes explicites sans libellé : le nom reste dans aria-label et l'infobulle. */
 .sound-toggle, .settings-trigger, .field-trigger, .header-controls .export-menu summary { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
 .field-trigger { position: relative; }

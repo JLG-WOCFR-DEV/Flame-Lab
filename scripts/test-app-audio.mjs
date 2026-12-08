@@ -263,12 +263,17 @@ if (process.argv.includes('--browser')) {
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: 'Son activé' }).waitFor();
     await page.waitForFunction(() => window.audioProbe.contexts[0]?.state === 'running');
+    // The volume sits in a drop-down next to the speaker.
+    await page.getByRole('button', { name: 'Volume', exact: true }).click();
     await page.getByRole('slider', { name: 'Volume du feu' }).focus();
     await page.keyboard.press('Home');
     assert.equal((await probe()).state, 'suspended');
     for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('flame-lab:fire-audio:v1')));
-    assert.equal(stored.volume, 0.4); report.checks.push('keyboard volume, zero-volume silence, persistence');
+    assert.equal(stored.volume, 0.4);
+    await page.keyboard.press('Escape');
+    assert.ok(await page.getByRole('slider', { name: 'Volume du feu' }).isHidden(), 'Escape closes the volume drop-down');
+    report.checks.push('keyboard volume in its drop-down, zero-volume silence, persistence');
     await page.locator('canvas').focus(); await page.keyboard.press('6');
     const before = (await probe()).booms;
     await page.keyboard.down('Space'); await page.waitForTimeout(350);

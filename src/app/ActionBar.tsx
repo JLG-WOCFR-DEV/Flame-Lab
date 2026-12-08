@@ -133,7 +133,7 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   // or after a startup failure, the preparation status or error speaks alone.
   const runState = ready ? (paused ? 'Simulation en pause.' : 'Simulation en cours.') : '';
   const statusMessage = [notice, runState, clipBusy && ready ? 'Enregistrement du clip WebM en cours.' : '', message].filter(Boolean).join(' ');
-  const exportMenu = <details className="export-menu"><summary className="surface" aria-label="Exporter la scène"><Icon name="export" size={16} /><span>Exporter</span></summary><div className="export-items surface">
+  const exportMenu = <details className="export-menu"><summary className="surface" aria-label="Exporter la scène" title="Exporter : partager, photo, clip, planche"><Icon name="export" size={18} /></summary><div className="export-items surface">
       <button ref={shareTrigger} type="button" disabled={!ready} onClick={() => { void share(); }}><Icon name="share" size={16} />Partager</button>
       <button type="button" disabled={!canExport} aria-busy={capturing} onClick={() => { void photo(); }}><Icon name="photo" size={16} />{capturing ? 'Photo…' : 'Photo'}</button>
       <ClipButton clip={clip} disabled={!canCapture} onClick={toggleClip} />

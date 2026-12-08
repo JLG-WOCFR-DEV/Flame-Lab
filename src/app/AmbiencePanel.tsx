@@ -25,7 +25,7 @@ export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabl
   }}>
     <button ref={trigger} type="button" className="field-trigger surface" aria-expanded={open} aria-controls="ambience-panel"
       title="Décor et météo" aria-label="Ambiance : décor et météo" disabled={disabled} onClick={() => setOpen(!open)}>
-      <Icon name="moon" size={16} /><span>Ambiance</span>
+      <Icon name="moon" size={18} />
     </button>
     <section id="ambience-panel" className="field-views-panel ambience-panel surface" aria-label="Ambiance" hidden={!open}>
       <div className="inspector-heading"><strong>Ambiance</strong>

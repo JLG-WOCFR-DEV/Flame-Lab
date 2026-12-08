@@ -127,9 +127,9 @@ export function SimpleSettings({ toolSelection, toolPanel, windPanel, wireContro
       aria-expanded={open && section === 'Vent'} aria-controls="simple-settings" onClick={() => { onCancel(); setSection('Vent'); setOpen(!(open && section === 'Vent')); }}>
       <Icon name="souffle" size={20} />
     </button>
-    <button ref={trigger} type="button" className="settings-trigger surface" aria-label="Inspecteur"
+    <button ref={trigger} type="button" className="settings-trigger surface" aria-label="Inspecteur" title="Inspecteur : réglages de la recette"
       aria-expanded={open} aria-controls="simple-settings" onClick={open ? close : () => setOpen(true)}>
-      <Icon name="sliders" size={18} /><span>Inspecteur</span>
+      <Icon name="sliders" size={18} />
     </button>
     <section id="simple-settings" className="simple-settings surface" aria-label="Inspecteur" hidden={!open}>
       <div className="inspector-heading"><strong>Inspecteur</strong>

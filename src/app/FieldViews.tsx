@@ -37,7 +37,7 @@ export function FieldViews({ field, scale, onField, onScale, disabled }: {
   }}>
     <button ref={trigger} type="button" className="field-trigger surface" aria-expanded={open} aria-controls="field-views-panel"
       title="Voir la chaleur, le vent, la pression…" aria-label={`Vues physiques : ${active.label}`} disabled={disabled} onClick={() => setOpen(!open)}>
-      <Icon name="layers" size={16} /><span>Vues</span>{field !== 0 && <i className="field-dot" style={{ background: active.gradient }} aria-hidden="true" />}
+      <Icon name="layers" size={18} />{field !== 0 && <i className="field-dot" style={{ background: active.gradient }} aria-hidden="true" />}
     </button>
     <section id="field-views-panel" className="field-views-panel surface" aria-label="Vues physiques" hidden={!open}>
       <div className="inspector-heading"><strong>Voir dans la flamme</strong>

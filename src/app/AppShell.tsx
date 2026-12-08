@@ -82,8 +82,9 @@ export function AppShell() {
       <h1 className="sr-only">{preset.label}</h1>
       <div className="recipes-corner" hidden={cinema}><PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={selectPreset} /></div>
       {ready && <button type="button" className="cinema-toggle" aria-pressed={cinema} aria-keyshortcuts="H"
+        aria-label={cinema ? 'Afficher l’interface' : 'Masquer l’interface'}
         title={cinema ? 'Afficher l’interface (H)' : 'Masquer l’interface (H)'} onClick={toggleCinema}>
-        {cinema ? 'Afficher l’interface' : 'Cinéma'}
+        <Icon name={cinema ? 'eye' : 'cinema'} size={18} />
       </button>}
       {wind && ready && !cinema && <div className="wind-mount" ref={setWindMount} />}
       {wind && ready && effectiveWind && !cinema && <output className="wind-indicator"> Vent · {Math.hypot(...effectiveWind).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m/s² · XYZ ({effectiveWind.map(n => n.toFixed(2)).join(' / ')})</output>}
@@ -149,7 +150,7 @@ export function AppShell() {
     </div>
     {hud.suggestedTier && ready && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
     <div className="studio-bottom" ref={bottomRef} data-spectacle={Boolean(spectacleCue) || undefined}>
-      <p id="viewport-help" className="tool-help">{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
+      <p id="viewport-help" className={`tool-help${tool === 'none' && !floorMode && !movingPaddle && !grimoireOpen && !firstPerson ? ' tool-help--idle' : ''}`}>{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
       <p className="spectacle-status" role="status" aria-atomic="true">{spectacleCue && `${paused ? 'En pause · ' : ''}${spectacleCue}`}</p>
       {!preset.show && <WetFireNotice soaked={hud.soaked} preset={presetId} tool={tool} disabled={!ready} onDry={() => coreRef.current?.resetSimulation()} />}
       <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} exportMount={exportMount}

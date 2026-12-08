@@ -27,6 +27,20 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   useEffect(() => { if (ready && coreRef.current && typeof coreRef.current.timeScale === 'number') coreRef.current.timeScale = speed; }, [ready, speed, coreRef]);
   // Bullet time: ×0.02 and a slow orbit; leaving it restores the previous speed.
   const [bullet, setBullet] = useState<number | null>(null);
+  // Phones: the speed strip opens from a small ×1 key of the action row instead of taking its own row.
+  const [speedOpen, setSpeedOpen] = useState(false);
+  const speedArea = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!speedOpen) return;
+    const away = (event: PointerEvent) => {
+      const target = event.target as Element;
+      if (!speedArea.current?.contains(target) && !target.closest?.('.speed-key')) setSpeedOpen(false);
+    };
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') setSpeedOpen(false); };
+    document.addEventListener('pointerdown', away, true);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', key); };
+  }, [speedOpen]);
   useEffect(() => { if (ready) coreRef.current?.setAutoOrbit?.(bullet !== null); }, [ready, bullet, coreRef]);
   const toggleBullet = () => {
     if (bullet !== null) { setSpeed(bullet); setBullet(null); }
@@ -141,8 +155,8 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       </div></details>;
   const play = (wanted: boolean) => { if (ready && paused === wanted) { onTogglePause(); setMessage(''); } };
   return <aside className="scene-actions" aria-label="Actions de la scène">
-    <p ref={status} className="action-notice" role="status" aria-live="polite" aria-atomic="true" tabIndex={-1}>{statusMessage}</p>
-    {canSpeed && <label className="speed-strip surface" title="Vitesse de la simulation (ralenti ou accéléré)">
+    <p ref={status} className={`action-notice${statusMessage === runState ? ' action-notice--routine' : ''}`} role="status" aria-live="polite" aria-atomic="true" tabIndex={-1}>{statusMessage}</p>
+    {canSpeed && <div className="speed-area" ref={speedArea}><label id="speed-strip" className={`speed-strip surface${speedOpen ? ' is-open' : ''}`} title="Vitesse de la simulation (ralenti ou accéléré)">
       <Icon name="gauge" size={16} /><span className="sr-only">Vitesse de la simulation</span>
       <input type="range" min={0} max={SPEEDS.length - 1} step={1} disabled={!ready} value={Math.max(0, SPEEDS.indexOf(speed as typeof SPEEDS[number]))}
         aria-valuetext={`×${formatSpeed(speed)}`} onChange={event => { setBullet(null); setSpeed(SPEEDS[Number(event.currentTarget.value)] ?? 1); }} />
@@ -151,7 +165,7 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
         title="Figer et tourner : temps ×0,02 et caméra qui tourne lentement autour du feu" onClick={toggleBullet}>
         <Icon name="orbit" size={15} /><span>Figer et tourner</span>
       </button>}
-    </label>}
+    </label></div>}
     <div className="action-bar" role="group" aria-label="Lecture et actions de scène">
       <HistoryButton kind="undo" ready={ready} enabled={history.canUndo} label={history.undoLabel} onClick={onUndo} />
       <HistoryButton kind="redo" ready={ready} enabled={history.canRedo} label={history.redoLabel} onClick={onRedo} />
@@ -159,9 +173,11 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       <button type="button" className="icon-action" disabled={!ready} aria-label="Relancer la simulation" title="Relancer la simulation (garde les réglages)"
         onClick={() => { coreRef.current?.resetSimulation(); setMessage(''); }}><Icon name="reset" size={17} /></button>
       <button type="button" className="icon-action play-action" disabled={!ready} aria-label="Reprendre l’animation" title="Lecture (P)" aria-pressed={!paused} aria-keyshortcuts="P" onClick={() => play(true)}><Icon name="play" size={17} /></button>
-      <button type="button" className="icon-action" disabled={!ready} aria-label="Mettre en pause" title="Pause (P)" aria-pressed={paused} onClick={() => play(false)}><Icon name="pause" size={17} /></button>
+      <button type="button" className="icon-action pause-action" disabled={!ready} aria-label="Mettre en pause" title="Pause (P)" aria-pressed={paused} onClick={() => play(false)}><Icon name="pause" size={17} /></button>
       {coreRef.current?.stepOnce && <button type="button" className="icon-action" disabled={!ready || !paused} aria-label="Avancer d’un pas" title="Avancer d’un pas (en pause)"
         onClick={() => coreRef.current?.stepOnce?.()}><Icon name="step" size={17} /></button>}
+      {canSpeed && <button type="button" className="icon-action speed-key" aria-label={`Vitesse ×${formatSpeed(speed)}`} title="Vitesse de la simulation"
+        aria-expanded={speedOpen} aria-controls="speed-strip" onClick={() => setSpeedOpen(!speedOpen)}>×{formatSpeed(speed)}</button>}
       <span className="action-gap" aria-hidden="true" />
       <SpectacleButton action={spectacle} disabled={!canCapture} className="action-spectacle surface" />
       <button type="button" className="text-action surface" disabled={!canExport} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>

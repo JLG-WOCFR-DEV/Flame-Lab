@@ -25,6 +25,13 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   const [speed, setSpeed] = useState(() => coreRef.current?.timeScale ?? 1);
   const canSpeed = typeof coreRef.current?.timeScale === 'number';
   useEffect(() => { if (ready && coreRef.current && typeof coreRef.current.timeScale === 'number') coreRef.current.timeScale = speed; }, [ready, speed, coreRef]);
+  // Bullet time: ×0.02 and a slow orbit; leaving it restores the previous speed.
+  const [bullet, setBullet] = useState<number | null>(null);
+  useEffect(() => { if (ready) coreRef.current?.setAutoOrbit?.(bullet !== null); }, [ready, bullet, coreRef]);
+  const toggleBullet = () => {
+    if (bullet !== null) { setSpeed(bullet); setBullet(null); }
+    else { setBullet(speed === BULLET_SPEED ? 1 : speed); setSpeed(BULLET_SPEED); }
+  };
   const [message, setMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
   const [capturing, setCapturing] = useState(false);
@@ -138,8 +145,12 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
     {canSpeed && <label className="speed-strip surface" title="Vitesse de la simulation (ralenti ou accéléré)">
       <Icon name="gauge" size={16} /><span className="sr-only">Vitesse de la simulation</span>
       <input type="range" min={0} max={SPEEDS.length - 1} step={1} disabled={!ready} value={Math.max(0, SPEEDS.indexOf(speed as typeof SPEEDS[number]))}
-        aria-valuetext={`×${formatSpeed(speed)}`} onChange={event => setSpeed(SPEEDS[Number(event.currentTarget.value)] ?? 1)} />
+        aria-valuetext={`×${formatSpeed(speed)}`} onChange={event => { setBullet(null); setSpeed(SPEEDS[Number(event.currentTarget.value)] ?? 1); }} />
       <output>×{formatSpeed(speed)}</output>
+      {coreRef.current?.setAutoOrbit && <button type="button" className={`bullet-time${bullet !== null ? ' is-on' : ''}`} disabled={!ready} aria-pressed={bullet !== null}
+        title="Figer et tourner : temps ×0,02 et caméra qui tourne lentement autour du feu" onClick={toggleBullet}>
+        <Icon name="orbit" size={15} /><span>Figer et tourner</span>
+      </button>}
     </label>}
     <div className="action-bar" role="group" aria-label="Lecture et actions de scène">
       <HistoryButton kind="undo" ready={ready} enabled={history.canUndo} label={history.undoLabel} onClick={onUndo} />
@@ -172,7 +183,8 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   </aside>;
 }
 
-const SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const;
+const BULLET_SPEED = 0.02;
+const SPEEDS = [BULLET_SPEED, 0.1, 0.25, 0.5, 1, 1.5, 2] as const;
 const formatSpeed = (value: number) => String(value).replace('.', ',');
 
 function ClipButton({ clip, disabled, onClick }: { clip: ReturnType<typeof useClipRecording>; disabled: boolean; onClick: () => void }) {

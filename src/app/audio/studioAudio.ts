@@ -1,12 +1,38 @@
 /** CPU accompaniment of visual activity. No fields, renderer or readback. */
 import { FireAudioPlayer, fireNoise, type FireAudioActivity, type FireAudioPreferences, type FireAudioStatus } from '../../shared/fireAudio.ts';
 import type { FlameEngine, FlameCoreMetrics, ToolAim } from '../../core/engine/FlameEngine.ts';
+import { FX_GAIN, synthFx, synthLoop, type FxLoop, type FxSound } from './fxSounds.ts';
 
 export const AUDIO_SAMPLE_MS = 100;
 export const AUDIO_STALE_MS = 250;
 export const MAX_BOOMS = 4;
 export const BOOM_SECONDS = 0.24;
 const BOOM_GAIN = 0.6 / MAX_BOOMS;
+/** Effect one-shots at once (detonations, backdrafts, ignitions, powders): extra ones are dropped. */
+export const MAX_FX_VOICES = 4;
+type FxCounters = Pick<NonNullable<FlameCoreMetrics['fx']>, 'blasts' | 'backdrafts' | 'ignitions' | 'powders'>;
+
+/**
+ * New effect sounds since the previous counters: a backdraft also counts a
+ * detonation in the core, so it replaces one blast. At most `max` sounds.
+ */
+export function fxEvents(previous: FxCounters, next: FxCounters, max = MAX_FX_VOICES): FxSound[] {
+  const delta = (key: keyof FxCounters) => Math.max(0, Math.min(max, (Number.isFinite(next[key]) ? next[key] : 0) - previous[key]));
+  const backdrafts = delta('backdrafts');
+  const events: FxSound[] = [
+    ...Array<FxSound>(backdrafts).fill('backdraft'),
+    ...Array<FxSound>(Math.max(0, delta('blasts') - backdrafts)).fill('blast'),
+    ...Array<FxSound>(delta('ignitions')).fill('ignite'),
+    ...Array<FxSound>(delta('powders')).fill('powder'),
+  ];
+  return events.slice(0, max);
+}
+
+/** Loop levels 0–1: a few burning puddles already crackle; steam as given. */
+export function fxLevels(fx: FlameCoreMetrics['fx'] | undefined): Record<FxLoop, number> {
+  if (!fx) return { trail: 0, steam: 0 };
+  return { trail: bound(fx.trail / 12, 1), steam: bound(fx.steam, 1) };
+}
 const bound = (value: number, max: number) => Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : 0;
 
 /** Core fire 0–2 becomes the existing player's 0–8; the jet stays 0–1. */
@@ -45,6 +71,12 @@ export class StudioAudioAdapter {
   private lastProgress = -Infinity;
   private simulationTime: number | null = null;
   private activity: FireAudioActivity = { fire: 0, jet: 0 };
+  private fxCounters: FxCounters | null = null;
+  private pendingFx: FxSound[] = [];
+  private readonly fxBuffers = new Map<FxSound | FxLoop, AudioBuffer>();
+  private readonly fxVoices = new Map<AudioBufferSourceNode, GainNode>();
+  private readonly loops = new Map<FxLoop, { source: AudioBufferSourceNode; gain: GainNode }>();
+  private levels: Record<FxLoop, number> = { trail: 0, steam: 0 };
 
   constructor(preferences: FireAudioPreferences, onStatus: (status: FireAudioStatus) => void = () => {},
     factory: () => AudioContext = () => new AudioContext({ latencyHint: 'interactive' })) {
@@ -62,16 +94,25 @@ export class StudioAudioAdapter {
     this.fire.setPreferences({ ...this.preferences, muted: this.preferences.muted || this.preferences.volume === 0 });
     if (this.preferences.muted || this.preferences.volume === 0) this.suspend();
     for (const gain of this.booms.values()) gain.gain.setTargetAtTime(this.preferences.volume * BOOM_GAIN, this.context!.currentTime, 0.01);
+    this.updateLoops();
   }
 
   /** Called by onMetrics, but only accepts one CPU sample per 100 ms. */
-  sample(metrics: Pick<FlameCoreMetrics, 'activity' | 'simulationTime'>, now: number): void {
+  sample(metrics: Pick<FlameCoreMetrics, 'activity' | 'simulationTime' | 'fx'>, now: number): void {
     if (this.disposed || !Number.isFinite(now) || now - this.lastSample < AUDIO_SAMPLE_MS) return;
     this.lastSample = now;
     if (!Number.isFinite(metrics.simulationTime) || metrics.simulationTime === this.simulationTime) return;
     this.simulationTime = metrics.simulationTime;
     this.lastProgress = now;
     this.activity = studioAudioActivity(metrics.activity);
+    const fx = metrics.fx;
+    if (fx) {
+      const counters = { blasts: fx.blasts, backdrafts: fx.backdrafts, ignitions: fx.ignitions, powders: fx.powders };
+      // Effects seen while silent are skipped, never replayed later.
+      if (this.fxCounters && this.allowed && this.gestured) this.pendingFx = [...this.pendingFx, ...fxEvents(this.fxCounters, counters)].slice(0, MAX_FX_VOICES);
+      this.fxCounters = counters;
+    }
+    this.levels = fxLevels(fx);
   }
 
   /** UI timer only; silent while stopped, warming, hidden, muted or stale. */
@@ -86,6 +127,78 @@ export class StudioAudioAdapter {
     if (resume && this.gestured) void this.activate();
     this.fire.update(this.activity);
     this.flushShots();
+    this.flushFx();
+    this.updateLoops();
+  }
+
+  private buffer(kind: FxSound | FxLoop, context: AudioContext): AudioBuffer {
+    let buffer = this.fxBuffers.get(kind);
+    if (!buffer) {
+      const data = kind === 'trail' || kind === 'steam' ? synthLoop(kind, context.sampleRate) : synthFx(kind, context.sampleRate);
+      buffer = context.createBuffer(1, data.length, context.sampleRate);
+      buffer.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
+      this.fxBuffers.set(kind, buffer);
+    }
+    return buffer;
+  }
+
+  private flushFx(): void {
+    const context = this.context;
+    if (!context || context.state !== 'running' || !this.allowed || this.disposed) return;
+    const queue = this.pendingFx;
+    this.pendingFx = [];
+    for (const kind of queue) {
+      if (this.fxVoices.size >= MAX_FX_VOICES) break;
+      const source = context.createBufferSource();
+      const gain = context.createGain();
+      source.buffer = this.buffer(kind, context);
+      // Slight random pitch so a chain of bursts does not sound copied.
+      source.playbackRate.value = 0.92 + Math.random() * 0.16;
+      gain.gain.value = this.preferences.volume * FX_GAIN[kind];
+      source.connect(gain).connect(context.destination);
+      this.fxVoices.set(source, gain);
+      source.onended = () => this.releaseVoice(source);
+      source.start();
+    }
+  }
+
+  private releaseVoice(source: AudioBufferSourceNode): void {
+    source.onended = null;
+    source.disconnect();
+    this.fxVoices.get(source)?.disconnect();
+    this.fxVoices.delete(source);
+  }
+
+  /** Loops follow their levels; a loop starts only when audible and stays bounded to two. */
+  private updateLoops(): void {
+    const context = this.context;
+    if (!context || context.state !== 'running' || !this.allowed || this.disposed) return;
+    for (const kind of ['trail', 'steam'] as const) {
+      const level = this.levels[kind] * (this.preferences.muted ? 0 : this.preferences.volume) * FX_GAIN[kind];
+      let loop = this.loops.get(kind);
+      if (!loop && level <= 0) continue;
+      if (!loop) {
+        const source = context.createBufferSource();
+        const gain = context.createGain();
+        source.buffer = this.buffer(kind, context);
+        source.loop = true;
+        gain.gain.value = 0;
+        source.connect(gain).connect(context.destination);
+        source.start();
+        loop = { source, gain };
+        this.loops.set(kind, loop);
+      }
+      loop.gain.gain.setTargetAtTime(level, context.currentTime, 0.15);
+    }
+  }
+
+  private stopLoops(): void {
+    for (const { source, gain } of this.loops.values()) {
+      source.stop();
+      source.disconnect();
+      gain.disconnect();
+    }
+    this.loops.clear();
   }
 
   gesture(trusted: boolean): void {
@@ -147,6 +260,9 @@ export class StudioAudioAdapter {
   private suspend(): void {
     this.allowed = false;
     this.pending = 0;
+    this.pendingFx = [];
+    for (const source of [...this.fxVoices.keys()]) { source.stop(); this.releaseVoice(source); }
+    this.stopLoops();
     for (const [source, gain] of this.booms) {
       gain.gain.cancelScheduledValues(this.context!.currentTime);
       gain.gain.setValueAtTime(0, this.context!.currentTime);
@@ -168,6 +284,7 @@ export class StudioAudioAdapter {
     this.fire.dispose();
     this.context = null;
     this.boom = null;
+    this.fxBuffers.clear();
   }
 }
 

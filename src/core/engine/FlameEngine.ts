@@ -110,6 +110,12 @@ export interface FlameCoreMetrics {
    * share of the recipe fuel put out by water (0 to 1, absent on wasm).
    */
   readonly activity: Readonly<{ fire: number; jet: number; soaked?: number }>;
+  /**
+   * Sound cues of the visual effects (CPU, TSL only): counters that only grow
+   * (detonations, backdrafts, trail ignitions, powders) and two levels (puddles
+   * burning, steam 0–1 from rain or snow on the fire).
+   */
+  readonly fx?: Readonly<{ blasts: number; backdrafts: number; ignitions: number; powders: number; trail: number; steam: number }>;
   /** C62 score position; null without a score, absent on the wasm engine. */
   readonly show?: Readonly<ShowPosition> | null;
   /** C66 carried flamethrower (live, borrowed); null outside first-person recipes, absent on wasm. */
@@ -197,6 +203,9 @@ export interface FlameEngine {
   /** Put a canister on the floor under the pointer; false when off the floor or three stand. */
   placeBidon?(ndcX: number, ndcY: number): boolean;
   setReactiveProp?(id: import('../sim/reactiveProps.ts').ReactivePropId, on: boolean): void;
+  /** Cinema look (AgX, halation, auto exposure) and a slow auto orbit (TSL only, visual). */
+  setCinemaLook?(on: boolean): void;
+  setAutoOrbit?(on: boolean): void;
   readonly workshop?: {
     puddles: number; burning: number; full: boolean;
     /** Canisters standing (0–3) and the hottest one's heat (0–1). */

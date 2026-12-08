@@ -218,6 +218,10 @@ export class FlameVolumeRenderer {
   readonly powderColor = uniform(new THREE.Color(1, 1, 1));
   readonly powderAmount = uniform(0);
   readonly flashGain = uniform(0);
+  /** Cinema look: film halation, a warm red fringe from the bloom (0 = off, image unchanged). */
+  readonly halation = uniform(0);
+  /** Cinema look: saturation before tone mapping, to give AgX back its colour (1 = unchanged). */
+  readonly gradeSaturation = uniform(1);
   /** User contrast of the field views (1 = reference). */
   readonly debugScale = uniform(1);
   /** References: flow speed (m/s), vorticity (1/s), kinematic pressure (m²/s). */
@@ -366,9 +370,9 @@ export class FlameVolumeRenderer {
     this.bloomPass = bloom(volume);
     this.bloomPass.setResolutionScale(0.5);
     this.applyBloom();
-    const composite = scenePass.rgb.mul(float(1).sub(volume.a)).add(volume.rgb).add(this.bloomPass.rgb);
+    const composite = scenePass.rgb.mul(float(1).sub(volume.a)).add(volume.rgb).add(this.bloomPass.rgb).add(this.halationOf(this.bloomPass));
     this.pipeline = new THREE.RenderPipeline(this.renderer);
-    this.plainOutput = vec4(composite, 1);
+    this.plainOutput = vec4(this.graded(composite), 1);
     this.pipeline.outputNode = this.plainOutput;
   }
 
@@ -396,6 +400,20 @@ export class FlameVolumeRenderer {
       }
     }
     this.applyBloom();
+  }
+
+  /** Halation: the bloom again, tinted toward red-orange like light scattered in film (zero while off). */
+  private halationOf(bloomPass: Node): Node {
+    return bloomPass.rgb.mul(vec3(1, 0.36, 0.14)).mul(this.halation).mul(0.85);
+  }
+
+  /**
+   * Saturation around the luminance. At 1 the mix returns the colour itself and
+   * the floor max(·, min(rgb, 0)) is the identity: the image is unchanged.
+   */
+  private graded(rgb: Node): Node {
+    const luma = rgb.dot(vec3(0.2126, 0.7152, 0.0722));
+    return mix(vec3(luma), rgb, this.gradeSaturation).max(rgb.min(0));
   }
 
   /** Adjust bloom pass resolution scale at runtime (e.g., 0.35 on fluid, 0.75 on ultra). */
@@ -807,7 +825,7 @@ export class FlameVolumeRenderer {
       const landed = own.mul(guard(sceneDepth(screenUV.add(offset.mul(own)))));
       const lookup: Node = screenUV.add(offset.mul(landed)).toVar();
       const displaced: Node = replaceDefaultUV((() => lookup) as Node, scenePass.rgb.mul(float(1).sub(volume.a)).add(volume.rgb));
-      return vec4(displaced.add(this.bloomPass.rgb), 1);
+      return vec4(this.graded(displaced.add(this.bloomPass.rgb).add(this.halationOf(this.bloomPass))), 1);
     })();
   }
 

@@ -206,6 +206,7 @@
     "src/app/WetFireNotice.tsx",
     "src/app/WorkshopPanel.tsx",
     "src/app/audio/StudioAudioControl.tsx",
+    "src/app/audio/fxSounds.ts",
     "src/app/audio/preferences.ts",
     "src/app/audio/pyroVj.ts",
     "src/app/audio/studioAudio.ts",

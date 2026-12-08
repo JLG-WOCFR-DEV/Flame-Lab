@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { AUDIO_SAMPLE_MS, AUDIO_STALE_MS, BOOM_SECONDS, MAX_BOOMS, StudioAudioAdapter, attachStudioAudio, createShotCounter, studioAudioActivity } from '../src/app/audio/studioAudio.ts';
+import { AUDIO_SAMPLE_MS, AUDIO_STALE_MS, BOOM_SECONDS, MAX_BOOMS, MAX_FX_VOICES, StudioAudioAdapter, fxEvents, fxLevels, attachStudioAudio, createShotCounter, studioAudioActivity } from '../src/app/audio/studioAudio.ts';
+import { FX_SECONDS, synthFx, synthLoop } from '../src/app/audio/fxSounds.ts';
 import { FIRE_AUDIO_KEY, loadFireAudioPreferences, saveFireAudioPreferences } from '../src/shared/fireAudio.ts';
 
 assert.equal(AUDIO_SAMPLE_MS, 100);
@@ -102,6 +103,41 @@ let mutedCreations = 0;
 const muted = new StudioAudioAdapter({ muted: true, volume: 0.65 }, () => {}, () => { mutedCreations++; return new Context(); });
 muted.sample({ simulationTime: 1, activity: { fire: 2, jet: 1 } }, 0); muted.tick(0, true); muted.gesture(true); await settle();
 assert.equal(mutedCreations, 0); muted.dispose();
+
+// Effect sounds: bounded synthesis, counted from the core's growing counters.
+for (const kind of ['blast', 'backdraft', 'ignite', 'powder']) {
+  const data = synthFx(kind, 8000);
+  assert.equal(data.length, Math.ceil(8000 * FX_SECONDS[kind]));
+  assert.ok(data.every((v) => Number.isFinite(v) && Math.abs(v) <= 1), kind);
+  assert.ok(data.some((v) => Math.abs(v) > 0.5), `${kind} audible`);
+}
+for (const kind of ['trail', 'steam']) assert.ok(synthLoop(kind, 8000).every((v) => Number.isFinite(v) && Math.abs(v) <= 1), kind);
+const zero = { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0 };
+assert.deepEqual(fxEvents(zero, { ...zero, blasts: 1 }), ['blast']);
+assert.deepEqual(fxEvents(zero, { ...zero, blasts: 1, backdrafts: 1 }), ['backdraft'], 'a backdraft replaces its own blast');
+assert.deepEqual(fxEvents(zero, { blasts: 3, backdrafts: 0, ignitions: 1, powders: 1 }), ['blast', 'blast', 'blast', 'ignite']);
+assert.equal(fxEvents(zero, { ...zero, blasts: 99 }).length, MAX_FX_VOICES);
+assert.deepEqual(fxEvents({ ...zero, blasts: 5 }, zero), [], 'never negative');
+assert.deepEqual(fxLevels(undefined), { trail: 0, steam: 0 });
+assert.deepEqual(fxLevels({ ...zero, trail: 24, steam: 0.5 }), { trail: 1, steam: 0.5 });
+{
+  const fxContext = new Context();
+  const fxAudio = new StudioAudioAdapter({ muted: false, volume: 0.5 }, () => {}, () => fxContext);
+  const step = (now, fx) => { fxAudio.sample({ simulationTime: 1 + now / 1000, activity: { fire: 1, jet: 0 }, fx }, now); fxAudio.tick(now, true); };
+  const fx = { ...zero, trail: 0, steam: 0 };
+  step(0, fx); fxAudio.gesture(true); await settle();
+  const before = fxContext.sources.length;
+  step(100, { ...fx, blasts: 2 });
+  assert.equal(fxContext.sources.length - before, 2, 'two detonations, two voices');
+  step(200, { ...fx, blasts: 2, trail: 12, steam: 1 });
+  const loops = fxContext.sources.slice(before).filter((source) => source.loop);
+  assert.equal(loops.length, 2, 'trail and steam loops');
+  step(300, { ...fx, blasts: 2, trail: 12, steam: 1 });
+  assert.equal(fxContext.sources.slice(before).filter((source) => source.loop).length, 2, 'loops are reused');
+  fxAudio.pause();
+  assert.ok(loops.every((source) => source.stopped && source.disconnected), 'pause stops the loops');
+  fxAudio.dispose();
+}
 
 const calls = []; let listener; let removals = 0;
 const core = {

@@ -42,12 +42,13 @@ export function AppShell() {
   const closeWorkshop = () => { setWorkshopOpen(false); setFloorMode(null); };
   const [ambience, setAmbience] = useState<AmbienceId>('studio');
   const [weather, setWeather] = useState<WeatherId>('aucune');
+  const [cinemaLook, setCinemaLook] = useState(false);
   const [fieldScale, setFieldScale] = useState(1);
   const firstPerson = preset.firstPerson !== undefined;
   const detonate = () => { if (ready) coreRef.current?.detonate?.(); };
   const core = coreRef.current;
   // A rebuilt engine starts on the studio décor: replay the chosen ambience and weather.
-  useEffect(() => { if (ready) { core?.setAmbience?.(ambience); core?.setWeather?.(weather); } }, [core, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (ready) { core?.setAmbience?.(ambience); core?.setWeather?.(weather); core?.setCinemaLook?.(cinemaLook); } }, [core, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useDetonateKey(ready && shortcutsEnabled && Boolean(core?.detonate) && !firstPerson, detonate);
   useEffect(() => { if (ready) core?.setDebugField?.(field, fieldScale); }, [core, ready, field, fieldScale]);
   const effectiveWind = core?.effectiveWind ?? core?.flow.wind;
@@ -100,7 +101,8 @@ export function AppShell() {
         />
         {core?.setDebugField && <FieldViews field={field} scale={fieldScale} onField={setField} onScale={setFieldScale} disabled={!ready} />}
         {core?.setAmbience && <AmbiencePanel ambience={ambience} weather={weather} disabled={!ready}
-          onAmbience={id => { setAmbience(id); core.setAmbience?.(id); }} onWeather={id => { setWeather(id); core.setWeather?.(id); }} />}
+          onAmbience={id => { setAmbience(id); core.setAmbience?.(id); }} onWeather={id => { setWeather(id); core.setWeather?.(id); }}
+          cinema={core.setCinemaLook ? { on: cinemaLook, onToggle: () => { const next = !cinemaLook; setCinemaLook(next); core.setCinemaLook?.(next); } } : null} />}
       </div>
       <div className="header-controls">
         <nav className="mode-switch surface" aria-label="Mode">

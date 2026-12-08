@@ -1,0 +1,101 @@
+/**
+ * Synthesised sounds of the visual effects (CPU, deterministic, no assets):
+ * one-shots for a detonation (sub thump + crack + rumble), a backdraft (rising
+ * whoosh then thump), a trail catching fire (fwoomp) and a chemical powder
+ * (crackle); loops for burning gasoline (crackle bed) and steam (sizzle).
+ * Every sample is finite and within [-1, 1].
+ */
+
+export type FxSound = 'blast' | 'backdraft' | 'ignite' | 'powder';
+export type FxLoop = 'trail' | 'steam';
+
+export const FX_SECONDS: Readonly<Record<FxSound, number>> = { blast: 1.6, backdraft: 1.3, ignite: 0.7, powder: 0.55 };
+export const LOOP_SECONDS = 2;
+/** Relative loudness of each sound before the user volume. */
+export const FX_GAIN: Readonly<Record<FxSound | FxLoop, number>> = { blast: 0.5, backdraft: 0.45, ignite: 0.32, powder: 0.28, trail: 0.22, steam: 0.12 };
+
+function random(seed: number) {
+  let state = seed >>> 0;
+  return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296 * 2 - 1; };
+}
+
+/** One-pole low-pass at a cutoff that may vary with time (Hz). */
+function lowPass(rate: number) {
+  let y = 0;
+  return (x: number, cutoff: number) => { const a = 1 - Math.exp(-2 * Math.PI * Math.max(10, cutoff) / rate); y += a * (x - y); return y; };
+}
+
+function normalise(data: Float32Array, peak = 0.95): Float32Array {
+  let max = 0;
+  for (const v of data) max = Math.max(max, Math.abs(v));
+  const k = max > 0 ? peak / max : 0;
+  for (let i = 0; i < data.length; i += 1) data[i] = Number.isFinite(data[i]) ? data[i] * k : 0;
+  return data;
+}
+
+export function synthFx(kind: FxSound, rate: number): Float32Array {
+  const n = Math.ceil(rate * FX_SECONDS[kind]);
+  const out = new Float32Array(n);
+  const noise = random(kind === 'blast' ? 0xb1a57 : kind === 'backdraft' ? 0xbac7d : kind === 'ignite' ? 0x16417e : 0x90d3e);
+  const low = lowPass(rate), low2 = lowPass(rate);
+  let phase = 0;
+  for (let i = 0; i < n; i += 1) {
+    const t = i / rate;
+    const w = noise();
+    let v = 0;
+    if (kind === 'blast') {
+      // Sub sweep 80 → 28 Hz, a sharp crack, then a rumbling tail.
+      phase += 2 * Math.PI * (28 + 52 * Math.exp(-t / 0.18)) / rate;
+      v = Math.sin(phase) * Math.min(1, t / 0.004) * Math.exp(-t / 0.42) * 1.1
+        + w * Math.exp(-t / 0.03) * 0.8
+        + low(w, 260) * Math.min(1, t / 0.02) * Math.exp(-t / 0.55) * 2.2;
+    } else if (kind === 'backdraft') {
+      // Air rushing in (rising cutoff and swell), then the flare's thump at 0.5 s.
+      const rise = Math.min(1, t / 0.5);
+      const swell = t < 0.5 ? rise * rise : Math.exp(-(t - 0.5) / 0.3);
+      v = low(w, 150 + 2400 * rise * (t < 0.5 ? 1 : Math.exp(-(t - 0.5) / 0.25))) * swell * 2.4;
+      if (t >= 0.5) { const u = t - 0.5; phase += 2 * Math.PI * (32 + 40 * Math.exp(-u / 0.12)) / rate; v += Math.sin(phase) * Math.min(1, u / 0.005) * Math.exp(-u / 0.3) * 0.9; }
+    } else if (kind === 'ignite') {
+      // « Fwoomp »: a quick low swell of filtered noise with a soft body.
+      phase += 2 * Math.PI * 62 / rate;
+      const env = Math.min(1, t / 0.05) * Math.exp(-t / 0.22);
+      v = (low(w, 300 + 1500 * Math.min(1, t / 0.12)) * 2 + Math.sin(phase) * 0.35) * env;
+    } else {
+      // Powder: sparse bright crackles over a soft hiss.
+      const crackle = Math.abs(w) > 0.985 ? w * 3 : 0;
+      v = (low2(crackle, 4000) * 3 + (w - low(w, 2500)) * 0.25) * Math.min(1, t / 0.01) * Math.exp(-t / 0.2);
+    }
+    out[i] = v;
+  }
+  // Short fade at both ends: no click.
+  const fade = Math.min(n, Math.ceil(rate * 0.004));
+  for (let i = 0; i < fade; i += 1) { out[i] *= i / fade; out[n - 1 - i] *= i / fade; }
+  return normalise(out);
+}
+
+/** Seamless loops: the end crossfades into the start. */
+export function synthLoop(kind: FxLoop, rate: number): Float32Array {
+  const n = Math.ceil(rate * LOOP_SECONDS);
+  const raw = new Float32Array(n + Math.ceil(rate * 0.1));
+  const noise = random(kind === 'trail' ? 0x7a11 : 0x57ea);
+  const low = lowPass(rate), low2 = lowPass(rate);
+  let pop = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    const w = noise();
+    if (kind === 'trail') {
+      // Roaring bed (low noise) with crackles: brief decaying pops.
+      if (Math.abs(w) > 0.997) pop = w;
+      pop *= 0.992;
+      raw[i] = low(w, 500) * 1.6 + low2(pop, 3000) * 2;
+    } else {
+      // Sizzle: bright noise, flickering, with tiny ticks.
+      const bright = w - low(w, 3500);
+      const flicker = 0.6 + 0.4 * Math.abs(low2(noise(), 8));
+      raw[i] = bright * flicker * (Math.abs(w) > 0.995 ? 3 : 1);
+    }
+  }
+  const out = raw.slice(0, n);
+  const tail = raw.length - n;
+  for (let i = 0; i < tail; i += 1) { const k = i / tail; out[i] = out[i] * k + raw[n + i] * (1 - k); }
+  return normalise(out, 0.8);
+}

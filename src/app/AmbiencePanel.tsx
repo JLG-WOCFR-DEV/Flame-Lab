@@ -3,8 +3,10 @@ import { AMBIENCES, WEATHERS, type AmbienceId, type WeatherId } from '../core/re
 import { Icon } from './Icon.tsx';
 
 /** Header popover: the décor around the fire and the weather. Visual only. */
-export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabled }: {
+export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabled, cinema = null }: {
   ambience: AmbienceId; weather: WeatherId; onAmbience: (id: AmbienceId) => void; onWeather: (id: WeatherId) => void; disabled: boolean;
+  /** Cinema look toggle (null when the engine has none). */
+  cinema?: { on: boolean; onToggle: () => void } | null;
 }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -41,6 +43,9 @@ export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabl
         {WEATHERS.map(entry => <button key={entry.id} type="button" role="radio" aria-checked={weather === entry.id} aria-pressed={weather === entry.id} disabled={disabled}
           onClick={() => onWeather(entry.id)}>{entry.label}</button>)}
       </div>
+      {cinema && <button type="button" className={`cinema-look${cinema.on ? ' is-on' : ''}`} aria-pressed={cinema.on} disabled={disabled} onClick={cinema.onToggle}>
+        <span>Rendu cinéma</span><small>Hautes lumières douces (AgX), halo pellicule, exposition qui suit le feu</small>
+      </button>}
       <p className="field-note">La pluie et la neige s’éclairent près du feu et font monter de la vapeur ; elles n’éteignent pas le foyer.</p>
     </section>
   </div>;

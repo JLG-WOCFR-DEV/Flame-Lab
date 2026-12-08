@@ -74,6 +74,7 @@ function propModel(id: PropModelId | undefined): PropModel | undefined {
 
 type MutableMetrics = { -readonly [K in keyof FlameCoreMetrics]: FlameCoreMetrics[K] } & {
   activity: { fire: number; jet: number; soaked: number };
+  fx?: { blasts: number; backdrafts: number; ignitions: number; powders: number; trail: number; steam: number };
   show?: ShowPosition | null;
   spells?: Readonly<SpellBookState> | null;
 };
@@ -105,6 +106,11 @@ export type HeatHazeMode = 'off' | 'on';
 export type DetailNoiseSource = 'volume' | 'lattice';
 
 let instanceSequence = 0;
+
+/** Slowest simulation speed: bullet time (one step about every 50 frames at 60 i/s). */
+export const MIN_TIME_SCALE = 0.02;
+/** Saturation that gives AgX back the fire's colour (its highlights desaturate). */
+const CINEMA_SATURATION = 1.5;
 
 export class FlameCore implements FlameEngine {
   readonly renderer: THREE.WebGPURenderer;
@@ -165,6 +171,8 @@ export class FlameCore implements FlameEngine {
   private readonly trailMesh = new TrailMesh();
   private readonly reactiveMeshes = new ReactiveMeshes();
   private pendingIgnition: TrailSource[] = [];
+  private cinema = false;
+  private cinemaExposure = 1;
   private ambience: Ambience | null = null;
   private readonly weather = new Weather();
   private readonly weatherSteam = createFireSteam();
@@ -328,6 +336,7 @@ export class FlameCore implements FlameEngine {
     this.metrics = {
       fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0,
       dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois', quality: this.qualityState, activity: { fire: 0, jet: 0, soaked: 0 },
+      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, trail: 0, steam: 0 },
     };
     this.build(options.preparedRecipe?.preset ?? getPreset(options.preset ?? 'bois'), true, false, undefined, options.preparedRecipe);
 
@@ -916,6 +925,7 @@ export class FlameCore implements FlameEngine {
     if (this.disposed || this.warming) return;
     const h = this.preset.worldHeight;
     this.pyro.detonate(point, h);
+    if (this.metrics.fx) this.metrics.fx.blasts += 1;
     this.pendingIgnition?.push({ point: [point[0], 0, point[2]], radius: h * 0.3 });
     this.punch.flash = 0.8; this.punch.shake = 1; this.punch.shock = 0;
     this.shockRing.position.set(point[0], point[1], point[2]);
@@ -926,6 +936,7 @@ export class FlameCore implements FlameEngine {
     const powder = POWDERS.find(entry => entry.id === id);
     if (!powder || this.disposed || this.warming) return;
     this.pyro.powder(point, this.preset.worldHeight);
+    if (this.metrics.fx) this.metrics.fx.powders += 1;
     this.volume.powderColor.value.setRGB(...powder.color);
     this.punch.powder = 1;
     this.punch.flash = Math.max(this.punch.flash, powder.flash);
@@ -991,7 +1002,7 @@ export class FlameCore implements FlameEngine {
       const event = props.event;
       const point: Vec3 = event.kind === 'backdraft' ? [c[0], c[1] + h * 0.12, c[2]] : event.point;
       this.detonate(point);
-      if (event.kind === 'backdraft') { this.punch.flash *= 0.4 + 0.6 * event.power; this.punch.shake *= 0.5 * event.power; }
+      if (event.kind === 'backdraft') { this.punch.flash *= 0.4 + 0.6 * event.power; this.punch.shake *= 0.5 * event.power; if (this.metrics.fx) this.metrics.fx.backdrafts += 1; }
     }
     const out: FlameBrush[] = [...this.pyro.update(dt, Math.max(0, room))];
     for (const b of props?.brushes ?? []) if (out.length < room) out.push(b);
@@ -1009,7 +1020,9 @@ export class FlameCore implements FlameEngine {
       const aim = this.toolInput;
       if (aim?.active && (aim.tool === 'lance' || aim.tool === 'etincelle' || aim.tool === 'explosion')) sources.push({ point: aim.point, radius: h * 0.07 });
       // Keep a slot for the tools: the trail never fills the last one.
+      const wasBurning = trail.burning > 0;
       out.push(...trail.update(dt, sources, h, Math.min(3, room - out.length - 1)));
+      if (!wasBurning && trail.burning > 0 && this.metrics.fx) this.metrics.fx.ignitions += 1;
     } else this.pendingIgnition.length = 0;
     return out;
   }
@@ -1071,6 +1084,7 @@ export class FlameCore implements FlameEngine {
       this.detonate([c[0], c[1] + h * 0.12, c[2]]);
       this.punch.flash *= 0.4 + 0.6 * event.power;
       this.punch.shake *= 0.5 * event.power;
+      if (this.metrics.fx) this.metrics.fx.backdrafts += 1;
     }
   }
 
@@ -1118,7 +1132,40 @@ export class FlameCore implements FlameEngine {
 
   /** Simulated seconds per wall second (0.25 to 2); above 1 the substep budget still caps it. */
   get timeScale(): number { return this.speed ?? 1; }
-  set timeScale(value: number) { this.speed = Number.isFinite(value) ? Math.max(0.25, Math.min(2, value)) : 1; }
+  set timeScale(value: number) { this.speed = Number.isFinite(value) ? Math.max(MIN_TIME_SCALE, Math.min(2, value)) : 1; }
+
+  /**
+   * Cinema look: AgX tone mapping (highlights roll off instead of clipping to
+   * flat white), film halation from the bloom, and a soft auto exposure driven
+   * by the CPU fire estimate and the flash (no readback). Off restores ACES at
+   * exposure 1: the reference images are unchanged.
+   */
+  setCinemaLook(on: boolean): void {
+    if (this.disposed) return;
+    this.cinema = on === true;
+    this.renderer.toneMapping = this.cinema ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1;
+    this.cinemaExposure = 1;
+    if (this.volume) { this.volume.halation.value = this.cinema ? 1 : 0; this.volume.gradeSaturation.value = this.cinema ? CINEMA_SATURATION : 1; }
+  }
+  get cinemaLook(): boolean { return this.cinema === true; }
+
+  /** Slow automatic orbit around the target (off under reduced motion). */
+  setAutoOrbit(on: boolean): void {
+    if (this.disposed) return;
+    this.controls.autoRotate = on === true && !this.motionPreference.matches && !this.view;
+    this.controls.autoRotateSpeed = 1.2;
+  }
+  get autoOrbit(): boolean { return this.controls?.autoRotate === true; }
+
+  /** Cinema auto exposure on wall time: brighter for a small flame, lower for a blaze or a flash. */
+  private exposeCinema(interval: number): void {
+    if (!this.cinema) return;
+    const fire = Math.min(2, Math.max(0, this.metrics.activity.fire));
+    const target = Math.max(0.55, Math.min(1.4, 1.05 / (0.6 + 0.4 * fire + 2 * (this.punch?.flash ?? 0))));
+    this.cinemaExposure += (target - this.cinemaExposure) * (1 - Math.exp(-interval / 0.7));
+    this.renderer.toneMappingExposure = this.cinemaExposure;
+  }
 
   /** Paused only: one fixed simulation step, then one rendered frame. */
   stepOnce(): void {
@@ -1387,6 +1434,9 @@ export class FlameCore implements FlameEngine {
       ...(embers ? { extraRadiance: (context) => embers.radiance(context) } : {}),
     });
     this.applyFieldView();
+    // The cinema look survives a rebuild (the halation uniform is the new volume's).
+    this.volume.halation.value = this.cinema ? 1 : 0;
+    this.volume.gradeSaturation.value = this.cinema ? CINEMA_SATURATION : 1;
     // Ambience and weather follow the new recipe's size.
     if (this.ambience) this.ambience.apply(this.ambience.id, preset.worldHeight);
     if (this.weather && this.weather.id !== 'aucune') this.weather.set(this.weather.id, this.solver.bounds, preset.worldHeight);
@@ -1736,8 +1786,9 @@ export class FlameCore implements FlameEngine {
       dropped = this.accumulator;
       this.accumulator %= SIMULATION_DT;
     }
-    if (!this.view && (!this.scenePaddle || this.controls.enabled)) this.controls.update();
+    if (!this.view && (!this.scenePaddle || this.controls.enabled)) this.controls.update(this.controls.autoRotate ? interval : undefined);
     this.updateFireLight();
+    this.exposeCinema(interval);
     this.renderVolume();
 
     const cpu = performance.now() - started;
@@ -1823,6 +1874,12 @@ export class FlameCore implements FlameEngine {
     // Share of the recipe's own fuel that water has put out (0 dry, 1 drowned).
     const soaked = rest > 0 ? 1 - burning / rest : 0;
     this.metrics.activity.soaked = Number.isFinite(soaked) ? Math.max(0, Math.min(1, soaked)) : 0;
+    const fx = this.metrics.fx;
+    if (fx) {
+      fx.trail = this.trail?.burning ?? 0;
+      const wet = this.weather?.id === 'pluie' ? 1 : this.weather?.id === 'neige' ? 0.5 : 0;
+      fx.steam = wet * Math.min(1, this.metrics.activity.fire);
+    }
   }
 
   /**

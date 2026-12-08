@@ -406,3 +406,65 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
   .header-start { gap: 4px; }
   .graphics-trigger { padding: 0 8px; }
 }
+
+/* Verre dépoli inspiré de Fluid Simulation TSL : flou, translucidité, grands arrondis. */
+:root {
+  --glass: rgb(18 17 22 / 62%);
+  --glass-strong: rgb(18 17 22 / 80%);
+  --glass-edge: rgb(255 255 255 / 13%);
+  --glass-hover: rgb(255 255 255 / 8%);
+  --glass-blur: blur(20px) saturate(160%);
+}
+.surface, .wordmark, .scene-status--error {
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 10px 36px rgb(0 0 0 / 30%), inset 0 1px rgb(255 255 255 / 6%);
+}
+.header-controls, .scene-heading, .scene-switch { background: transparent; }
+.wordmark { padding: 0 14px; border-radius: 999px; }
+.settings-trigger, .sound-toggle, .help-trigger, .wind-trigger, .graphics-trigger, .recipes-trigger, .cinema-toggle { border-radius: 14px; }
+.mode-switch, .mode-switch a { border-radius: 999px; }
+.mode-switch { padding: 4px; }
+.action-bar, .tool-dock { padding: 6px; border-radius: 18px; }
+.action-bar > button, .tool-dock button { border-radius: 12px; }
+.simple-settings, .recipes-catalogue, .spells, .scene-status--error, .paddle-panel, .carried-gauge { border-radius: 20px; }
+.simple-settings, .recipes-catalogue { background: var(--glass-strong); }
+.expert-drawer, .keyboard-help { border-color: var(--glass-edge); border-radius: 22px; background: var(--glass-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+.keyboard-help::backdrop { background: rgb(0 0 0 / 35%); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+button:hover:not(:disabled) { background-color: var(--glass-hover); }
+.profile-setting select, .wind-settings input[type=number], .parameter-search input { border-radius: 10px; background: rgb(255 255 255 / 5%); }
+.inspector-tabs { gap: 4px; padding: 6px; border-bottom: 1px solid var(--glass-edge); }
+.inspector-tabs button { border-radius: 999px; border-bottom: 0; }
+.inspector-tabs button[aria-selected=true] { background: var(--accent-soft); color: var(--accent); }
+.inspector-heading, .settings-actions { border-color: var(--glass-edge); }
+.preset { border-radius: 12px; overflow: hidden; }
+.recipe-art { border-radius: 10px; }
+
+/* Recettes en haut à gauche, catalogue déroulé dessous, filtres Recettes / Scènes en pastilles. */
+.scene-heading { top: 84px; left: 32px; align-items: start; }
+.recipes-corner { pointer-events: auto; }
+.recipes-corner .recipes { position: relative; }
+.recipes-corner .recipes-trigger { padding: 5px 14px 5px 5px; }
+.recipes-corner .recipes-catalogue { top: calc(100% + 8px); bottom: auto; right: auto; width: min(620px, calc(100vw - 64px)); padding: 10px; }
+.scene-switch { display: flex; gap: 2px; margin-bottom: 10px; padding: 3px; border-radius: 999px; background: rgb(255 255 255 / 6%); border: 1px solid var(--glass-edge); }
+.scene-switch button { min-height: 34px; padding: 0 16px; border-radius: 999px; font-size: 12px; color: var(--muted); }
+.scene-switch button[aria-pressed="true"] { color: #18120d; background: var(--accent); box-shadow: none; }
+.recipes-corner .preset-bar { gap: 6px; }
+@media (max-width: 640px) {
+  .scene-heading { top: 70px; left: 16px; }
+  .recipes-corner .recipes-catalogue { width: calc(100vw - 32px); max-height: 62dvh; overflow-y: auto; }
+}
+.studio-audio .surface { border-radius: 14px; padding-inline: 14px; }
+.sound-volume { background: transparent; }
+.tool-help, .studio-bottom .action-notice, .action-spectacle, .cinema-toggle { border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-edge); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+.studio-bottom .action-notice { padding: 3px 14px; }
+.action-spectacle { border-radius: 14px; }
+.cinema-toggle { min-height: 36px; margin-top: 10px; }
+.recipes-corner .preset-bar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.recipes-corner .preset { max-width: none; min-width: 0; }
+@media (max-width: 640px) { .recipes-corner .preset-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.header-controls button.surface { border-radius: 14px; padding-inline: 14px; }
+.studio-audio .sound-volume { background: transparent; }
+.studio-bottom .action-notice { width: fit-content; max-width: 100%; margin-inline: auto; }

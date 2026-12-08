@@ -60,7 +60,8 @@ export function AppShell() {
     <span className="spell-target" aria-hidden="true" />
     <PreparationPreview {...preparationTarget} ready={ready} failed={phase === 'error'} />
     <div className="scene-heading">
-      <h1 hidden={cinema}>{preset.label}</h1>
+      <h1 className="sr-only">{preset.label}</h1>
+      <div className="recipes-corner" hidden={cinema}><PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={selectPreset} /></div>
       {ready && <button type="button" className="cinema-toggle" aria-pressed={cinema} aria-keyshortcuts="H"
         title={cinema ? 'Afficher l’interface (H)' : 'Masquer l’interface (H)'} onClick={toggleCinema}>
         {cinema ? 'Afficher l’interface' : 'Cinéma'}
@@ -136,7 +137,6 @@ export function AppShell() {
           grimoire={grimoireAvailable ? { open: grimoireOpen, onToggle: toggleGrimoire } : null}
           paddle={paddleAvailable
             ? { active: paddleActive, panelOpen: paddleActive, change: paddleChange, onToggle: togglePaddle } : null} />
-        <PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={selectPreset} />
       </div>
     </div>
     {helpOpen && <KeyboardHelp open firstPerson={firstPerson} grimoire={grimoireAvailable} paddleAvailable={paddleAvailable} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={closeHelp} />}

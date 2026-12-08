@@ -468,3 +468,23 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 .header-controls button.surface { border-radius: 14px; padding-inline: 14px; }
 .studio-audio .sound-volume { background: transparent; }
 .studio-bottom .action-notice { width: fit-content; max-width: 100%; margin-inline: auto; }
+
+/* Tool rail on the left (wide screens); the bottom stack stays centred without a transform. */
+.studio-bottom { left: 0; right: 0; margin-inline: auto; transform: none; }
+@media (min-width: 641px) {
+  .bottom-row { position: fixed; z-index: 3; left: max(16px, env(safe-area-inset-left)); top: 50%; transform: translateY(-50%); width: auto; max-height: calc(100dvh - 240px); }
+  .bottom-row .tool-dock { flex-direction: column; max-height: inherit; overflow-y: auto; scrollbar-width: none; }
+  .bottom-row .tool-dock button { min-width: 72px; min-height: 52px; }
+  .bottom-row .dock-divider { width: 28px; height: 1px; margin: 3px 0; }
+  .bottom-row .extra-tools { bottom: auto; top: 0; right: auto; left: calc(100% + 10px); }
+}
+@media (min-width: 641px) and (max-height: 760px) {
+  .bottom-row .tool-dock button { min-height: 44px; gap: 2px; }
+  .bottom-row .tool-dock button span { font-size: 9px; }
+}
+.wet-fire-notice { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: min(560px, 100%); }
+.wet-fire-notice:empty { display: none; }
+.wet-fire-notice p { margin: 0; padding: 8px 14px; border-radius: 16px; font-size: 12px; line-height: 1.4; color: #f1e4d6; background: var(--glass-strong); border: 1px solid var(--glass-edge); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+.wet-fire-notice strong { color: #9fd0ff; }
+.wet-fire-notice button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 14px; font-size: 12px; }
+@media (max-width: 640px) { .wet-fire-notice { flex-direction: column; align-items: stretch; } }

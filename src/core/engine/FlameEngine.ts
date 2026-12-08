@@ -103,9 +103,10 @@ export interface FlameCoreMetrics {
   /**
    * CPU activity estimate for audio/UI, no readback. `fire`: emitted fuel
    * power relative to the recipe's own sources (1 = recipe at rest, up to 2
-   * with tools); `jet`: 1 while a fuel-projecting tool is held.
+   * with tools); `jet`: 1 while a fuel-projecting tool is held; `soaked`:
+   * share of the recipe fuel put out by water (0 to 1, absent on wasm).
    */
-  readonly activity: Readonly<{ fire: number; jet: number }>;
+  readonly activity: Readonly<{ fire: number; jet: number; soaked?: number }>;
   /** C62 score position; null without a score, absent on the wasm engine. */
   readonly show?: Readonly<ShowPosition> | null;
   /** C66 carried flamethrower (live, borrowed); null outside first-person recipes, absent on wasm. */

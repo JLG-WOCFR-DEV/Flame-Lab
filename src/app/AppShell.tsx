@@ -15,6 +15,7 @@ import { ActionBar } from './ActionBar.tsx';
 import { StudioAudioControl } from './audio/StudioAudioControl.tsx';
 import { PreparationPreview } from './PreparationPreview.tsx';
 import { PaddlePanel } from './PaddlePanel.tsx';
+import { WetFireNotice } from './WetFireNotice.tsx';
 
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
@@ -130,6 +131,7 @@ export function AppShell() {
     <div className="studio-bottom" ref={bottomRef} data-spectacle={Boolean(spectacleCue) || undefined}>
       <p id="viewport-help" className="tool-help">{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
       <p className="spectacle-status" role="status" aria-atomic="true">{spectacleCue && `${paused ? 'En pause · ' : ''}${spectacleCue}`}</p>
+      {!preset.show && <WetFireNotice soaked={hud.soaked} preset={presetId} tool={tool} disabled={!ready} onDry={() => coreRef.current?.resetSimulation()} />}
       <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause}
         history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} />
       <div className="bottom-row">

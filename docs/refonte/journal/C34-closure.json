@@ -200,6 +200,7 @@
     "src/app/SimpleSettings.tsx",
     "src/app/SpectacleButton.tsx",
     "src/app/ToolDock.tsx",
+    "src/app/WetFireNotice.tsx",
     "src/app/audio/StudioAudioControl.tsx",
     "src/app/audio/preferences.ts",
     "src/app/audio/pyroVj.ts",

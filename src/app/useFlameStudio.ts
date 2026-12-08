@@ -108,7 +108,7 @@ export function useFlameStudio() {
   const paddleRequestRef = useRef<AbortController | null>(null);
   const values = parametersFromScene(sceneDocument);
   const simplePositions = useMemo(() => simpleControlPositions(sceneDocument), [sceneDocument]);
-  const [hud, setHud] = useState<{ fps: number; dims: readonly number[]; suggestedTier: GridTier | null }>({ fps: 0, dims: [], suggestedTier: null });
+  const [hud, setHud] = useState<{ fps: number; dims: readonly number[]; suggestedTier: GridTier | null; soaked: number }>({ fps: 0, dims: [], suggestedTier: null, soaked: 0 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const coreRef = useRef<FlameEngine | null>(null);
   const spectacleRef = useRef<SimulationPlayback | null>(null);
@@ -396,7 +396,7 @@ export function useFlameStudio() {
           const now = performance.now();
           if (now - lastHudTime < 500) return;
           lastHudTime = now;
-          setHud({ fps: Math.round(metrics.fps), dims: metrics.dims, suggestedTier: metrics.quality.suggestedTier });
+          setHud({ fps: Math.round(metrics.fps), dims: metrics.dims, suggestedTier: metrics.quality.suggestedTier, soaked: Math.round((metrics.activity?.soaked ?? 0) * 20) / 20 });
         });
         core.start();
       }, fail,
@@ -549,7 +549,7 @@ export function useFlameStudio() {
     setPreparationTarget({ preset: document.preset, sceneId: scene?.id ?? null });
     cameraWatchRef.current?.cancel();
     setPhase('warming');
-    setHud({ fps: 0, dims: [], suggestedTier: null });
+    setHud({ fps: 0, dims: [], suggestedTier: null, soaked: 0 });
     decorReadyRef.current = false;
     let sceneMutated = false;
     let activePositions = hasScenePositions(previous);

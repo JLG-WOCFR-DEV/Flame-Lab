@@ -155,3 +155,12 @@ export function intensity(burn: number): number {
   const t = burn / TRAIL_BURN_SECONDS;
   return Math.min(1, burn / 0.2) * (t < 0.7 ? 1 : Math.max(0, (1 - t) / 0.3));
 }
+
+/** Floor hit inside the footprint; a near miss (within a fifth of the floor) snaps just inside the border, a far one is refused. */
+export function clampToFloor(x: number, z: number, minX: number, minZ: number, sizeX: number, sizeZ: number): [number, number, number] | null {
+  const reach = 0.2, inset = 0.02;
+  if (x < minX - sizeX * reach || x > minX + sizeX * (1 + reach) || z < minZ - sizeZ * reach || z > minZ + sizeZ * (1 + reach)) return null;
+  const cx = Math.min(minX + sizeX * (1 - inset), Math.max(minX + sizeX * inset, x));
+  const cz = Math.min(minZ + sizeZ * (1 - inset), Math.max(minZ + sizeZ * inset, z));
+  return [cx, 0, cz];
+}

@@ -44,17 +44,21 @@ const cardCrops = {
   bougie: [0.5, 0.65, 1, 0.56], bois: [0.5, 0.64, 0.90], torche: [0.5, 0.60, 1, 0.48],
   brasier: [0.5, 0.69, 1], lance: [0.43, 0.59, 0.85], fumee: [0.5, 0.53, 1, 0.62],
   cabane: [0.43, 0.63, 0.85], festival: [0.5, 0.46, 1, 0.64], couloir: [0.5, 0.62, 1],
-  arene: [0.5, 0.58, 1], 'scene-piece': [0.5, 0.56, 1], 'scene-bougie': [0.5, 0.49, 0.82],
+  arene: [0.5, 0.58, 1], tornade: [0.52, 0.6, 0.7, 0.36], chalumeau: [0.45, 0.55, 0.9],
+  explosion: [0.5, 0.62, 0.9], 'scene-piece': [0.5, 0.56, 1], 'scene-bougie': [0.5, 0.49, 0.82],
 };
 const targets = [
   ...PRESETS.map(({ id, label }) => ({ id, label, preset: id, scene: null })),
   ...STUDIO_SCENES.map(({ id, label, preset }) => ({ id: 'scene-' + id, label, preset, scene: id })),
 ].map((entry) => ({
-  ...entry, cardCrop: cardCrops[entry.id], warmupSeconds: entry.id === 'cabane' ? 8 : 5,
+  ...entry, cardCrop: cardCrops[entry.id], warmupSeconds: entry.id === 'cabane' || entry.id === 'tornade' ? 8 : entry.id === 'explosion' ? 3 : 5,
   toolInput: entry.id === 'couloir' ? {
     tool: 'porte', active: true, point: [0, 1.5, 0], cameraForward: [1, 0, 0],
   } : null,
   spell: entry.id === 'arene' ? { id: 'tourbillon', atSeconds: 4, point: [0, 0, 0] } : null,
+  // La boule de feu part à la quatrième image de l'atlas ; la carte montre la boule 0,5 s plus tard.
+  detonation: entry.id === 'explosion' ? { atSeconds: 3.75 } : null,
+  cardFrame: entry.id === 'explosion' ? 12 : atlas.frameCount / 2,
 }));
 assert.ok(targets.every(({ cardCrop }) => cardCrop), 'Définir le recadrage de chaque entrée du sélecteur.');
 assert.ok(!values.only || values.only.every((id) => targets.some((entry) => entry.id === id)), 'Entrée de capture inconnue.');
@@ -63,7 +67,7 @@ function binary(dataUrl) {
   return Buffer.from(dataUrl.split(',')[1], 'base64');
 }
 
-async function capture(page, { id, label, preset, scene, cardCrop, warmupSeconds, toolInput, spell }) {
+async function capture(page, { id, label, preset, scene, cardCrop, cardFrame, warmupSeconds, toolInput, spell, detonation }) {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
@@ -72,7 +76,7 @@ async function capture(page, { id, label, preset, scene, cardCrop, warmupSeconds
   if (scene) url.searchParams.set('scene', scene);
   await page.goto(url.href);
   await page.waitForFunction(() => window.__FLAME_CORE__ || document.querySelector('[role="alert"]'), null, { timeout: 120_000 });
-  const result = await page.evaluate(async ({ preset, profile, atlas, cardSize, cardCrop, warmupSeconds, simulationHz, blendFrames, toolInput, spell, sourceSize }) => {
+  const result = await page.evaluate(async ({ preset, profile, atlas, cardSize, cardCrop, cardFrame, warmupSeconds, simulationHz, blendFrames, toolInput, spell, detonation, sourceSize }) => {
     const core = window.__FLAME_CORE__;
     if (core?.constructor.name !== 'FlameCore' || core.presetId !== preset
       || core.gridTier !== profile.tier || core.renderProfile !== profile.id || !core.renderer.backend.isWebGPUBackend) {
@@ -115,6 +119,7 @@ async function capture(page, { id, label, preset, scene, cardCrop, warmupSeconds
         const cast = core.castSpell(spell.id, { origin: camera.position, point: spell.point });
         if (!cast.ok) throw new Error(cast.message);
       }
+      if (detonation && step === detonation.atSeconds * simulationHz + 1) core.detonate();
       core.stepSimulation();
       const sample = sampleSteps[samples.length] === step;
       // Rendu tous les quatre pas pendant la chauffe, puis uniquement aux
@@ -126,7 +131,7 @@ async function capture(page, { id, label, preset, scene, cardCrop, warmupSeconds
         tile.imageSmoothingQuality = 'high';
         tile.drawImage(source, 0, 0, atlas.tileSize, atlas.tileSize);
         samples.push(tile.canvas);
-        if (samples.length === blendFrames + atlas.frameCount / 2) {
+        if (samples.length === blendFrames + cardFrame) {
           const [x, y, widthFraction, heightFraction = widthFraction / 3] = cardCrop;
           const width = sourceSize * widthFraction;
           const height = sourceSize * heightFraction;
@@ -161,13 +166,13 @@ async function capture(page, { id, label, preset, scene, cardCrop, warmupSeconds
       camera, grid, renderScale, raySteps, sampleSteps, simulationTime: core.solver.simulationTime,
       adapter: info && { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description, isFallbackAdapter: info.isFallbackAdapter },
     };
-  }, { preset, profile, atlas, cardSize, cardCrop, warmupSeconds, simulationHz, blendFrames, toolInput, spell, sourceSize });
+  }, { preset, profile, atlas, cardSize, cardCrop, cardFrame, warmupSeconds, simulationHz, blendFrames, toolInput, spell, detonation, sourceSize });
   assert.deepEqual(errors, [], id);
   assert.ok(Math.abs(result.simulationTime * simulationHz - result.sampleSteps.at(-1)) < 1e-6, id + ' : horloge simulée');
   const { atlasPng, cardPng, ...conditions } = result;
   const { sampleSteps, simulationTime, ...settings } = conditions;
-  return { id, label, preset, scene, warmupSeconds, toolInput, ...(spell ? { spell } : {}), ...settings, cardCrop,
-    firstStep: sampleSteps[0], lastStep: sampleSteps.at(-1), cardStep: sampleSteps[blendFrames + atlas.frameCount / 2 - 1], atlasPng, cardPng };
+  return { id, label, preset, scene, warmupSeconds, toolInput, ...(spell ? { spell } : {}), ...(detonation ? { detonation } : {}), ...settings, cardCrop,
+    firstStep: sampleSteps[0], lastStep: sampleSteps.at(-1), cardStep: sampleSteps[blendFrames + cardFrame - 1], atlasPng, cardPng };
 }
 
 async function encode(tmp, png, id, kind, dimensions) {

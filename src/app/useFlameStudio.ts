@@ -724,7 +724,7 @@ export function useFlameStudio() {
       return false;
     }
   };
-  const rebuild = (nextPreset: PresetId, nextTier: GridTier, reset = false, domainScale?: number, axisEdit?: { axis: number; step: number }) => {
+  const rebuild = (nextPreset: PresetId, nextTier: GridTier, reset = false, domainScale?: number, axisEdit?: { axis: number; step: number } | readonly { axis: number; step: number }[]) => {
     if (preparingRef.current) return false;
     if (nextPreset !== presetId) return selectPreset(nextPreset);
     const previous = documentRef.current;
@@ -739,7 +739,7 @@ export function useFlameStudio() {
     // A grid edit changes only the tier of the latest source. A camera gesture belongs to the view where it began.
     const source = stale ? basis.document ?? fallback : previous;
     const steps: [number, number, number] = [...(source.domainSteps ?? DEFAULT_DOMAIN_STEPS)];
-    if (axisEdit) steps[axisEdit.axis] = axisEdit.step;
+    for (const edit of axisEdit ? [axisEdit].flat() : []) steps[edit.axis] = edit.step;
     let next: SceneDocument;
     try {
       next = validateSceneDocument(reset ? defaultSceneDocument(nextPreset, nextTier)

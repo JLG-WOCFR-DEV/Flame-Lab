@@ -18,7 +18,7 @@ import { PaddlePanel } from './PaddlePanel.tsx';
 import { WetFireNotice } from './WetFireNotice.tsx';
 import { FieldLegend, FieldViews } from './FieldViews.tsx';
 import { PyroPanel, useDetonateKey } from './PyroPanel.tsx';
-import { WorkshopPanel } from './WorkshopPanel.tsx';
+import { WIDE_FLOOR_STEP, WorkshopPanel, workshopFloor } from './WorkshopPanel.tsx';
 import { AmbiencePanel } from './AmbiencePanel.tsx';
 import type { AmbienceId, WeatherId } from '../core/render/ambience.ts';
 import type { FieldView } from '../core/engine/FlameEngine.ts';
@@ -164,7 +164,8 @@ export function AppShell() {
             ? { active: paddleActive, panelOpen: paddleActive, change: paddleChange, onToggle: togglePaddle } : null} />
       </div>
     </div>
-    {!cinema && <WorkshopPanel open={workshopOpen && Boolean(core?.pourFuel) && !firstPerson} onClose={closeWorkshop} coreRef={coreRef} ready={ready} mode={floorMode} onMode={setFloorMode} />}
+    {!cinema && <WorkshopPanel open={workshopOpen && Boolean(core?.pourFuel) && !firstPerson} onClose={closeWorkshop} coreRef={coreRef} ready={ready} mode={floorMode} onMode={setFloorMode}
+      floor={workshopFloor(core)} onWiden={wide => { void rebuild(presetId, tier, false, undefined, [0, 2].map(axis => ({ axis, step: wide ? Math.max(WIDE_FLOOR_STEP, core?.domainSteps?.[axis] ?? 0) : 0 }))); }} />}
     {!cinema && <PyroPanel open={pyroOpen && Boolean(core?.detonate)} onClose={() => setPyroOpen(false)} onDetonate={detonate} onPowder={id => coreRef.current?.throwPowder?.(id)} disabled={!ready} />}
     {helpOpen && <KeyboardHelp open firstPerson={firstPerson} grimoire={grimoireAvailable} paddleAvailable={paddleAvailable} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={closeHelp} />}
     <DeferredExpertDrawer preset={preset} onResetParameter={resetParameter} open={expertOpen} disabled={!ready} values={values} fps={hud.fps} dims={hud.dims}

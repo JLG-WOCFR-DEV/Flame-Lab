@@ -1,7 +1,7 @@
 // Gasoline trail and reactive props: CPU only, bounded, visual (no GPU, no readback).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FuelTrail, TRAIL_BURN_SECONDS, TRAIL_MAX_POINTS, TRAIL_SPREAD_SECONDS, intensity } from '../src/core/sim/fuelTrail.ts';
+import { FuelTrail, TRAIL_BURN_SECONDS, TRAIL_MAX_POINTS, TRAIL_SPREAD_SECONDS, clampToFloor, intensity } from '../src/core/sim/fuelTrail.ts';
 import { BIDON_SECONDS, CHAIN_REACH, CLOCHE_SECONDS, LIFT_SECONDS, MAX_BIDONS, ReactiveProps, reactiveLayout } from '../src/core/sim/reactiveProps.ts';
 
 const h = 2, dt = 1 / 60;
@@ -156,4 +156,14 @@ test('the plate glows toward yellow in the fire and cools down; layout scales wi
   const a = reactiveLayout([0, 0, 0], 1), b = reactiveLayout([0, 0, 0], 2);
   assert.equal(b.clocheRadius, 2 * a.clocheRadius);
   assert.equal(b.plaque[0], 2 * a.plaque[0]);
+});
+
+test('a near miss lands just inside the floor; a far one is refused', () => {
+  // Floor of the Bois recipe: 0.9 m × 0.9 m centred on the origin.
+  assert.deepEqual(clampToFloor(0.1, -0.2, -0.45, -0.45, 0.9, 0.9), [0.1, 0, -0.2]);
+  const [x, y, z] = clampToFloor(0.55, -0.6, -0.45, -0.45, 0.9, 0.9);
+  assert.equal(y, 0);
+  assert.ok(Math.abs(x - (0.45 - 0.018)) < 1e-9 && Math.abs(z - (-0.45 + 0.018)) < 1e-9);
+  assert.equal(clampToFloor(0.7, 0, -0.45, -0.45, 0.9, 0.9), null);
+  assert.equal(clampToFloor(0, -0.64, -0.45, -0.45, 0.9, 0.9), null);
 });

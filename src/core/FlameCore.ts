@@ -23,7 +23,7 @@ import { FireFieldLight, registerFireFieldLight } from './render/FireFieldLight.
 import { createFanProp, createFlowArrows, createJetTrail, createLanceProp, createShockRing, guideRim, placeJetTrail } from './render/guideProps.ts';
 import { POWDERS, PyroSession, type PowderId } from './fx/pyro.ts';
 import { Ambience, Weather, type AmbienceId, type WeatherId } from './render/ambience.ts';
-import { FuelTrail, type TrailSource } from './sim/fuelTrail.ts';
+import { FuelTrail, clampToFloor, type TrailSource } from './sim/fuelTrail.ts';
 import { ReactiveProps, type ReactivePropId } from './sim/reactiveProps.ts';
 import { ReactiveMeshes, TrailMesh } from './render/reactiveMeshes.ts';
 import { FlameEmbers } from './embers/FlameEmbers.ts';
@@ -1041,7 +1041,7 @@ export class FlameCore implements FlameEngine {
     return [x / n, 0, z / n];
   }
 
-  /** Floor point under the pointer (y = 0), inside the domain footprint. */
+  /** Floor point under the pointer (y = 0), inside the domain footprint. A near miss (within a fifth of the floor) lands on the border. */
   private pickFloor(ndcX: number, ndcY: number): Vec3 | null {
     const raycaster = (this.pickRaycaster ??= new THREE.Raycaster());
     raycaster.setFromCamera((this.pickNdc ??= new THREE.Vector2()).set(ndcX, ndcY), this.camera);
@@ -1049,9 +1049,7 @@ export class FlameCore implements FlameEngine {
     if (direction.y > -1e-4) return null;
     const t = -origin.y / direction.y;
     const { min, size } = this.solver.bounds;
-    const x = origin.x + direction.x * t, z = origin.z + direction.z * t;
-    if (x < min.x || x > min.x + size.x || z < min.z || z > min.z + size.z) return null;
-    return [x, 0, z];
+    return clampToFloor(origin.x + direction.x * t, origin.z + direction.z * t, min.x, min.z, size.x, size.z);
   }
 
   /** Pour gasoline under the pointer; `start` opens a new stroke. False when off the floor or the trail is full. */

@@ -839,6 +839,214 @@
           160
         ]
       }
+    },
+    {
+      "id": "tornade",
+      "label": "Tornade",
+      "preset": "tornade",
+      "scene": null,
+      "warmupSeconds": 8,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          4.4,
+          1.8999999999999997,
+          5.1000000000000005
+        ],
+        "target": [
+          0,
+          1.6,
+          0
+        ],
+        "fov": 44
+      },
+      "grid": [
+        64,
+        128,
+        64
+      ],
+      "renderScale": 0.75,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.52,
+        0.6,
+        0.7,
+        0.36
+      ],
+      "firstStep": 480,
+      "lastStep": 686,
+      "cardStep": 596,
+      "src": "/effect-library/tornade-atlas.webp",
+      "byteLength": 98018,
+      "sha256": "00e60168c391d9a5b5871fe58af4232dfc63bb84fee42d6457bf98600cbd9468",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "card": {
+        "src": "/effect-library/tornade-card.webp",
+        "byteLength": 1812,
+        "sha256": "4b0c4897b60f0a0b823f25a6251eb83b6a853bd1dbcaa4674ae426f6f4b4a9b0",
+        "dimensions": [
+          480,
+          160
+        ]
+      },
+      "capturedOn": "2026-12-08",
+      "commit": "73cbf98425da5d63bb75c77bacfa837b5254961c",
+      "browserVersion": "158.0.8127.108",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
+    },
+    {
+      "id": "chalumeau",
+      "label": "Chalumeau",
+      "preset": "chalumeau",
+      "scene": null,
+      "warmupSeconds": 5,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          0.3000000000000001,
+          0.4200000000000001,
+          1.2500000000000004
+        ],
+        "target": [
+          0,
+          0.3,
+          0
+        ],
+        "fov": 40
+      },
+      "grid": [
+        80,
+        112,
+        48
+      ],
+      "renderScale": 0.75,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.45,
+        0.55,
+        0.9
+      ],
+      "firstStep": 300,
+      "lastStep": 506,
+      "cardStep": 416,
+      "src": "/effect-library/chalumeau-atlas.webp",
+      "byteLength": 71056,
+      "sha256": "91bc1f3c8fe164f2aa269c1cb9256871ae899f13c5d9efeda50cb7c64cba326f",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "card": {
+        "src": "/effect-library/chalumeau-card.webp",
+        "byteLength": 1696,
+        "sha256": "ac098400c5df55e595885edcef531490c995e4e0855bc067a6fe2bc026813114",
+        "dimensions": [
+          480,
+          160
+        ]
+      },
+      "capturedOn": "2026-12-08",
+      "commit": "73cbf98425da5d63bb75c77bacfa837b5254961c",
+      "browserVersion": "158.0.8127.108",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
+    },
+    {
+      "id": "explosion",
+      "label": "Explosion",
+      "preset": "explosion",
+      "scene": null,
+      "warmupSeconds": 3,
+      "toolInput": null,
+      "detonation": {
+        "atSeconds": 3.75
+      },
+      "camera": {
+        "position": [
+          4.199999999999999,
+          2.1,
+          4.999999999999999
+        ],
+        "target": [
+          0,
+          1.4,
+          0
+        ],
+        "fov": 44
+      },
+      "grid": [
+        80,
+        80,
+        80
+      ],
+      "renderScale": 0.75,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.62,
+        0.9
+      ],
+      "firstStep": 180,
+      "lastStep": 386,
+      "cardStep": 251,
+      "src": "/effect-library/explosion-atlas.webp",
+      "byteLength": 70108,
+      "sha256": "1b795e04dbc0d9907fe339162e83e44118560b98af1df3c79a7e626e6ad52356",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "card": {
+        "src": "/effect-library/explosion-card.webp",
+        "byteLength": 2604,
+        "sha256": "64d0027616ad18d605bf1ba6adc3894e699b0a27da4c5df8edd741260d46947e",
+        "dimensions": [
+          480,
+          160
+        ]
+      },
+      "capturedOn": "2026-12-08",
+      "commit": "73cbf98425da5d63bb75c77bacfa837b5254961c",
+      "browserVersion": "158.0.8127.108",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     }
   ]
 }

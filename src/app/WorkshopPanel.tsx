@@ -12,9 +12,26 @@ const PROPS: readonly { id: Exclude<ReactivePropId, 'bidon'>; label: string; hin
 
 const heatLabel = (t: number) => t < 0.25 ? 'froide' : t < 0.5 ? 'rouge sombre' : t < 0.8 ? 'orange' : 'jaune';
 
+/** Simulated floor: width and depth in metres, and whether it can grow or go back. */
+export interface WorkshopFloor { width: number; depth: number; widened: boolean; canWiden: boolean }
+
+/** Width and depth blocks added by « Élargir le sol » (24 cells each on M), cell size unchanged. */
+export const WIDE_FLOOR_STEP = 1.5;
+
+/** Floor summary for the panel, from the live engine (no GPU state). */
+export function workshopFloor(core: Pick<FlameEngine, 'solverForTools' | 'domainSteps'> | null | undefined): WorkshopFloor | null {
+  const size = core?.solverForTools.grid.worldSize;
+  if (!size) return null;
+  const [x, , z] = core.domainSteps ?? [0, 0, 0];
+  return { width: size[0], depth: size[2], widened: x > 0 || z > 0, canWiden: x < WIDE_FLOOR_STEP || z < WIDE_FLOOR_STEP };
+}
+
+const metres = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+
 /** Gasoline trail and reactive props. A floor mode (pour, put canisters) owns the left button while on. */
-export function WorkshopPanel({ open, onClose, coreRef, ready, mode, onMode }: {
+export function WorkshopPanel({ open, onClose, coreRef, ready, mode, onMode, floor, onWiden }: {
   open: boolean; onClose: () => void; coreRef: RefObject<FlameEngine | null>; ready: boolean; mode: FloorMode | null; onMode: (mode: FloorMode | null) => void;
+  floor?: WorkshopFloor | null; onWiden?: (wide: boolean) => void;
 }) {
   const [state, setState] = useState<Workshop | null>(null);
   const close = useEffectEvent(onClose);
@@ -63,6 +80,12 @@ export function WorkshopPanel({ open, onClose, coreRef, ready, mode, onMode }: {
     <p className="field-note" aria-live="polite">
       {state?.full ? 'Bidon vide : effacez pour verser à nouveau.' : state?.burning ? `${state.burning} flaques en feu.` : 'Versez dans la zone simulée : la traînée s’enflamme au contact des flammes, d’une étincelle, du lance-flammes ou d’une explosion, et le feu passe d’un trait à l’autre là où ils se touchent.'}
     </p>
+    {floor && onWiden && <div className="workshop-floor">
+      <span>Sol simulé · {metres(floor.width)} × {metres(floor.depth)} m</span>
+      {floor.canWiden
+        ? <button type="button" disabled={!ready} title="Agrandit la largeur et la profondeur du domaine, à finesse égale (calcul plus lourd)." onClick={() => onWiden(true)}>Élargir le sol</button>
+        : floor.widened && <button type="button" disabled={!ready} onClick={() => onWiden(false)}>Taille d’origine</button>}
+    </div>}
     <p className="pyro-caption">Bidons sous pression · {bidons}/3{bidons ? ` · chauffe ${Math.round((state?.bidonHeat ?? 0) * 100)} %` : ''}</p>
     <div className="workshop-row workshop-row--three">
       <button type="button" className={`workshop-pour${placing ? ' is-on' : ''}`} aria-pressed={placing} disabled={!ready || (full && !placing)} onClick={() => onMode(placing ? null : 'bidon')}

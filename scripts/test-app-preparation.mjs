@@ -41,7 +41,6 @@ assert.deepEqual(Object.keys(PREVIEW_ATLAS).sort(), PRESETS.map(({ id }) => id).
 assert.deepEqual(Object.keys(PREVIEW_SCENE_ATLAS).sort(), STUDIO_SCENES.map(({ id }) => id).sort());
 for (const { id, preset } of STUDIO_SCENES) assert.equal(PREVIEW_SCENE_ATLAS[id].preset, preset);
 const atlases = [...Object.values(PREVIEW_ATLAS), ...Object.values(PREVIEW_SCENE_ATLAS).map(({ atlas }) => atlas)];
-// Spectacle recipes may borrow another recipe's capture: compare the distinct atlases.
 assert.deepEqual(sidecar.entries.map(({ id }) => id).sort(), [...new Set(atlases)].sort());
 for (const atlas of sidecar.entries) {
   assert.deepEqual([atlas.columns, atlas.rows, atlas.tileSize, atlas.frameCount, atlas.fps, atlas.dimensions], [8, 6, 384, 48, 16, [3072, 2304]]);

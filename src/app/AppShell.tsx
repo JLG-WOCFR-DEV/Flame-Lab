@@ -32,6 +32,7 @@ export function AppShell() {
   const [wind, setWind] = useState(false);
   const [windMount, setWindMount] = useState<HTMLDivElement | null>(null);
   const [field, setField] = useState<FieldView>(0);
+  const [exportMount, setExportMount] = useState<HTMLDivElement | null>(null);
   const [fieldScale, setFieldScale] = useState(1);
   const firstPerson = preset.firstPerson !== undefined;
   const core = coreRef.current;
@@ -92,6 +93,7 @@ export function AppShell() {
           <a href="./flamme2d.html">2D</a>
         </nav>
         <button type="button" className="help-trigger surface" aria-label="Aide clavier" aria-haspopup="dialog" aria-expanded={helpOpen} aria-controls={helpOpen ? 'keyboard-help' : undefined} aria-keyshortcuts="Shift+/" onClick={openHelp}>?</button>
+        <div className="export-slot" ref={setExportMount} />
         <StudioAudioControl audio={audio} pyroVj={core?.setSimulationPlayback ? pyroVj : undefined} shortcutsEnabled={shortcutsEnabled} />
         <SimpleSettings toolSelection={toolSelection} toolPanel={<>
           <strong>{grimoireOpen ? 'Sorts' : movingPaddle ? 'Palette' : tool === 'none' ? (firstPerson ? 'Regard' : 'Sans outil') : activeTool.label}</strong>
@@ -133,7 +135,7 @@ export function AppShell() {
       <p id="viewport-help" className="tool-help">{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
       <p className="spectacle-status" role="status" aria-atomic="true">{spectacleCue && `${paused ? 'En pause · ' : ''}${spectacleCue}`}</p>
       {!preset.show && <WetFireNotice soaked={hud.soaked} preset={presetId} tool={tool} disabled={!ready} onDry={() => coreRef.current?.resetSimulation()} />}
-      <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause}
+      <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} exportMount={exportMount}
         history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} />
       <div className="bottom-row">
         <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson} spectacle={spectacle}

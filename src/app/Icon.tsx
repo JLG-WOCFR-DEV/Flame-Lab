@@ -1,6 +1,6 @@
 import type { ToolId } from '../core/tools.ts';
 
-export type IconName = ToolId | 'grimoire' | 'paddle' | 'sliders' | 'close' | 'more' | 'reset' | 'flame' | 'share' | 'photo' | 'undo' | 'redo' | 'layers';
+export type IconName = ToolId | 'grimoire' | 'paddle' | 'sliders' | 'close' | 'more' | 'reset' | 'flame' | 'share' | 'photo' | 'undo' | 'redo' | 'layers' | 'play' | 'pause' | 'step' | 'gauge' | 'export';
 const paths: Record<IconName, string> = {
   none: 'M12 3a9 9 0 1 0 9 9M12 3v5m0-5 4 3M8 12a4 4 0 1 0 4-4',
   lance: 'm3 16 5-5 5 5-5 5zm6-6 3-3m2 6 3-3m-3-7c4 0 2 4 6 4-3 1-1 5-5 5',
@@ -16,6 +16,11 @@ const paths: Record<IconName, string> = {
   sliders: 'M4 7h3m6 0h7M4 17h9m6 0h1M7 4v6m6 4v6M7 7h6m0 10h6',
   layers: 'M12 4l8 4.5-8 4.5-8-4.5L12 4zM4 12.5l8 4.5 8-4.5M4 16.5l8 4.5 8-4.5',
   close: 'm6 6 12 12M6 18 18 6',
+  play: 'M8 5.5v13l10.5-6.5z',
+  pause: 'M9 5v14M15 5v14',
+  step: 'M6 5.5v13l9-6.5zM18 5v14',
+  gauge: 'M4.5 17a8 8 0 1 1 15 0M12 15l4-5',
+  export: 'M12 15V3m-4 4 4-4 4 4M5 13v7h14v-7',
   more: 'M5 11v2m7-2v2m7-2v2',
   reset: 'M3 10a9 9 0 1 1 1 7M3 4v6h6',
   flame: 'M12 2c2 6 7 7 7 13a7 7 0 0 1-14 0c0-3 2-6 4-8 0 4 2 5 2 5s3-3 1-10Z',

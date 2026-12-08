@@ -154,7 +154,10 @@ export class FlameCore implements FlameEngine {
   private propClock = 0;
   private fieldView: FieldView = 0;
   private fieldScale = 1;
+  private speed = 1;
   private readonly propRight = new THREE.Vector3();
+  private readonly propUp = new THREE.Vector3();
+  private readonly propToward = new THREE.Vector3();
   private readonly propNozzle: MutableVec3 = [0, 0, 0];
   private readonly propAim: MutableVec3 = [1, 0, 0];
   private readonly lookPoint = new THREE.Vector3();
@@ -851,6 +854,20 @@ export class FlameCore implements FlameEngine {
     (volume.debugRefs.value as THREE.Vector3).set(speed, speed / (h * 0.02), speed * h * 0.0005);
   }
 
+  /** Simulated seconds per wall second (0.25 to 2); above 1 the substep budget still caps it. */
+  get timeScale(): number { return this.speed ?? 1; }
+  set timeScale(value: number) { this.speed = Number.isFinite(value) ? Math.max(0.25, Math.min(2, value)) : 1; }
+
+  /** Paused only: one fixed simulation step, then one rendered frame. */
+  stepOnce(): void {
+    if (!this.paused || this.disposed || this.warming || this.exportRun) return;
+    this.stepSimulation();
+    this.metrics.simulationTime = this.solver.simulationTime;
+    this.activity();
+    this.renderFrame();
+    for (const listener of this.listeners) listener(this.metrics);
+  }
+
   renderFrame(): void {
     if (this.disposed || this.warming) throw new Error('Rendu ponctuel indisponible pendant le préchauffage ou après destruction.');
     if (this.exportRun) throw new Error('Rendu ponctuel indisponible pendant une planche.');
@@ -1429,7 +1446,7 @@ export class FlameCore implements FlameEngine {
       || previousQuality.detailOctaves !== this.qualityState.detailOctaves) this.applyQuality();
     // A paused frame still renders and feeds the governor, but accumulates
     // no simulation debt and never advances the solver or tool session.
-    this.accumulator = this.paused ? 0 : this.accumulator + interval;
+    this.accumulator = this.paused ? 0 : this.accumulator + interval * (this.speed ?? 1);
     let substeps = 0;
     // The governor may lower the catch-up budget to 1: the simulation then
     // runs slower than real time instead of locking the display at 30 fps.
@@ -1537,16 +1554,28 @@ export class FlameCore implements FlameEngine {
     const aim = this.toolInput;
     lance.visible = !this.view && aim?.tool === 'lance';
     if (lance.visible && aim) {
-      // Held to the side of the jet (three-quarter view), nozzle aimed at the jet's root.
+      // Held at the lower right of the view, a constant share of the screen,
+      // nozzle aimed at the jet's root; a light beam shows the line of fire.
       const [px, py, pz] = aim.point;
-      const right = this.propRight.setFromMatrixColumn(this.camera.matrixWorld, 0);
-      right.y = 0;
-      right.normalize();
-      const [cx, , cz] = aim.cameraForward;
-      const flat = Math.hypot(cx, cz) || 1;
-      lance.position.set(px + right.x * h * 0.1 - cx / flat * h * 0.05, py + h * 0.02, pz + right.z * h * 0.1 - cz / flat * h * 0.05);
-      lance.scale.setScalar(h);
+      const cam = this.camera.position;
+      const distance = Math.max(1e-3, Math.hypot(px - cam.x, py - cam.y, pz - cam.z));
+      const size = Math.min(distance * 0.42, h * 0.5);
+      const right = this.propRight.setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
+      const up = this.propUp.setFromMatrixColumn(this.camera.matrixWorld, 1).normalize();
+      const toward = this.propToward.set(px - cam.x, py - cam.y, pz - cam.z).divideScalar(distance);
+      // Nozzle a short way back from the target, toward the camera, right and below.
+      const back = size * 0.4, side = size * 0.3, drop = size * 0.18;
+      lance.position.set(
+        px - toward.x * back + right.x * side - up.x * drop,
+        py - toward.y * back + right.y * side - up.y * drop,
+        pz - toward.z * back + right.z * side - up.z * drop);
+      lance.scale.setScalar(size);
       lance.lookAt(px, py, pz);
+      const reach = lance.position.distanceTo(this.propToward.set(px, py, pz)) / size;
+      const beam = lance.getObjectByName('core/lance-beam');
+      if (beam) beam.scale.set(1, 1, reach);
+      const target = lance.getObjectByName('core/lance-target');
+      if (target) target.position.z = reach;
       const tip = lance.getObjectByName('core/lance-pilot') as THREE.Mesh | undefined;
       const glow = tip?.material as THREE.MeshStandardNodeMaterial | undefined;
       if (glow) glow.emissiveIntensity = aim.active ? 6 : 1.5;
@@ -1696,7 +1725,7 @@ function createNozzleProp(): THREE.Group {
 function createLanceProp(): THREE.Group {
   const group = new THREE.Group();
   group.name = 'core/lance-prop';
-  const metal = new THREE.MeshStandardNodeMaterial({ color: 0x6d7177, roughness: 0.38, metalness: 0.8 });
+  const metal = new THREE.MeshStandardNodeMaterial({ color: 0xa9adb3, roughness: 0.35, metalness: 0.6 });
   const dark = new THREE.MeshStandardNodeMaterial({ color: 0x24262a, roughness: 0.65, metalness: 0.3 });
   const tank = new THREE.MeshStandardNodeMaterial({ color: 0xb2362a, roughness: 0.45, metalness: 0.35 });
   const along = (geometry: THREE.BufferGeometry, z: number, y = 0) => geometry.rotateX(Math.PI / 2).translate(0, y, z);
@@ -1716,6 +1745,16 @@ function createLanceProp(): THREE.Group {
     if (name) mesh.name = name;
     group.add(mesh);
   }
+  // Line of fire, from the nozzle (z 0) to the target (z 1 before its per-frame stretch).
+  const glow = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(6, 2.6, 0.7), transparent: true, opacity: 0.85, depthWrite: false, depthTest: false, toneMapped: false });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 1, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5), glow);
+  beam.name = 'core/lance-beam';
+  beam.renderOrder = 10;
+  group.add(beam);
+  const target = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.007, 8, 32), glow);
+  target.name = 'core/lance-target';
+  target.renderOrder = 10;
+  group.add(target);
   return group;
 }
 

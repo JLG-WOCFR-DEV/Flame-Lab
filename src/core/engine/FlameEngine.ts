@@ -177,6 +177,10 @@ export interface FlameEngine {
   start(): void;
   stop(): void;
   setPaused(paused: boolean): void;
+  /** Simulation speed, simulated seconds per wall second (absent on wasm). */
+  timeScale?: number;
+  /** While paused: advance one fixed step and render it (absent on wasm). */
+  stepOnce?(): void;
   dispose(): void;
   onMetrics(listener: (metrics: FlameCoreMetrics) => void): () => void;
   setObstacleMask(mask: Uint8Array | null): void;

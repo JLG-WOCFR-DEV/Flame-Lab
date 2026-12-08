@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import type { SceneDocument } from '../core/persistence/sceneDocument.ts';
 import { createShareUrl } from '../core/persistence/share.ts';
@@ -11,14 +12,19 @@ import type { HistoryView } from './sceneHistory.ts';
 
 import { SpectacleButton, type SpectacleAction } from './SpectacleButton.tsx';
 
-export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause, history, onUndo, onRedo, spectacle }: {
+export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause, history, onUndo, onRedo, spectacle, exportMount }: {
   ready: boolean; canvasRef: RefObject<HTMLCanvasElement | null>; coreRef: RefObject<FlameEngine | null>;
   snapshotDocument: () => SceneDocument; onReset: () => Promise<void>; notice: string;
   canRecoverDraft: boolean; onRecoverDraft: () => void;
   paused: boolean; onTogglePause: () => void;
   history: HistoryView; onUndo: () => void; onRedo: () => void;
   spectacle?: SpectacleAction;
+  /** Where the export menu is drawn (top right of the header); inline without it. */
+  exportMount?: HTMLElement | null;
 }) {
+  const [speed, setSpeed] = useState(() => coreRef.current?.timeScale ?? 1);
+  const canSpeed = typeof coreRef.current?.timeScale === 'number';
+  useEffect(() => { if (ready && coreRef.current && typeof coreRef.current.timeScale === 'number') coreRef.current.timeScale = speed; }, [ready, speed, coreRef]);
   const [message, setMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
   const [capturing, setCapturing] = useState(false);
@@ -120,22 +126,36 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   // or after a startup failure, the preparation status or error speaks alone.
   const runState = ready ? (paused ? 'Simulation en pause.' : 'Simulation en cours.') : '';
   const statusMessage = [notice, runState, clipBusy && ready ? 'Enregistrement du clip WebM en cours.' : '', message].filter(Boolean).join(' ');
-  return <aside className="scene-actions" aria-label="Actions de la scène">
-    <SpectacleButton action={spectacle} disabled={!canCapture} className="action-spectacle surface" />
-    <div className="action-bar surface" role="group" aria-label="Lecture et actions de scène">
-      <button type="button" disabled={!ready} className="playback-toggle" aria-label={paused ? 'Reprendre l’animation' : 'Mettre en pause'} aria-pressed={paused} aria-keyshortcuts="P" onClick={onTogglePause}><span aria-hidden="true">{paused ? '▶' : 'Ⅱ'}</span>{paused ? 'Lecture' : 'Pause'}</button>
-      <HistoryButton kind="undo" ready={ready} enabled={history.canUndo} label={history.undoLabel} onClick={onUndo} />
-      <HistoryButton kind="redo" ready={ready} enabled={history.canRedo} label={history.redoLabel} onClick={onRedo} />
-      <button type="button" disabled={!canExport} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
-      <details className="export-menu"><summary>Exporter</summary><div className="export-items surface">
+  const exportMenu = <details className="export-menu"><summary className="surface" aria-label="Exporter la scène"><Icon name="export" size={16} /><span>Exporter</span></summary><div className="export-items surface">
       <button ref={shareTrigger} type="button" disabled={!ready} onClick={() => { void share(); }}><Icon name="share" size={16} />Partager</button>
       <button type="button" disabled={!canExport} aria-busy={capturing} onClick={() => { void photo(); }}><Icon name="photo" size={16} />{capturing ? 'Photo…' : 'Photo'}</button>
       <ClipButton clip={clip} disabled={!canCapture} onClick={toggleClip} />
       <button type="button" disabled={!canExport || !coreRef.current?.exportFrames} aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={openSheet}><SheetIcon />Planche</button>
-      </div></details>
-
-    </div>
+      </div></details>;
+  const play = (wanted: boolean) => { if (ready && paused === wanted) { onTogglePause(); setMessage(''); } };
+  return <aside className="scene-actions" aria-label="Actions de la scène">
     <p ref={status} className="action-notice" role="status" aria-live="polite" aria-atomic="true" tabIndex={-1}>{statusMessage}</p>
+    {canSpeed && <label className="speed-strip surface" title="Vitesse de la simulation (ralenti ou accéléré)">
+      <Icon name="gauge" size={16} /><span className="sr-only">Vitesse de la simulation</span>
+      <input type="range" min={0} max={SPEEDS.length - 1} step={1} disabled={!ready} value={Math.max(0, SPEEDS.indexOf(speed as typeof SPEEDS[number]))}
+        aria-valuetext={`×${formatSpeed(speed)}`} onChange={event => setSpeed(SPEEDS[Number(event.currentTarget.value)] ?? 1)} />
+      <output>×{formatSpeed(speed)}</output>
+    </label>}
+    <div className="action-bar" role="group" aria-label="Lecture et actions de scène">
+      <HistoryButton kind="undo" ready={ready} enabled={history.canUndo} label={history.undoLabel} onClick={onUndo} />
+      <HistoryButton kind="redo" ready={ready} enabled={history.canRedo} label={history.redoLabel} onClick={onRedo} />
+      <span className="action-gap" aria-hidden="true" />
+      <button type="button" className="icon-action" disabled={!ready} aria-label="Relancer la simulation" title="Relancer la simulation (garde les réglages)"
+        onClick={() => { coreRef.current?.resetSimulation(); setMessage(''); }}><Icon name="reset" size={17} /></button>
+      <button type="button" className="icon-action play-action" disabled={!ready} aria-label="Reprendre l’animation" title="Lecture (P)" aria-pressed={!paused} aria-keyshortcuts="P" onClick={() => play(true)}><Icon name="play" size={17} /></button>
+      <button type="button" className="icon-action" disabled={!ready} aria-label="Mettre en pause" title="Pause (P)" aria-pressed={paused} onClick={() => play(false)}><Icon name="pause" size={17} /></button>
+      {coreRef.current?.stepOnce && <button type="button" className="icon-action" disabled={!ready || !paused} aria-label="Avancer d’un pas" title="Avancer d’un pas (en pause)"
+        onClick={() => coreRef.current?.stepOnce?.()}><Icon name="step" size={17} /></button>}
+      <span className="action-gap" aria-hidden="true" />
+      <SpectacleButton action={spectacle} disabled={!canCapture} className="action-spectacle surface" />
+      <button type="button" className="text-action surface" disabled={!canExport} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
+    </div>
+    {exportMount ? createPortal(exportMenu, exportMount) : exportMenu}
     {canRecoverDraft && <button type="button" className="recover-draft surface" disabled={!ready} onClick={() => {
       status.current?.focus({ preventScroll: true });
       onRecoverDraft();
@@ -151,6 +171,9 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       onMessage={(text) => { if (alive.current) setMessage(text); }} onDownload={download} />
   </aside>;
 }
+
+const SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const;
+const formatSpeed = (value: number) => String(value).replace('.', ',');
 
 function ClipButton({ clip, disabled, onClick }: { clip: ReturnType<typeof useClipRecording>; disabled: boolean; onClick: () => void }) {
   return <button type="button" className="clip-button" disabled={disabled || !clip.available || clip.stopping}

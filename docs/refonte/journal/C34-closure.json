@@ -185,6 +185,7 @@
     "next.html",
     "palette.html",
     "src/app/ActionBar.tsx",
+    "src/app/AmbiencePanel.tsx",
     "src/app/AppShell.tsx",
     "src/app/CarriedGauge.tsx",
     "src/app/DeferredExpertDrawer.tsx",
@@ -290,6 +291,7 @@
     "src/core/render/FlameVolumeRenderer.ts",
     "src/core/render/HeatHazeField.ts",
     "src/core/render/TemporalVolumeNode.ts",
+    "src/core/render/ambience.ts",
     "src/core/render/coalBed.ts",
     "src/core/render/decorLight.ts",
     "src/core/render/detailLattice.ts",
@@ -979,9 +981,7 @@
     "public/effect-library/scene-piece-atlas.webp",
     "public/effect-library/scene-piece-card.webp",
     "public/effect-library/torche-atlas.webp",
-    "public/effect-library/torche-card.webp",
-    "public/scene-library/bougie-v1.gltf",
-    "public/scene-library/piece-v2.gltf"
+    "public/effect-library/torche-card.webp"
   ],
   "runtimePackages": [
     "dialkit",

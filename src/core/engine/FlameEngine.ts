@@ -183,6 +183,9 @@ export interface FlameEngine {
   stepOnce?(): void;
   /** Visual detonation at a point (default: the fire), with flash, shock ring and shake (TSL only). */
   detonate?(point?: readonly [number, number, number]): void;
+  /** Décor around the fire and weather (TSL only, visual). */
+  setAmbience?(id: import('../render/ambience.ts').AmbienceId): void;
+  setWeather?(id: import('../render/ambience.ts').WeatherId): void;
   /** Chemical powder thrown in the fire: a coloured flare (TSL only). */
   throwPowder?(id: import('../fx/pyro.ts').PowderId): void;
   dispose(): void;

@@ -1,0 +1,47 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { AMBIENCES, WEATHERS, type AmbienceId, type WeatherId } from '../core/render/ambience.ts';
+import { Icon } from './Icon.tsx';
+
+/** Header popover: the décor around the fire and the weather. Visual only. */
+export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabled }: {
+  ambience: AmbienceId; weather: WeatherId; onAmbience: (id: AmbienceId) => void; onWeather: (id: WeatherId) => void; disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const closeOutside = useEffectEvent(() => setOpen(false));
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !container.current?.contains(event.target)) closeOutside();
+    };
+    window.addEventListener('pointerdown', outside);
+    return () => window.removeEventListener('pointerdown', outside);
+  }, [open]);
+  return <div className="field-views ambience" ref={container} onKeyDown={(event) => {
+    if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false); trigger.current?.focus(); }
+  }}>
+    <button ref={trigger} type="button" className="field-trigger surface" aria-expanded={open} aria-controls="ambience-panel"
+      title="Décor et météo" aria-label="Ambiance : décor et météo" disabled={disabled} onClick={() => setOpen(!open)}>
+      <Icon name="moon" size={16} /><span>Ambiance</span>
+    </button>
+    <section id="ambience-panel" className="field-views-panel ambience-panel surface" aria-label="Ambiance" hidden={!open}>
+      <div className="inspector-heading"><strong>Ambiance</strong>
+        <button type="button" aria-label="Fermer l’ambiance" onClick={() => { setOpen(false); trigger.current?.focus(); }}>×</button>
+      </div>
+      <div className="field-grid" role="radiogroup" aria-label="Décor">
+        {AMBIENCES.map(entry => <button key={entry.id} type="button" role="radio" aria-checked={ambience === entry.id} disabled={disabled}
+          onClick={() => onAmbience(entry.id)}>
+          <span className={`field-swatch ambience-swatch--${entry.id}`} aria-hidden="true" />
+          <span className="field-label">{entry.label}</span><small>{entry.hint}</small>
+        </button>)}
+      </div>
+      <div className="field-scale" role="radiogroup" aria-label="Météo">
+        <span>Météo</span>
+        {WEATHERS.map(entry => <button key={entry.id} type="button" role="radio" aria-checked={weather === entry.id} aria-pressed={weather === entry.id} disabled={disabled}
+          onClick={() => onWeather(entry.id)}>{entry.label}</button>)}
+      </div>
+      <p className="field-note">La pluie et la neige s’éclairent près du feu et font monter de la vapeur ; elles n’éteignent pas le foyer.</p>
+    </section>
+  </div>;
+}

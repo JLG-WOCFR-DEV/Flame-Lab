@@ -10,7 +10,8 @@ import {
 } from 'three/tsl';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
 
-type Node = ReturnType<typeof float>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- TSL node typing, as in the other render files.
+type Node = any;
 
 /** Fire tint of the rims, set each frame from the fire light (colour × intensity). */
 export const guideRim = uniform(new THREE.Color(0, 0, 0));

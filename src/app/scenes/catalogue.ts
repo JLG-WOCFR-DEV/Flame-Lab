@@ -17,13 +17,16 @@ export interface StudioScene {
   readonly camera: CameraPose;
 }
 
+// Served under the build base (relative builds, artifact hosting); '/' in the dev server and in Node tests.
+const LIBRARY = `${import.meta.env?.BASE_URL ?? '/'}scene-library/`;
+
 /** Transform rationale and limits: README.md alongside this catalogue. */
 export const STUDIO_SCENES: readonly StudioScene[] = [
   { id: 'piece', label: 'Pièce avec cheminée', description: 'Feu de bois visuel, hotte creuse et conduit ouvert à travers le plafond.',
-    asset: '/scene-library/piece-v2.gltf', preset: 'bois', scale: [0.45, 0.45, 0.45], position: [-0.81, -0.054, 0.5625],
+    asset: `${LIBRARY}piece-v2.gltf`, preset: 'bois', scale: [0.45, 0.45, 0.45], position: [-0.81, -0.054, 0.5625],
     camera: { position: [0.65, 1.2, 3.3], target: [-0.45, 0.58, 0.25], fov: 48 } },
   { id: 'bougie', label: 'Bougie sur table', description: 'Une flamme calme sur une table en bois.',
-    asset: '/scene-library/bougie-v1.gltf', preset: 'bougie', scale: [0.11, 0.088, 0.11], position: [0, 0, 0],
+    asset: `${LIBRARY}bougie-v1.gltf`, preset: 'bougie', scale: [0.11, 0.088, 0.11], position: [0, 0, 0],
     camera: { position: [0.21, 0.14, 0.3], target: [0, 0.055, 0], fov: 38 } },
 ];
 

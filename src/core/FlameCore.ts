@@ -22,9 +22,10 @@ import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
 import { FireFieldLight, registerFireFieldLight } from './render/FireFieldLight.ts';
 import { createFanProp, createFlowArrows, createJetTrail, createLanceProp, createShockRing, guideRim, placeJetTrail } from './render/guideProps.ts';
 import { POWDERS, PyroSession, type PowderId } from './fx/pyro.ts';
+import { Ambience, Weather, type AmbienceId, type WeatherId } from './render/ambience.ts';
 import { FlameEmbers } from './embers/FlameEmbers.ts';
 import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createGridSpec, type GridTier } from './sim/gridSpec.ts';
-import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type Vec3 } from './sim/emitters.ts';
+import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type SteamPuff, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
 import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
@@ -156,6 +157,12 @@ export class FlameCore implements FlameEngine {
   private readonly jetTrail = createJetTrail();
   private readonly shockRing = createShockRing();
   private pyro = new PyroSession();
+  private ambience: Ambience | null = null;
+  private readonly weather = new Weather();
+  private readonly weatherSteam = createFireSteam();
+  private readonly weatherPuffs: SteamPuff[] = [];
+  private weatherPuffClock = 0;
+  private weatherPuffCount = 0;
   /** Visual punch of a detonation or powder: decays on simulated time. */
   private readonly punch = { flash: 0, shake: 0, shock: 1, powder: 0 };
   private flowArrows: ReturnType<typeof createFlowArrows> | null = null;
@@ -298,6 +305,8 @@ export class FlameCore implements FlameEngine {
     floor.name = 'core/floor';
     this.floorMesh = floor;
     this.scene.add(floor);
+    this.ambience = new Ambience(this.scene, floor);
+    this.scene.add(this.weather.mesh, this.weatherSteam.group);
     this.scene.add(this.hemisphereLight);
     this.scene.add(this.keyLight);
     this.scene.add(this.fireLight);
@@ -453,6 +462,9 @@ export class FlameCore implements FlameEngine {
     this.fireSteam?.dispose();
     this.waterSpray?.mesh.dispose();
     this.dropFlowArrows();
+    this.ambience?.dispose();
+    this.weather?.dispose();
+    this.weatherSteam?.dispose();
     this.volume.dispose();
     // C125: the field light holds no GPU resource of its own (its field went with the volume).
     if (this.fireField) this.scene.remove(this.fireField);
@@ -905,6 +917,46 @@ export class FlameCore implements FlameEngine {
     this.punch.flash = Math.max(this.punch.flash, powder.flash);
   }
 
+  get ambienceId(): AmbienceId { return this.ambience?.id ?? 'studio'; }
+  get weatherId(): WeatherId { return this.weather?.id ?? 'aucune'; }
+
+  /** Décor around the fire (visual only); kept across recipe changes. */
+  setAmbience(id: AmbienceId): void {
+    if (this.disposed || !this.ambience) return;
+    this.ambience.apply(id, this.preset.worldHeight);
+    if (this.paused && !this.warming) this.renderFrame();
+  }
+
+  /** Rain or snow (visual only), lit by the fire, with steam over the flames. */
+  setWeather(id: WeatherId): void {
+    if (this.disposed || !this.weather) return;
+    const { min, size } = this.solver.bounds;
+    this.weather.set(id, { min, size }, this.preset.worldHeight);
+    if (this.paused && !this.warming) this.renderFrame();
+  }
+
+  /** Per frame: weather time, the fire that tints the drops, steam where drops meet flames. */
+  private advanceWeather(dt: number): void {
+    const weather = this.weather;
+    if (!weather || weather.id === 'aucune') { this.weatherSteam?.update([], this.solver?.simulationTime ?? 0); return; }
+    const time = this.solver.simulationTime;
+    weather.time.value = time;
+    const [fx, fy, fz] = this.fireCenter();
+    const fire = Math.min(1.5, this.metrics.activity.fire);
+    weather.fire.value.set(fx, fy + this.preset.worldHeight * 0.15, fz, fire);
+    weather.fireColor.value.copy(this.fireLight.color);
+    this.weatherPuffClock += dt;
+    const every = weather.id === 'pluie' ? 0.12 : 0.3;
+    if (fire > 0.2 && this.weatherPuffClock >= every) {
+      this.weatherPuffClock = 0;
+      const h = this.preset.worldHeight;
+      const k = this.weatherPuffCount++;
+      const angle = k * 2.39996, radius = h * 0.08 * ((k * 0.618) % 1);
+      this.weatherPuffs[k % 16] = { x: fx + Math.cos(angle) * radius, y: fy + h * (0.1 + 0.15 * ((k * 0.37) % 1)), z: fz + Math.sin(angle) * radius, born: time, height: h * 0.25, phase: k * 2.39996 };
+    }
+    this.weatherSteam.update(this.weatherPuffs, time);
+  }
+
   private advanceEffects(dt: number, room: number): readonly FlameBrush[] {
     return this.pyro ? this.pyro.update(dt, Math.max(0, room)) : NO_BRUSHES;
   }
@@ -1202,6 +1254,9 @@ export class FlameCore implements FlameEngine {
       ...(embers ? { extraRadiance: (context) => embers.radiance(context) } : {}),
     });
     this.applyFieldView();
+    // Ambience and weather follow the new recipe's size.
+    if (this.ambience) this.ambience.apply(this.ambience.id, preset.worldHeight);
+    if (this.weather && this.weather.id !== 'aucune') this.weather.set(this.weather.id, this.solver.bounds, preset.worldHeight);
     if (this.floorMesh) this.bindFloorShadow();
     // C125: a new field, so a new light (guarded: CPU harnesses build a core without the constructor).
     if (this.fireLight) {
@@ -1646,6 +1701,7 @@ export class FlameCore implements FlameEngine {
     const dt = Math.max(0, Math.min(0.1, now - this.propClock));
     this.propClock = now;
     this.applyPunch(dt);
+    this.advanceWeather(dt);
     const h = this.preset.worldHeight;
     const aim = this.toolInput;
     lance.visible = !this.view && aim?.tool === 'lance';

@@ -988,7 +988,9 @@
     "public/effect-library/scene-piece-atlas.webp",
     "public/effect-library/scene-piece-card.webp",
     "public/effect-library/torche-atlas.webp",
-    "public/effect-library/torche-card.webp"
+    "public/effect-library/torche-card.webp",
+    "public/scene-library/bougie-v1.gltf",
+    "public/scene-library/piece-v2.gltf"
   ],
   "runtimePackages": [
     "dialkit",

@@ -47,6 +47,10 @@ fn scene_v1_corpus() {
     ] {
         for case in fixture(category) {
             let id = case["id"].as_str().unwrap();
+            // Web-only recipes (TSL spectacle) have no native counterpart.
+            if case["engine"] == "tsl" {
+                continue;
+            }
             assert!(ids.insert(id.to_owned()));
             let input = &case["input"];
             let mut expected = case["expected"].clone();

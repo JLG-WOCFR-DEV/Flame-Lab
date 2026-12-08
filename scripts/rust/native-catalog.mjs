@@ -63,7 +63,8 @@ const flameRegimes = {
   bougie: 1, bois: 0.88, torche: 0.96, brasier: 0.8, lance: 0.94,
   fumee: 0, cabane: 0.8, couloir: 0.94, festival: 0.8, arene: 0.94,
 };
-const recipes = PRESETS.map(p => {
+// Spectacle recipes added after the native catalogue (tornade, chalumeau, explosion) stay web-only.
+const recipes = PRESETS.filter(p => p.id in flameRegimes).map(p => {
   const { id, label, worldHeight, boundary, camera } = p;
   const render = { ...DEFAULT_RENDER, ...p.render };
   const expected = {

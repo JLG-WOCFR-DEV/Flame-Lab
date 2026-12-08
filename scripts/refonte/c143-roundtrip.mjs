@@ -12,8 +12,8 @@ try {
   const documents = {};
   for (const category of ['valid', 'legacy', 'neutral', 'edited', 'corrupt', 'share', 'autosave', 'positions']) {
     const file = new URL(`../fixtures/scene-v1/${category}.json`, import.meta.url);
-    for (const { id, expected } of JSON.parse(readFileSync(file, 'utf8')).cases) {
-      if (expected.document) documents[id] = serializeSceneDocument(expected.document);
+    for (const { id, expected, engine } of JSON.parse(readFileSync(file, 'utf8')).cases) {
+      if (expected.document && engine !== 'tsl') documents[id] = serializeSceneDocument(expected.document);
     }
   }
   writeFileSync(output, JSON.stringify(documents));

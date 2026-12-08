@@ -224,6 +224,10 @@ export class FlameSolver {
   readonly noise: THREE.Data3DTexture;
   /** C52 wood reserve, sampled by the cabin's log material; null without combustible solids. */
   readonly woodField: WoodField | null;
+  /** Vorticity (xyz) and its magnitude (w), sampled by the field views only. */
+  get curlField(): THREE.Storage3DTexture { return this.curl; }
+  /** Fine-level pressure of the last projection (r32float: texel loads only), for the field views. */
+  get pressureField(): THREE.Storage3DTexture { return this.pressure[0].a; }
 
   readonly uniforms: {
     time: Node; dt: Node; h: Node; origin: Node; worldSize: Node;

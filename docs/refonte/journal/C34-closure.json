@@ -190,6 +190,7 @@
     "src/app/DeferredExpertDrawer.tsx",
     "src/app/DomainGrid.tsx",
     "src/app/ExpertDrawer.tsx",
+    "src/app/FieldViews.tsx",
     "src/app/GrimoirePanel.tsx",
     "src/app/Icon.tsx",
     "src/app/KeyboardHelp.tsx",

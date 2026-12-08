@@ -57,7 +57,7 @@ function profileQualityBounds(profile: RenderProfileId): QualityBounds | undefin
 export const SIMULATION_DT = 1 / 60;
 export const MAX_SUBSTEPS = 2;
 
-import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, FrameExportRequest, PreparedRecipe, SimulationPlayback, ToolAim } from './engine/FlameEngine.ts';
+import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FieldView, FirstPersonInput, FrameExportRequest, PreparedRecipe, SimulationPlayback, ToolAim } from './engine/FlameEngine.ts';
 export type { FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, ToolAim } from './engine/FlameEngine.ts';
 
 /** C55: authored visual meshes for capsule props (Blender, scripts/props). Resolved at call
@@ -152,6 +152,8 @@ export class FlameCore implements FlameEngine {
   private readonly lanceProp = createLanceProp();
   private readonly fanProp = createFanProp();
   private propClock = 0;
+  private fieldView: FieldView = 0;
+  private fieldScale = 1;
   private readonly propRight = new THREE.Vector3();
   private readonly propNozzle: MutableVec3 = [0, 0, 0];
   private readonly propAim: MutableVec3 = [1, 0, 0];
@@ -831,9 +833,22 @@ export class FlameCore implements FlameEngine {
    * Render one composed frame now (photo, paused view). Advances nothing;
    * call after warmup(). Used with persistence/captureStill().
    */
-  setDebugField(field: 0 | 1 | 2): void {
-    this.volume.debugField.value = field;
+  setDebugField(field: FieldView, scale = this.fieldScale): void {
+    this.fieldView = field;
+    this.fieldScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+    this.applyFieldView();
     if (this.paused) this.renderFrame();
+  }
+
+  /** Field view uniforms; references scale with the recipe's height (visual, not calibrated). */
+  private applyFieldView(): void {
+    const volume = this.volume;
+    if (!volume) return;
+    const h = this.preset.worldHeight;
+    const speed = h * 1.2;
+    volume.debugField.value = this.fieldView;
+    volume.debugScale.value = this.fieldScale;
+    (volume.debugRefs.value as THREE.Vector3).set(speed, speed / (h * 0.02), speed * h * 0.0005);
   }
 
   renderFrame(): void {
@@ -1090,6 +1105,7 @@ export class FlameCore implements FlameEngine {
         preset.id === 'brasier' && this.tier === 'M' ? 'lattice' : undefined,
       ...(embers ? { extraRadiance: (context) => embers.radiance(context) } : {}),
     });
+    this.applyFieldView();
     if (this.floorMesh) this.bindFloorShadow();
     // C125: a new field, so a new light (guarded: CPU harnesses build a core without the constructor).
     if (this.fireLight) {

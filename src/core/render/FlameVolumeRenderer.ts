@@ -209,7 +209,15 @@ export class FlameVolumeRenderer {
    * pipeline's own quad camera, so `cameraNear` and `cameraFar` are not the scene's there.
    */
   private readonly hazeClip = uniform(new THREE.Vector2(0.01, 100));
+  /**
+   * Field view: 0 render, 1 heat, 2 soot, 3 fuel, 4 combustion, 5 flow speed,
+   * 6 vortices, 7 pressure. Flow views march without empty-space skipping.
+   */
   readonly debugField = uniform(0);
+  /** User contrast of the field views (1 = reference). */
+  readonly debugScale = uniform(1);
+  /** References: flow speed (m/s), vorticity (1/s), kinematic pressure (m²/s). */
+  readonly debugRefs = uniform(new THREE.Vector3(1, 10, 0.05));
   private readonly mesh: THREE.Mesh;
   /**
    * The march materials. `volume` reads the detail noise in the 64³ volume: the shader of before
@@ -581,7 +589,7 @@ export class FlameVolumeRenderer {
     // The fixed 3×3×3 halo cannot cover larger displacement. Fall back to
     // the original march (and no occupancy dispatches) for those look edits.
     const detailReach = p.detailOctaves === 0 ? 0 : p.detailOctaves >= 2 ? p.detailAmplitude * (1 + DETAIL_OCTAVE2_WEIGHT) : p.detailAmplitude;
-    this.u.emptySpaceSkip.value = p.emptySpaceSkip === 1 && skipSupportsDetail(detailReach) ? 1 : 0;
+    this.u.emptySpaceSkip.value = p.emptySpaceSkip === 1 && skipSupportsDetail(detailReach) && this.debugField.value < 4.5 ? 1 : 0;
     this.camera.getWorldDirection(this.u.cameraForward.value);
   }
 
@@ -1098,11 +1106,41 @@ export class FlameVolumeRenderer {
           source.addAssign(u.fireGlowTint.mul(u.fireGlow.mul(light.g).mul(sigmaT).mul(u.smokeAlbedo).mul(cool)));
         });
         If(this.debugField.greaterThan(0), () => {
-          const thermal = this.debugField.lessThan(1.5);
-          const amount = select(thermal, s.y, s.z).max(0);
+          const mode = this.debugField;
+          const k = this.debugScale;
+          const refs = this.debugRefs;
+          const amount = float(0).toVar();
+          const tint = vec3(0).toVar();
+          // Cold → warm ramp: blue, green, orange-red.
+          const ramp = (x: Node) => mix(mix(vec3(0.08, 0.18, 1), vec3(0.1, 0.85, 0.45), smoothstep(0, 0.5, x)), vec3(1, 0.22, 0.04), smoothstep(0.5, 1, x));
+          If(mode.lessThan(1.5), () => {
+            amount.assign(s.y.max(0).mul(k));
+            tint.assign(ramp(amount.min(1)));
+          }).ElseIf(mode.lessThan(2.5), () => {
+            amount.assign(s.z.max(0).mul(k));
+            tint.assign(vec3(0.7, 0.9, 1));
+          }).ElseIf(mode.lessThan(3.5), () => {
+            amount.assign(s.x.max(0).mul(k));
+            tint.assign(vec3(0.45, 1, 0.3));
+          }).ElseIf(mode.lessThan(4.5), () => {
+            amount.assign(reaction.mul(k).mul(0.25));
+            tint.assign(mix(vec3(1, 0.55, 0.1), vec3(1, 1, 0.75), smoothstep(0, 1, amount)));
+          }).ElseIf(mode.lessThan(5.5), () => {
+            const speed = length(texture3D(solver.velocity, uvw, 0).xyz).div(refs.x).mul(k);
+            amount.assign(smoothstep(0.12, 1, speed).mul(0.6));
+            tint.assign(ramp(speed.min(1)));
+          }).ElseIf(mode.lessThan(6.5), () => {
+            const swirl = texture3D(solver.curlField, uvw, 0).w.div(refs.y).mul(k);
+            amount.assign(smoothstep(0.15, 1, swirl).mul(0.6));
+            tint.assign(mix(vec3(0.55, 0.25, 1), vec3(1, 0.85, 1), smoothstep(0.5, 1.5, swirl)));
+          }).Else(() => {
+            const cell = (ivec3(floor(uvw.clamp(0, 0.9999).mul(vec3(...solver.grid.dims))) as Node) as Node);
+            const q = texture3D(solver.pressureField).load(cell).level(float(0)).r.div(refs.z).mul(k);
+            amount.assign(smoothstep(0.1, 1, q.abs()).mul(0.6));
+            tint.assign(select(q.greaterThan(0), vec3(1, 0.35, 0.1), vec3(0.15, 0.6, 1)));
+          });
           sigmaT.assign(amount.mul(3));
-          const hot = mix(vec3(0.08, 0.18, 1), vec3(1, 0.16, 0), smoothstep(0, 1, amount));
-          source.assign(select(thermal, hot, vec3(0.7, 0.9, 1)).mul(sigmaT).mul(2));
+          source.assign(tint.mul(sigmaT).mul(2));
         });
         // C75: every term is linear in the visual density, so fading σ_t and the source fades the medium.
         If(u.edgeFade.greaterThan(0.5), () => {

@@ -19,6 +19,9 @@ import type { SpellBookState, SpellCastResult } from '../spells/book.ts';
 import type { MetalShape, PaddlePose, ScenePaddle } from '../ScenePaddle.ts';
 import type { PreparedFuel } from '../obstacles/contracts.ts';
 
+/** 0 render, 1 heat, 2 soot, 3 fuel, 4 combustion, 5 flow speed, 6 vortices, 7 pressure. */
+export type FieldView = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
 export interface PreparedRecipe {
   readonly preset: FlamePreset;
   readonly grid: GridSpec;
@@ -188,7 +191,8 @@ export interface FlameEngine {
   configurePlacedRecipe?(recipe: PreparedRecipe, enabled: boolean, pose: PaddlePose | null, domainScale: number, steps: DomainSteps): void;
   readonly paddle?: Pick<ScenePaddle, 'mesh' | 'pose' | 'target' | 'targetAngle' | 'depthLimit' | 'setTarget'> | null;
   resetSimulation(): void;
-  setDebugField?(field: 0 | 1 | 2): void;
+  /** Field view (visual diagnosis); `scale` is the contrast, 1 = reference. */
+  setDebugField?(field: FieldView, scale?: number): void;
   renderFrame(): void;
   getCameraPose(): CameraPose;
   setCameraPose(pose: CameraPose): void;

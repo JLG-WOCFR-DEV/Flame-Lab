@@ -16,6 +16,8 @@ import { StudioAudioControl } from './audio/StudioAudioControl.tsx';
 import { PreparationPreview } from './PreparationPreview.tsx';
 import { PaddlePanel } from './PaddlePanel.tsx';
 import { WetFireNotice } from './WetFireNotice.tsx';
+import { FieldLegend, FieldViews } from './FieldViews.tsx';
+import type { FieldView } from '../core/engine/FlameEngine.ts';
 
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
@@ -29,10 +31,11 @@ export function AppShell() {
   const [wire, setWire] = useState(false);
   const [wind, setWind] = useState(false);
   const [windMount, setWindMount] = useState<HTMLDivElement | null>(null);
-  const [field, setField] = useState<0 | 1 | 2>(0);
+  const [field, setField] = useState<FieldView>(0);
+  const [fieldScale, setFieldScale] = useState(1);
   const firstPerson = preset.firstPerson !== undefined;
   const core = coreRef.current;
-  useEffect(() => { if (ready) core?.setDebugField?.(field); }, [core, ready, field]);
+  useEffect(() => { if (ready) core?.setDebugField?.(field, fieldScale); }, [core, ready, field, fieldScale]);
   const effectiveWind = core?.effectiveWind ?? core?.flow.wind;
   const paddleAvailable = profile !== 'approx' && Boolean(core?.configurePaddle) && phase !== 'error';
   const activeTool = tool === 'porte' ? CARRIED_TOOL : TOOLS.find((entry) => entry.id === tool)!;
@@ -69,7 +72,7 @@ export function AppShell() {
       </button>}
       {wind && ready && !cinema && <div className="wind-mount" ref={setWindMount} />}
       {wind && ready && effectiveWind && !cinema && <output className="wind-indicator"> Vent · {Math.hypot(...effectiveWind).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m/s² · XYZ ({effectiveWind.map(n => n.toFixed(2)).join(' / ')})</output>}
-      {ready && core?.setDebugField && field !== 0 && !cinema && <span className="wind-indicator">{field === 1 ? 'Chaleur relative · bleu → rouge' : 'Suie · clair = dense'}</span>}
+      {ready && core?.setDebugField && !cinema && <FieldLegend field={field} onClose={() => setField(0)} />}
     </div>
     <div hidden={cinema}>
     <header className="studio-header">
@@ -79,11 +82,9 @@ export function AppShell() {
           qualityControl={<label className="profile-setting"><span>Qualité</span><select aria-label="Qualité de la grille" value={tier} disabled={!ready} onChange={(event) => { void rebuild(presetId, event.target.value as GridTier); }}>
             {GRID_TIERS.map((entry) => <option key={entry} value={entry}>{tierLabels[entry]}</option>)}
           </select></label>}
-          debugField={core?.setDebugField && <label className="profile-setting">Champ du volume
-              <select value={field} onChange={e => setField(Number(e.target.value) as 0 | 1 | 2)}>
-                <option value={0}>Rendu normal</option><option value={1}>Température relative</option><option value={2}>Densité de suie</option>
-              </select></label>}
+          debugField={null}
         />
+        {core?.setDebugField && <FieldViews field={field} scale={fieldScale} onField={setField} onScale={setFieldScale} disabled={!ready} />}
       </div>
       <div className="header-controls">
         <nav className="mode-switch surface" aria-label="Mode">

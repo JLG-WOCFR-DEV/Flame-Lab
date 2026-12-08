@@ -10,7 +10,14 @@ assert.ok(['localhost', '127.0.0.1'].includes(base.hostname) && Number(base.port
   'APP_URL doit désigner un serveur Portly local sur un port dédié ≥ 5200.');
 const timeout = 60_000;
 const ready = (page) => page.locator('main[data-phase="ready"]').waitFor({ timeout });
-const button = (page) => page.getByRole('button', { name: 'Pyro-VJ', exact: true });
+// Pyro-VJ sits in the sound drop-down. Attributes are read even when the menu is closed;
+// clicks open the menu first and go through the accessible name.
+const button = (page) => page.locator('button[aria-controls="pyro-vj-sources"]');
+const openVj = async (page) => {
+  const menu = page.getByRole('button', { name: 'Réglages du son', exact: true });
+  if (await menu.getAttribute('aria-expanded') !== 'true') await menu.click();
+  await page.getByRole('button', { name: 'Pyro-VJ', exact: true }).click();
+};
 const probe = (page) => page.evaluate(() => {
   const core = window.__FLAME_CORE__;
   const data = { steps: 0, writes: [], tools: [], gust: null };
@@ -125,7 +132,7 @@ async function open(browser, engine) {
 }
 
 const choose = async (page, file) => {
-  await button(page).click();
+  await openVj(page);
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Piste locale…', exact: true }).click();
   await (await chooser).setFiles(file);
@@ -190,7 +197,7 @@ try {
       assert.deepEqual(await page.evaluate(() => [window.__vjProbe.steps, window.__vjAudio.currentTime]), [paused.steps, paused.time]);
       await page.getByRole('button', { name: 'Reprendre l’animation', exact: true }).click();
       await page.waitForFunction(({ steps, time }) => window.__vjProbe.steps > steps && window.__vjAudio.currentTime > time, paused, { timeout });
-      await button(page).click();
+      await openVj(page);
       await pressed(page, false);
       assert.deepEqual(await page.evaluate(() => ({
         wind: [...window.__FLAME_CORE__.flow.wind], paused: window.__vjAudio.paused, hasSource: window.__vjAudio.hasAttribute('src'),
@@ -209,16 +216,16 @@ try {
         await page.getByText(/^Accès au micro refusé/).waitFor({ timeout });
         await pressed(page, false);
         await page.evaluate(() => { window.__vjDeny = false; window.__vjDelay = true; });
-        await button(page).click();
+        await openVj(page);
         await page.getByRole('button', { name: 'Micro', exact: true }).click();
         await page.waitForFunction(() => Boolean(window.__vjRelease), null, { timeout });
-        await button(page).click();
+        await openVj(page);
         await page.evaluate(() => { window.__vjRelease(); window.__vjDelay = false; });
         await page.waitForFunction(() => window.__vjStream.getTracks().every((track) => track.readyState === 'ended'), null, { timeout });
         await pressed(page, false);
 
         await probe(page);
-        await button(page).click();
+        await openVj(page);
         await page.getByRole('button', { name: 'Micro', exact: true }).click();
         await page.getByText('Micro actif', { exact: true }).waitFor({ timeout });
         await waitJet(page, 'micro');
@@ -235,7 +242,7 @@ try {
         assert.equal(await page.evaluate(() => window.__vjStream.getTracks().every((track) => track.readyState === 'ended')), true);
 
         await page.setViewportSize({ width: 390, height: 844 });
-        await button(page).click();
+        await openVj(page);
         const mic = page.getByRole('button', { name: 'Micro', exact: true });
         assert.equal(await mic.evaluate((node) => node === document.activeElement), true);
         const sources = await page.getByRole('group', { name: 'Source audio de Pyro-VJ' }).boundingBox();
@@ -247,7 +254,7 @@ try {
         // Manual takeover: choosing a tool stops Pyro-VJ and its microphone.
         await page.setViewportSize({ width: 1280, height: 900 });
         await probe(page);
-        await button(page).click();
+        await openVj(page);
         await page.getByRole('button', { name: 'Micro', exact: true }).click();
         await page.getByText('Micro actif', { exact: true }).waitFor({ timeout });
         await pressed(page, true);

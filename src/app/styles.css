@@ -573,12 +573,24 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
   .help-trigger { display: none; }
   .mode-switch { right: 0; }
 }
-/* Son : haut-parleur et flèche de volume accolés, volume dans un menu déroulant. */
+/* Son : haut-parleur et flèche accolés ; volume et Pyro-VJ dans un menu déroulant. */
 .sound-group { position: relative; display: flex; align-items: center; gap: 1px; }
 .studio-audio .sound-group .sound-toggle { border-radius: 14px 4px 4px 14px; padding: 0; }
 .studio-audio .sound-group .sound-more { display: grid; place-items: center; width: 26px; min-height: 44px; padding: 0; border-radius: 4px 14px 14px 4px; color: var(--muted); }
 .sound-more[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
-.studio-audio .sound-volume-panel { position: absolute; z-index: 4; top: calc(100% + 8px); right: 0; display: flex; align-items: center; gap: 10px; padding: 4px 14px; border-radius: 14px; background: var(--glass-strong); }
+.studio-audio .sound-volume-panel { position: absolute; z-index: 4; top: calc(100% + 8px); right: 0; display: grid; gap: 8px; width: max-content; max-width: min(260px, calc(100vw - 32px)); padding: 6px 14px 10px; border-radius: 14px; background: var(--glass-strong); }
+.sound-volume-row { display: flex; align-items: center; gap: 10px; }
+.sound-vj { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.sound-vj-row { display: grid; gap: 4px; }
+.sound-vj-row small { font-size: 11px; color: var(--muted); }
+.studio-audio .sound-vj button.surface { min-height: 40px; padding-inline: 12px; border-radius: 12px; font-size: 12px; white-space: nowrap; justify-self: start; }
+.studio-audio .sound-vj button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+#pyro-vj-sources:not([hidden]) { display: flex; gap: 6px; }
+.sound-vj-status { font-size: 12px; overflow-wrap: anywhere; }
+.sound-vj-status:empty { display: none; }
+.sound-vj-status--floating { position: absolute; z-index: 3; top: calc(100% + 8px); right: 0; width: max-content; max-width: min(240px, 85vw); padding: 6px 10px; border-radius: 12px; }
+.sound-more { position: relative; }
+.sound-vj-dot { position: absolute; top: 7px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); }
 .sound-volume-panel .sound-volume { width: 140px; }
 .sound-volume-panel output { min-width: 4ch; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
 @media (pointer: coarse) { .studio-audio .sound-group .sound-more { width: 44px; } }

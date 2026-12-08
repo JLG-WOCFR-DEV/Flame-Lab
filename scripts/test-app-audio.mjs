@@ -264,7 +264,7 @@ if (process.argv.includes('--browser')) {
     await page.getByRole('button', { name: 'Son activé' }).waitFor();
     await page.waitForFunction(() => window.audioProbe.contexts[0]?.state === 'running');
     // The volume sits in a drop-down next to the speaker.
-    await page.getByRole('button', { name: 'Volume', exact: true }).click();
+    await page.getByRole('button', { name: 'Réglages du son', exact: true }).click();
     await page.getByRole('slider', { name: 'Volume du feu' }).focus();
     await page.keyboard.press('Home');
     assert.equal((await probe()).state, 'suspended');

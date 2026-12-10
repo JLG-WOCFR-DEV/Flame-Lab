@@ -58,6 +58,8 @@ export const VARIANTS = {
   vol2: { detailNoise: 'volume', render: { detailOctaves: 2 } },
   lat1: { detailNoise: 'lattice', render: { detailOctaves: 1 } },
   lat2: { detailNoise: 'lattice', render: { detailOctaves: 2 } },
+  // C167: the detail noise carried by the local flow (two-phase flowmap) instead of the uniform rise.
+  flowOn: { detailFlow: true },
 };
 
 async function main() {

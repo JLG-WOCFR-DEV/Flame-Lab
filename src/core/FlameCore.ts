@@ -148,6 +148,8 @@ export class FlameCore implements FlameEngine {
   private heatHazeOverride: HeatHazeMode | null = null;
   /** C127: forced source of the detail noise; null: the render profile decides. */
   private detailNoiseOverride: DetailNoiseSource | null = null;
+  /** C167: `?detailFlow=on`; kept across rebuilds of the volume renderer. */
+  private detailFlowOn = false;
   /** C126: reduced motion at the last rendered image; the haze is motion and stays off under it. */
   private hazeStill = false;
   private readonly keyLight = new THREE.DirectionalLight(0xfff1e0, 0.35);
@@ -296,6 +298,8 @@ export class FlameCore implements FlameEngine {
     this.heatHazeOverride = options.heatHaze === 'off' || options.heatHaze === 'on' ? options.heatHaze : null;
     // C127: `?detailNoise=`, likewise.
     this.detailNoiseOverride = options.detailNoise === 'volume' || options.detailNoise === 'lattice' ? options.detailNoise : null;
+    // C167: `?detailFlow=`, likewise.
+    this.detailFlowOn = options.detailFlow === 'on';
     this.hazeStill = this.motionPreference.matches;
     this.qualityState = createQualityState(this.tier);
     const initialDprCap = options.maxPixelRatio ?? RENDER_PROFILES[this.renderProfileId].maxPixelRatio;
@@ -699,6 +703,20 @@ export class FlameCore implements FlameEngine {
     // (Guarded: CPU harnesses build a core without the constructor, so without a profile.)
     const spec = RENDER_PROFILES[this.renderProfileId ?? 'balanced'];
     this.volume.setDetailLattice?.(this.detailNoiseOverride ? this.detailNoiseOverride === 'lattice' : spec.detailLattice === 1);
+    this.volume.setDetailFlow?.(this.detailFlowOn === true);
+  }
+
+  /** C167: whether the detail noise follows the local flow at present. */
+  get detailFlow(): boolean { return this.volume.detailFlow ?? false; }
+
+  /** C167: hot switch of the flowmap detail (off: the uniform rise of before). Same rules as setDetailNoise. */
+  setDetailFlow(on: boolean): void {
+    if (typeof on !== 'boolean') throw new RangeError(`Bascule du détail d’écoulement invalide : ${String(on)}`);
+    this.detailFlowOn = on;
+    const before = this.volume.detailFlow;
+    if (!this.deviceLost) this.volume.setDetailFlow?.(on);
+    const changed = this.volume.detailFlow !== before;
+    if (changed && !this.disposed && !this.deviceLost && !this.warming && !this.exportRun && (!this.running || this.paused)) this.renderFrame();
   }
 
   /** Rebuild the solver for another recipe (domain size changes). */

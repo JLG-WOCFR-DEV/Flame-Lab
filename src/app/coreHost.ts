@@ -1,6 +1,6 @@
 import type { FlameEngine, FlameCoreOptions } from '../core/engine/FlameEngine.ts';
 import { validateSceneDocument } from '../core/persistence/sceneDocument.ts';
-import { requestedDetailNoise, requestedFireLight, requestedHeatHaze } from '../core/engine/select.ts';
+import { requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedHeatHaze } from '../core/engine/select.ts';
 import { requestedStudioEngine, studioEngineForProfile } from './studioProfiles.ts';
 import { hasScenePositions, preparePlacedRecipe } from './placedRecipe.ts';
 import { DEFAULT_DOMAIN_STEPS } from '../core/sim/gridSpec.ts';
@@ -24,11 +24,13 @@ export async function createStudioEngine(options: FlameCoreOptions, document?: i
   const heatHaze = requestedHeatHaze(location.search);
   // C127: `?detailNoise=volume|lattice`, likewise.
   const detailNoise = requestedDetailNoise(location.search);
+  // C167: `?detailFlow=off|on`, likewise.
+  const detailFlow = requestedDetailFlow(location.search);
   const core: FlameEngine = await factory.create({ ...options, preparedRecipe,
     ...(positioned && { preset: positioned.preset, tier: positioned.tier, domainScale: positioned.domainScale, domainSteps: positioned.domainSteps,
       renderProfile: options.renderProfile === 'approx' ? 'balanced' : options.renderProfile }),
     ...(fireLight ? { fireLight } : {}), ...(heatHaze ? { heatHaze } : {}),
-    ...(detailNoise ? { detailNoise } : {}) });
+    ...(detailNoise ? { detailNoise } : {}), ...(detailFlow ? { detailFlow } : {}) });
   try {
     const buttons = core.controls.mouseButtons;
     core.controls.mouseButtons = { LEFT: null, RIGHT: buttons.LEFT, MIDDLE: buttons.RIGHT };

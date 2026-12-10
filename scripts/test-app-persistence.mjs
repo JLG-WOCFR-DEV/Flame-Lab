@@ -170,6 +170,14 @@ test('C126: a shared link drops the comparison-only heatHaze query too', () => {
   assert.equal(new URL(createShareUrl(document, `${base}??flag=a%20b`)).search, '??flag=a%20b');
 });
 
+test('C167: a shared link drops the comparison-only detailFlow query too', () => {
+  const document = createSceneDocument('bois', 'M');
+  const shared = new URL(createShareUrl(document, `${base}?preset=bois&detailFlow=on&tier=M`));
+  assert.equal(shared.searchParams.has('detailFlow'), false);
+  assert.equal(shared.search, '?preset=bois&tier=M');
+  assert.equal(createShareUrl(document, `${base}?preset=bois`), createShareUrl(document, `${base}?preset=bois&detailFlow=off`));
+});
+
 test('C127: a shared link drops the comparison-only detailNoise query too', () => {
   const document = createSceneDocument('bois', 'M');
   const shared = new URL(createShareUrl(document, `${base}?preset=bois&detailNoise=volume&tier=M&heatHaze=off`));

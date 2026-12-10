@@ -4,7 +4,7 @@
  * src/app (Codex lot). Query: ?preset=bougie&tier=L
  */
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
-import { ENGINE_PREFERENCE, requestedDetailNoise, requestedFireLight, requestedHeatHaze, selectEngine } from '../core/engine/select.ts';
+import { ENGINE_PREFERENCE, requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedHeatHaze, selectEngine } from '../core/engine/select.ts';
 import { PRESETS, type PresetId } from '../core/presets.ts';
 import { GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
 import { TOOLS, type ToolId } from '../core/tools.ts';
@@ -45,6 +45,8 @@ export async function main(): Promise<void> {
       ...(requestedHeatHaze(location.search) ? { heatHaze: requestedHeatHaze(location.search)! } : {}),
       // C127: `?detailNoise=volume|lattice`, likewise.
       ...(requestedDetailNoise(location.search) ? { detailNoise: requestedDetailNoise(location.search)! } : {}),
+      // C167: `?detailFlow=off|on`, likewise.
+      ...(requestedDetailFlow(location.search) ? { detailFlow: requestedDetailFlow(location.search)! } : {}),
     });
     activeCore = core;
     if (!core.engineId) {

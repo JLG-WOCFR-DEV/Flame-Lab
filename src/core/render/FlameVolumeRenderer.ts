@@ -90,6 +90,7 @@ import {
 } from './flameShading.ts';
 import { unpadRows } from '../persistence/flipbook.ts';
 import { createDetailLattices, latticeDetailNode, type DetailLattices } from './detailLattice.ts';
+import { DETAIL_FLOW_MAX_SPEED, detailFlowPhases } from './detailFlow.ts';
 import type { ExportView } from '../persistence/sheetFraming.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
 import { DecorLightField } from './DecorLightField.ts';
@@ -176,6 +177,8 @@ export class FlameVolumeRenderer {
    * choice then waits for endExport().
    */
   private detailLatticeAsked = false;
+  /** C167: flowmap detail last asked for (setDetailFlow); like the lattices, an export keeps its own until endExport(). */
+  private detailFlowAsked = false;
   /**
    * C125: light of the fire on the decor, read by FireFieldLight. Allocated with
    * the renderer (a few hundred kilobytes), computed only after setDecorLight(true).
@@ -246,6 +249,8 @@ export class FlameVolumeRenderer {
     /** Wind drift advecting render-time detail noise (zero when wind is zero). */
     detailWind: Node;
     phaseLow: Node; phaseHigh: Node;
+    /** C167: flowmap detail (1 on, 0 off), ages of its two phases, w_0 and 1/√(w_0² + w_1²), offsets of each phase. */
+    detailFlow: Node; flowAges: Node; flowBlend: Node; flowOffset0: Node; flowOffset1: Node;
   };
   /** kelvinBase and kelvinPerHeat of the current tint: recomputed only when they change. */
   private readonly tintKelvin: [number, number] = [NaN, NaN];
@@ -335,6 +340,11 @@ export class FlameVolumeRenderer {
       phaseLow: uniform(new THREE.Vector3()),
       phaseHigh: uniform(new THREE.Vector3()),
       detailWind: uniform(new THREE.Vector3(0, 0, 0)),
+      detailFlow: uniform(0),
+      flowAges: uniform(new THREE.Vector2()),
+      flowBlend: uniform(new THREE.Vector2(1, 1)),
+      flowOffset0: uniform(new THREE.Vector3()),
+      flowOffset1: uniform(new THREE.Vector3()),
     };
 
     this.decorLight = new DecorLightField({ solver: this.solver, uniforms: this.u, blackbodyLut: this.blackbodyLut });
@@ -517,6 +527,26 @@ export class FlameVolumeRenderer {
     this.detailLattices = null;
   }
 
+  /**
+   * C167: detail noise carried by the local flow (detailFlow.ts) instead of the uniform rise.
+   * Off by default: the march of before, image for image. A change starts a new temporal history.
+   */
+  setDetailFlow(on: boolean): void {
+    if (this.disposed) return;
+    this.detailFlowAsked = on;
+    if (!this.exportTarget) this.applyDetailFlow();
+  }
+
+  private applyDetailFlow(): void {
+    const value = this.detailFlowAsked ? 1 : 0;
+    if (this.disposed || this.u.detailFlow.value === value) return;
+    this.u.detailFlow.value = value;
+    this.temporalPass.resetHistory();
+  }
+
+  /** C167: whether the detail noise follows the local flow at present (an export keeps its own). */
+  get detailFlow(): boolean { return this.u.detailFlow.value === 1; }
+
   /** C127: whether the raymarch reads the detail noise in the lattices at present (an export keeps its own). */
   get detailLattice(): boolean { return this.marchMaterials.lattice !== null && this.mesh.material === this.marchMaterials.lattice; }
 
@@ -592,6 +622,13 @@ export class FlameVolumeRenderer {
     const wind = this.solver.flow?.wind;
     if (wind) this.u.detailWind.value.set(wind[0], wind[1], wind[2]);
     else this.u.detailWind.value.set(0, 0, 0);
+    if (p.detailOctaves > 0 && this.u.detailFlow.value === 1) {
+      const flow = detailFlowPhases(time);
+      this.u.flowAges.value.set(flow.ages[0], flow.ages[1]);
+      this.u.flowBlend.value.set(flow.weights[0], flow.norm);
+      this.u.flowOffset0.value.set(...flow.offsets[0]);
+      this.u.flowOffset1.value.set(...flow.offsets[1]);
+    }
     if (p.detailOctaves > 0 && this.usesStableDetailPhase(this.detailLattice)) {
       const dx = -(wind?.[0] ?? 0) * time * p.detailScale;
       const dy = (-(wind?.[1] ?? 0) - p.detailRise) * time * p.detailScale;
@@ -734,7 +771,7 @@ export class FlameVolumeRenderer {
    */
   endExport(dropRequest = false): void {
     if (!this.exportTarget) return;
-    if (dropRequest) this.detailLatticeAsked = this.detailLattice;
+    if (dropRequest) { this.detailLatticeAsked = this.detailLattice; this.detailFlowAsked = this.detailFlow; }
     this.exportTarget.dispose();
     this.exportTarget = null;
     this.exportParams = null;
@@ -750,6 +787,8 @@ export class FlameVolumeRenderer {
     this.decorLightDirty = true;
     // C127: the source of the detail noise asked for during the export, if any, takes effect now.
     this.applyDetailLattice();
+    // C167: likewise for the flowmap detail.
+    this.applyDetailFlow();
   }
 
   dispose(): void {
@@ -1066,23 +1105,44 @@ export class FlameVolumeRenderer {
         const uvw = position.sub(u.boxMin).div(u.boxSize);
         const warped = uvw.toVar();
         If(u.detailOctaves.greaterThan(0.5), () => {
-          const stable = this.usesStableDetailPhase(lattice);
-          const spatial = position.mul(u.detailScale);
-          const detailCoord = stable ? spatial.add(u.phaseLow) :
-            spatial.add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).negate(), 0)).toVar();
-          if (!stable) {
-            If(dot(u.detailWind, u.detailWind).greaterThan(0), () => {
-              detailCoord.subAssign(u.detailWind.mul(u.time).mul(u.detailScale));
-            });
-          }
           // C127: the lattice material reads the same noise in its lattices, a few kilobytes that stay
           // in the texture cache; the other keeps the reads of before in the 64³ volume (the recipes' image).
           const read = (coordinate: Node): Node => (lattice ? latticeDetailNode(this.detailLattices!, coordinate) : texture3D(solver.noise, coordinate, 0).xyz.sub(0.5));
-          const detail = read(detailCoord).toVar();
-          If(u.detailOctaves.greaterThan(1.5), () => {
-            const hiCoord = stable ? spatial.mul(DETAIL_OCTAVE2_FREQ).add(u.phaseHigh) :
-              detailCoord.mul(DETAIL_OCTAVE2_FREQ).add(vec3(...DETAIL_OCTAVE2_OFFSET));
-            detail.addAssign(read(hiCoord).mul(DETAIL_OCTAVE2_WEIGHT));
+          const detail = vec3(0).toVar();
+          If(u.detailFlow.greaterThan(0.5), () => {
+            // C167 (mirror: detailFlow.ts): two phases of noise carried back along the bounded local velocity.
+            const v = texture3D(solver.velocity, uvw, 0).xyz;
+            const flowV = v.mul(min(float(1), float(DETAIL_FLOW_MAX_SPEED).div(length(v).max(1e-6))));
+            const phaseRead = (age: Node, offset: Node): Node => {
+              const coordinate = position.sub(flowV.mul(age)).mul(u.detailScale).add(offset);
+              const value = read(coordinate).toVar();
+              If(u.detailOctaves.greaterThan(1.5), () => {
+                value.addAssign(read(coordinate.mul(DETAIL_OCTAVE2_FREQ).add(vec3(...DETAIL_OCTAVE2_OFFSET))).mul(DETAIL_OCTAVE2_WEIGHT));
+              });
+              return value;
+            };
+            const first = phaseRead(u.flowAges.x, u.flowOffset0);
+            const second = phaseRead(u.flowAges.y, u.flowOffset1);
+            const w0 = u.flowBlend.x;
+            // Bound as a vec3 node: WGSL has no clamp(vec3, vec3, f32), and TSL keeps a scalar select scalar.
+            const reach = select(u.detailOctaves.greaterThan(1.5), vec3(0.5 * (1 + DETAIL_OCTAVE2_WEIGHT)), vec3(0.5)).toVar();
+            detail.assign(first.mul(w0).add(second.mul(float(1).sub(w0))).mul(u.flowBlend.y).clamp(reach.negate(), reach));
+          }).Else(() => {
+            const stable = this.usesStableDetailPhase(lattice);
+            const spatial = position.mul(u.detailScale);
+            const detailCoord = stable ? spatial.add(u.phaseLow) :
+              spatial.add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).negate(), 0)).toVar();
+            if (!stable) {
+              If(dot(u.detailWind, u.detailWind).greaterThan(0), () => {
+                detailCoord.subAssign(u.detailWind.mul(u.time).mul(u.detailScale));
+              });
+            }
+            detail.assign(read(detailCoord));
+            If(u.detailOctaves.greaterThan(1.5), () => {
+              const hiCoord = stable ? spatial.mul(DETAIL_OCTAVE2_FREQ).add(u.phaseHigh) :
+                detailCoord.mul(DETAIL_OCTAVE2_FREQ).add(vec3(...DETAIL_OCTAVE2_OFFSET));
+              detail.addAssign(read(hiCoord).mul(DETAIL_OCTAVE2_WEIGHT));
+            });
           });
           warped.assign(uvw.add(detail.mul(cellUvw).mul(u.detailAmplitude)));
         });

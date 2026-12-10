@@ -73,6 +73,17 @@ export function requestedDetailNoise(search: string): DetailNoiseChoice | null {
   return query === 'volume' || query === 'lattice' ? query : null;
 }
 
+/**
+ * C167: `?detailFlow=on` carries the detail noise of the raymarch along the local
+ * velocity (two-phase flowmap, render/detailFlow.ts) instead of the uniform rise;
+ * `?detailFlow=off` or no parameter keeps the march of before. Read once, when the
+ * engine is created; no interface, not saved in a scene.
+ */
+export function requestedDetailFlow(search: string): 'off' | 'on' | null {
+  const query = new URLSearchParams(search).get('detailFlow');
+  return query === 'off' || query === 'on' ? query : null;
+}
+
 function requestedEngine(search: string, development: boolean, preference?: () => string | null): EngineId {
   const query = new URLSearchParams(search).get('engine');
   if (query !== null) {

@@ -16,6 +16,7 @@ import { CORRUPTIONS as DETAIL_NOISE_CORRUPTIONS } from './refonte/c127-detail-n
 import { compareFingerprints } from './refonte/c127-recipes-identity.mjs';
 import { sameMarch } from './refonte/c127-march-shader.mjs';
 import { uniform } from 'three/tsl';
+import { DETAIL_FLOW_MAX_SPEED, DETAIL_FLOW_PERIOD, blendFlowDetail, clampFlowVelocity, detailFlowCoordinate, detailFlowOffset, detailFlowPhases } from '../src/core/render/detailFlow.ts';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
   blackbodyLutCoordinate, combineDetailOctaves, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint,
   floorShadowFactor, frozenRenderParams, henyeyGreenstein, multiScatterTerm,
@@ -2097,4 +2098,58 @@ test('C127: the march that reads the volume is compared byte for byte with anoth
   assert.equal(sameMarch(code(''), code('')).ok, false);
   assert.equal(sameMarch({}, code(fragment)).ok, false); assert.equal(sameMarch(code(fragment), {}).ok, false); assert.equal(sameMarch(undefined, undefined).ok, false);
   assert.match(sameMarch(code('let x = 1.0;'), code('let x = 1.0;')).failures.join(), /aucune lecture de texture/);
+});
+
+test('C167: flowmap detail phases stay bounded, blend without a jump and keep their offset for a whole cycle', () => {
+  const T = DETAIL_FLOW_PERIOD;
+  for (const time of [0, 0.01, T / 4, T / 2, T * 0.999, T, 7.3, 1e4 + 0.123, 4.5 * 3600 + 0.37, 1e7 + 0.2]) {
+    const f = detailFlowPhases(time);
+    for (const age of f.ages) assert.ok(age >= 0 && age < T, `age ${age} at ${time}`);
+    assert.ok(Math.abs(f.weights[0] + f.weights[1] - 1) < 1e-12);
+    assert.ok(f.norm >= 1 - 1e-12 && f.norm <= Math.SQRT2 + 1e-12);
+    for (const o of f.offsets) for (const x of o) assert.ok(x >= 0 && x < 1);
+    // The variance of one read is kept: (w0² + w1²)·norm² = 1.
+    assert.ok(Math.abs((f.weights[0] ** 2 + f.weights[1] ** 2) * f.norm ** 2 - 1) < 1e-12);
+  }
+  // A phase restarts only when its weight is zero: its offset and age jump, its contribution does not.
+  for (let cycle = 0; cycle < 50; cycle++) {
+    for (const k of [0, 1]) {
+      const restart = (cycle + (k ? 0.5 : 0)) * T;
+      const before = detailFlowPhases(restart - 1e-9), after = detailFlowPhases(restart + 1e-9);
+      assert.ok(before.weights[k] < 1e-6 && after.weights[k] < 1e-6, `phase ${k} restarts at weight 0`);
+      // The other phase is continuous through the restart.
+      const o = 1 - k;
+      assert.deepEqual(before.offsets[o], after.offsets[o]);
+      assert.ok(Math.abs(before.ages[o] - after.ages[o]) < 1e-6);
+    }
+  }
+  // Same cycle, same offset; consecutive cycles differ; the two phases differ.
+  assert.deepEqual(detailFlowPhases(0.05).offsets[0], detailFlowPhases(0.55).offsets[0]);
+  assert.notDeepEqual(detailFlowOffset(3, 0), detailFlowOffset(4, 0));
+  assert.notDeepEqual(detailFlowOffset(3, 0), detailFlowOffset(3, 1));
+  assert.throws(() => detailFlowPhases(Number.NaN), RangeError);
+  assert.throws(() => detailFlowPhases(1, 0), RangeError);
+});
+
+test('C167: flowmap detail coordinate and blend (mirror of the march)', () => {
+  assert.deepEqual(clampFlowVelocity([0, 1, 0]), [0, 1, 0]);
+  const fast = clampFlowVelocity([0, 30, 40]);
+  assert.ok(Math.abs(Math.hypot(...fast) - DETAIL_FLOW_MAX_SPEED) < 1e-12);
+  // Age 0: the noise is read at the ordinary place plus the cycle offset; then it moves back along v.
+  assert.deepEqual(detailFlowCoordinate([0.1, 0.2, 0.3], [0, 2, 0], 0, [0, 0, 0], 9), [0.1 * 9, 0.2 * 9, 0.3 * 9]);
+  const aged = detailFlowCoordinate([0, 0, 0], [0, 2, 0], 0.5, [0.25, 0, 0], 9);
+  assert.deepEqual(aged, [0.25, -9, 0]);
+  // The blend never leaves the reach the empty-space skip halo was sized for.
+  const f = detailFlowPhases(0.3);
+  const reach = 0.5;
+  const blended = blendFlowDetail([0.5, -0.5, 0.2], [0.5, -0.5, 0.2], f, reach);
+  for (const x of blended) assert.ok(Math.abs(x) <= reach);
+  assert.deepEqual(blendFlowDetail([0.1, 0, 0], [0.3, 0, 0], { weights: [1, 0], norm: 1, ages: [0, 0], offsets: [[0, 0, 0], [0, 0, 0]] }, reach), [0.1, 0, 0]);
+});
+
+test('C167: the march gates the flowmap behind its uniform and the renderer follows the export rules', () => {
+  const source = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
+  assert.match(source, /If\(u\.detailFlow\.greaterThan\(0\.5\)/);
+  assert.match(source, /setDetailFlow\(on: boolean\): void \{[\s\S]*?if \(!this\.exportTarget\) this\.applyDetailFlow\(\);/);
+  assert.match(source, /this\.applyDetailLattice\(\);\s*\/\/ C167[^\n]*\n\s*this\.applyDetailFlow\(\);/);
 });

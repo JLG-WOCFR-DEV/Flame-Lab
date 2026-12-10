@@ -56,6 +56,11 @@ export interface FlameCoreOptions {
    * engine/select.ts). Absent: the render profile decides. Other engines ignore it.
    */
   detailNoise?: 'volume' | 'lattice';
+  /**
+   * C167: detail noise carried by the local flow (`?detailFlow=`, see engine/select.ts).
+   * Absent or 'off': the uniform rise of before. Other engines ignore it.
+   */
+  detailFlow?: 'off' | 'on';
   /** Cancels initialization too; partially created resources are released. */
   signal?: AbortSignal;
 }
@@ -264,6 +269,9 @@ export interface FlameEngine {
   /** C127 (TSL engine): where the raymarch reads its detail noise, and the hot switch; null gives the choice back to the profile. */
   readonly detailNoise?: 'volume' | 'lattice';
   setDetailNoise?(source: 'volume' | 'lattice' | null): void;
+  /** C167 (TSL engine): whether the detail noise follows the local flow, and the hot switch. */
+  readonly detailFlow?: boolean;
+  setDetailFlow?(on: boolean): void;
   /** Hot-swappable hardware render profile (fluid / balanced / detailed / ultra / approx). */
   readonly renderProfile?: RenderProfileId;
   setRenderProfile?(profile: RenderProfileId): void;

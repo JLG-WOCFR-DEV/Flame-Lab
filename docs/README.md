@@ -181,6 +181,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C158a](refonte/journal/C158.md) — Vitesse de simulation du studio GPUI de 0,02× à 4×. Le replay de cinq secondes reste à réaliser.
 - [C166](refonte/journal/C166.md) — Rejet commun des clés JSON dupliquées et protection des enveloppes de sauvegarde hors taille.
 - [C167](refonte/journal/C167.md) — Prototype : bruit de détail porté par l'écoulement local (flowmap à deux phases), derrière `?detailFlow=on`, éteint par défaut.
+- [C168](refonte/journal/C168.md) — Équilibré lit le bruit de détail dans les treillis : marche −45 à −65 %, recettes C37 inchangées à 1/255 près.
 - [Feuille de route C132–C165](refonte/FEUILLE_DE_ROUTE_TOUT_2026_12_02.md) — Studio natif Rust/wgpu dans GPUI et effets visuels, trois vagues.
 - [C125](refonte/journal/C125.md) — Le feu éclaire son décor : champ de lumière GPU lu par les matériaux de la scène.
 - [C124](refonte/journal/C124.md) — Spectacle en temps simulé.

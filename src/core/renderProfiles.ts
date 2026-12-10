@@ -140,8 +140,10 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     fireGlowFactor: 1,
     sharpenFactor: 1,
     detailOctaves: 1,
-    // C127: the recipes keep the read of the 64³ volume, and with it their exact image (C37).
-    detailLattice: 0,
+    // C168: the detail noise is read in its lattices (C127), as in Détaillé and Ultra: the march costs
+    // half to a third of the reads in the 64³ volume, which leave the texture cache. `?detailNoise=volume`
+    // gives back the kernel of before (rollback, A/B benches).
+    detailLattice: 1,
     multiScatter: 0,
     lightUpdateStride: 1,
     floorShadow: 0,

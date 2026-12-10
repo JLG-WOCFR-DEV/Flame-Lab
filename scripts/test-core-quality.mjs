@@ -920,22 +920,26 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
     running: true, paused: false, disposed: false, warming: false, exportRun: null, ...extra,
   });
   const applied = (core) => { core.applyDetailNoise(); return sources.pop(); };
-  // Basique, Fluide, Équilibré: the volume, so the recipes' kernel and image; Détaillé and Ultra: the lattices.
-  for (const profile of ['approx', 'fluid', 'balanced']) assert.equal(applied(make(profile)), false, profile);
-  for (const profile of ['detailed', 'ultra']) assert.equal(applied(make(profile)), true, profile);
+  // Basique and Fluide (no detail octave): the volume; Équilibré (C168), Détaillé and Ultra: the lattices.
+  for (const profile of ['approx', 'fluid']) assert.equal(applied(make(profile)), false, profile);
+  for (const profile of ['balanced', 'detailed', 'ultra']) assert.equal(applied(make(profile)), true, profile);
   // Forced: 'volume' wins over every profile, 'lattice' reads the lattices in the profiles that do not, null gives the choice back.
   const forced = make('ultra');
   forced.setDetailNoise('volume'); assert.equal(sources.at(-1), false); assert.equal(forced.detailNoise, 'volume');
   forced.setDetailNoise(null); assert.equal(sources.at(-1), true); assert.equal(forced.detailNoise, 'lattice');
+  const fluid = make('fluid');
+  fluid.setDetailNoise('lattice'); assert.equal(sources.at(-1), true);
+  fluid.setDetailNoise(null); assert.equal(sources.at(-1), false);
+  assert.throws(() => fluid.setDetailNoise('texture'), /Source du bruit de détail inconnue/);
+  // C168: Équilibré reads the lattices; 'volume' gives back the kernel of before.
   const balanced = make('balanced');
-  balanced.setDetailNoise('lattice'); assert.equal(sources.at(-1), true);
-  balanced.setDetailNoise(null); assert.equal(sources.at(-1), false);
-  assert.throws(() => balanced.setDetailNoise('texture'), /Source du bruit de détail inconnue/);
+  balanced.setDetailNoise('volume'); assert.equal(sources.at(-1), false);
+  balanced.setDetailNoise(null); assert.equal(sources.at(-1), true);
   // Forced at creation (`?detailNoise=`): an ordinary override, held across profiles until null.
   const born = make('ultra', { detailNoiseOverride: 'volume' });
   assert.equal(applied(born), false);
   born.renderProfileId = 'detailed'; assert.equal(applied(born), false);
-  born.renderProfileId = 'balanced'; born.detailNoiseOverride = 'lattice'; assert.equal(applied(born), true);
+  born.renderProfileId = 'fluid'; born.detailNoiseOverride = 'lattice'; assert.equal(applied(born), true);
   // A core built without its constructor and without a lattice-capable volume (CPU harnesses): nothing to apply.
   Object.assign(Object.create(FlameCore.prototype), { preset: getPreset('bois'), volume: {} }).applyDetailNoise();
   // Review of C127. A still scene is redrawn only when its march really changed: asking for the source already in
@@ -989,18 +993,18 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
     },
     running: false, paused: false, disposed: false, warming: false, exportRun: null, renderFrame: () => { drawn += 1; }, ...extra,
   });
-  const balanced = make('balanced');
+  const balanced = make('fluid'); // a profile that reads the volume when the flowmap is off
   balanced.applyDetailNoise(); assert.deepEqual([lattice.at(-1), flow.at(-1)], [false, false]);
   balanced.setDetailFlow(true); assert.deepEqual([lattice.at(-1), flow.at(-1)], [true, true]); assert.equal(drawn, 1);
   assert.equal(balanced.detailFlow, true); assert.equal(balanced.detailNoise, 'lattice');
   balanced.setDetailFlow(true); assert.equal(drawn, 1, 'a repeat draws nothing');
   balanced.setDetailFlow(false); assert.deepEqual([lattice.at(-1), flow.at(-1)], [false, false]); assert.equal(drawn, 2);
-  const rollback = make('balanced', { detailNoiseOverride: 'volume' });
+  const rollback = make('fluid', { detailNoiseOverride: 'volume' });
   rollback.setDetailFlow(true); assert.deepEqual([lattice.at(-1), flow.at(-1)], [false, true]);
   const ultra = make('ultra');
   ultra.setDetailFlow(true); ultra.setDetailFlow(false); assert.equal(lattice.at(-1), true, 'Ultra keeps its lattices');
   assert.throws(() => ultra.setDetailFlow('on'), /Bascule du détail/);
-  const lost = make('balanced', { deviceLost: true }); const before = lattice.length;
+  const lost = make('fluid', { deviceLost: true }); const before = lattice.length;
   lost.setDetailFlow(true); assert.equal(lattice.length, before, 'nothing built after a device loss');
   console.log('core-quality C167: OK (flowmap reads the lattices in every profile, volume override, redraw rules, device loss; CPU only)');
 }

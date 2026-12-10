@@ -41,7 +41,7 @@
     "fireGlowFactor": 1,
     "sharpenFactor": 1,
     "detailOctaves": 1,
-    "detailLattice": 0,
+    "detailLattice": 1,
     "multiScatter": 0,
     "lightUpdateStride": 1,
     "floorShadow": 0,

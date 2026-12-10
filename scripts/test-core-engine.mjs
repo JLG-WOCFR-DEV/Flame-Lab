@@ -193,8 +193,9 @@ try {
     assert.deepEqual(brasier, { ...reference, raySteps });
   }
   // C127: Détaillé and Ultra read the detail noise in its lattices and keep two octaves, governed (the
-  // second is dropped under overload, quality.ts); the other profiles keep the volume read and their octaves.
-  assert.deepEqual(RENDER_PROFILE_IDS.map((id) => [RENDER_PROFILES[id].detailOctaves, RENDER_PROFILES[id].detailLattice]), [[0, 0], [0, 0], [1, 0], [2, 1], [2, 1]]);
+  // second is dropped under overload, quality.ts). C168: Équilibré reads its one octave in the lattices too;
+  // Basique and Fluide read no octave.
+  assert.deepEqual(RENDER_PROFILE_IDS.map((id) => [RENDER_PROFILES[id].detailOctaves, RENDER_PROFILES[id].detailLattice]), [[0, 0], [0, 0], [1, 1], [2, 1], [2, 1]]);
   assert.equal(resolveProfileRenderPatch('detailed', DEFAULT_RENDER).detailOctaves, 2);
   // The source of the noise is a setting of the profile, not a render parameter: no patch carries it, no scene saves it.
   for (const id of RENDER_PROFILE_IDS) assert.ok(!Object.keys(resolveProfileRenderPatch(id, DEFAULT_RENDER)).some((key) => /lattice/i.test(key)), id);

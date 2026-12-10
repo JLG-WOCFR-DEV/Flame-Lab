@@ -2129,6 +2129,8 @@ test('C167: flowmap detail phases stay bounded, blend without a jump and keep th
   assert.notDeepEqual(detailFlowOffset(3, 0), detailFlowOffset(3, 1));
   assert.throws(() => detailFlowPhases(Number.NaN), RangeError);
   assert.throws(() => detailFlowPhases(1, 0), RangeError);
+  assert.throws(() => detailFlowPhases(1, Infinity), RangeError);
+  assert.throws(() => detailFlowPhases(1e300, 1e-300), RangeError);
 });
 
 test('C167: flowmap detail coordinate and blend (mirror of the march)', () => {
@@ -2139,11 +2141,14 @@ test('C167: flowmap detail coordinate and blend (mirror of the march)', () => {
   assert.deepEqual(detailFlowCoordinate([0.1, 0.2, 0.3], [0, 2, 0], 0, [0, 0, 0], 9), [0.1 * 9, 0.2 * 9, 0.3 * 9]);
   const aged = detailFlowCoordinate([0, 0, 0], [0, 2, 0], 0.5, [0.25, 0, 0], 9);
   assert.deepEqual(aged, [0.25, -9, 0]);
-  // The blend never leaves the reach the empty-space skip halo was sized for.
-  const f = detailFlowPhases(0.3);
+  // The blend never leaves the reach the empty-space skip halo was sized for. At t = T/4 the
+  // weights are (½, ½) and the normalisation √2: unbounded, equal reads of ±0.5 would give ±0.707.
+  const f = detailFlowPhases(DETAIL_FLOW_PERIOD / 4);
+  assert.ok(Math.abs(f.norm - Math.SQRT2) < 1e-12);
   const reach = 0.5;
   const blended = blendFlowDetail([0.5, -0.5, 0.2], [0.5, -0.5, 0.2], f, reach);
-  for (const x of blended) assert.ok(Math.abs(x) <= reach);
+  assert.deepEqual(blended.slice(0, 2), [0.5, -0.5]);
+  assert.ok(Math.abs(blended[2] - 0.2 * Math.SQRT2) < 1e-12);
   assert.deepEqual(blendFlowDetail([0.1, 0, 0], [0.3, 0, 0], { weights: [1, 0], norm: 1, ages: [0, 0], offsets: [[0, 0, 0], [0, 0, 0]] }, reach), [0.1, 0, 0]);
 });
 

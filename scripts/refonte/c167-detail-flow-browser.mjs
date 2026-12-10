@@ -152,6 +152,12 @@ async function main() {
     for (const s of run.shots) console.log(`  ${s.name} t=${s.simulationTime?.toFixed(2)} oct=${s.detailOctaves} flow=${s.flowOn} écart moyen ${s.still.mean.toFixed(2)} max ${s.still.max.toFixed(0)} | ms/image sans ${s.msPerImage.sans.toFixed(2)} avec ${s.msPerImage.avec.toFixed(2)} sans-bis ${s.msPerImage.sansBis.toFixed(2)}`);
     if (run.motion) console.log(`  mouvement : sans moy ${run.motion.sans.mean.toFixed(2)} max/moy ${run.motion.sans.maxOverMean.toFixed(2)} | avec moy ${run.motion.avec.mean.toFixed(2)} max/moy ${run.motion.avec.maxOverMean.toFixed(2)}`);
   }
+  // A scene with an error (page, WGSL, studio never ready) or without its measures makes the campaign fail.
+  const failed = report.scenes.filter((run) => run.errors.length > 0 || !run.motion || run.shots.length === 0);
+  if (failed.length) {
+    console.error(`ÉCHEC : ${failed.map((run) => run.id).join(', ')} (rapport conservé : ${join(out, 'report.json')})`);
+    process.exitCode = 1;
+  }
 }
 
 await main();

@@ -50,8 +50,10 @@ export function detailFlowOffset(cycle: number, phase: 0 | 1): V3 {
 
 /** Phases at time t (s). Computed in f64; only bounded values reach the GPU. */
 export function detailFlowPhases(time: number, period = DETAIL_FLOW_PERIOD): DetailFlowPhases {
-  if (!Number.isFinite(time) || !(period > 0)) throw new RangeError(`Temps ou période du flowmap invalide : ${time}, ${period}`);
   const s0 = time / period;
+  if (!Number.isFinite(time) || !Number.isFinite(period) || !(period > 0) || !Number.isFinite(s0 + 0.5)) {
+    throw new RangeError(`Temps ou période du flowmap invalide : ${time}, ${period}`);
+  }
   const s1 = s0 + 0.5;
   const f0 = s0 - Math.floor(s0);
   const f1 = s1 - Math.floor(s1);

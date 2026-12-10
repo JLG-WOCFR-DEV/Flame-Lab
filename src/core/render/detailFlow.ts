@@ -1,14 +1,17 @@
 /**
  * C167: detail noise carried by the local flow (two-phase 3D flowmap), CPU side.
  *
- * The raymarch reads the solver velocity v at the sample and the noise at
+ * The raymarch reads the solver velocity v at the sample and the first noise octave at
  *   q_k = (p − clamp(v)·τ_k)·detailScale + o_k,   k = 0, 1
  * with τ_k = fract(t/T + k/2)·T the age of phase k and o_k a fixed offset drawn
  * for each cycle of phase k. The two reads are blended with triangle weights
  * w_0 = 1 − |2·fract(t/T) − 1|, w_1 = 1 − w_0 (a phase restarts with weight 0,
  * so no jump is visible), divided by √(w_0² + w_1²) to keep the variance of one
  * read (two independent noises averaged lose contrast at mid-cycle), then
- * clamped to the reach of the ordinary detail so the empty-space skip halo stays valid.
+ * clamped to ±0.5 per component, the reach of one ordinary octave. With two octaves on, the
+ * second (finest) octave is not carried: it is read once at the ordinary rising coordinate and
+ * added with its usual weight, so the total keeps the ordinary reach 0.5·(1 + W) and the
+ * empty-space skip halo stays valid. Three noise reads instead of four (C167, cost).
  *
  * No solver pass, no 3D texture: the velocity is already read by the march. The
  * ages are at most T and the offsets lie in [0, 1)³ (the noise period), so the
@@ -80,8 +83,13 @@ export function detailFlowCoordinate(p: readonly [number, number, number], v: re
   return [0, 1, 2].map((i) => (p[i] - c[i] * age) * detailScale + offset[i]) as V3;
 }
 
-/** Blend of the two phase reads, variance kept, clamped to ±reach per component (mirror of the march). */
+/** Blend of the two first-octave phase reads, variance kept, clamped to ±reach per component (mirror of the march, reach 0.5). */
 export function blendFlowDetail(d0: readonly number[], d1: readonly number[], phases: DetailFlowPhases, reach: number): V3 {
   const [w0, w1] = phases.weights;
   return [0, 1, 2].map((i) => Math.min(reach, Math.max(-reach, (d0[i] * w0 + d1[i] * w1) * phases.norm))) as V3;
+}
+
+/** Flowmap detail with the ordinary second octave added (mirror of the march): |each component| ≤ 0.5·(1 + weight). */
+export function flowDetailWithFineOctave(blended: readonly number[], fine: readonly number[] | null, weight: number): V3 {
+  return [0, 1, 2].map((i) => blended[i] + (fine ? fine[i] * weight : 0)) as V3;
 }

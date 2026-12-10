@@ -976,4 +976,32 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
   }
   assert.deepEqual(order, ['sub-steps', 'octaves 1', 'scale']);
   console.log('core-quality C127: OK (detail noise source per profile, forced sources, redraw only on a change, device loss, second octave of Détaillé governed; CPU only)');
+
+// C167: the flowmap reads its noise in the lattices whatever the profile; an explicit 'volume' still wins; off gives the profile's choice back.
+{
+  const lattice = [], flow = [];
+  let drawn = 0;
+  const make = (profile, extra = {}) => Object.assign(Object.create(FlameCore.prototype), {
+    preset: getPreset('bois'), renderProfileId: profile, detailNoiseOverride: null, detailFlowOn: false,
+    volume: {
+      setDetailLattice: (on) => lattice.push(on), get detailLattice() { return lattice.at(-1) ?? false; },
+      setDetailFlow: (on) => flow.push(on), get detailFlow() { return flow.at(-1) ?? false; },
+    },
+    running: false, paused: false, disposed: false, warming: false, exportRun: null, renderFrame: () => { drawn += 1; }, ...extra,
+  });
+  const balanced = make('balanced');
+  balanced.applyDetailNoise(); assert.deepEqual([lattice.at(-1), flow.at(-1)], [false, false]);
+  balanced.setDetailFlow(true); assert.deepEqual([lattice.at(-1), flow.at(-1)], [true, true]); assert.equal(drawn, 1);
+  assert.equal(balanced.detailFlow, true); assert.equal(balanced.detailNoise, 'lattice');
+  balanced.setDetailFlow(true); assert.equal(drawn, 1, 'a repeat draws nothing');
+  balanced.setDetailFlow(false); assert.deepEqual([lattice.at(-1), flow.at(-1)], [false, false]); assert.equal(drawn, 2);
+  const rollback = make('balanced', { detailNoiseOverride: 'volume' });
+  rollback.setDetailFlow(true); assert.deepEqual([lattice.at(-1), flow.at(-1)], [false, true]);
+  const ultra = make('ultra');
+  ultra.setDetailFlow(true); ultra.setDetailFlow(false); assert.equal(lattice.at(-1), true, 'Ultra keeps its lattices');
+  assert.throws(() => ultra.setDetailFlow('on'), /Bascule du détail/);
+  const lost = make('balanced', { deviceLost: true }); const before = lattice.length;
+  lost.setDetailFlow(true); assert.equal(lattice.length, before, 'nothing built after a device loss');
+  console.log('core-quality C167: OK (flowmap reads the lattices in every profile, volume override, redraw rules, device loss; CPU only)');
+}
 }

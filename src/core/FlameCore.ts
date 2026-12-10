@@ -702,8 +702,11 @@ export class FlameCore implements FlameEngine {
     if (this.deviceLost) return;
     // (Guarded: CPU harnesses build a core without the constructor, so without a profile.)
     const spec = RENDER_PROFILES[this.renderProfileId ?? 'balanced'];
-    this.volume.setDetailLattice?.(this.detailNoiseOverride ? this.detailNoiseOverride === 'lattice' : spec.detailLattice === 1);
-    this.volume.setDetailFlow?.(this.detailFlowOn === true);
+    // C167: the flowmap reads its noise in the lattices whatever the profile (its two phases in the
+    // 64³ volume double reads that leave the texture cache); an explicit `?detailNoise=volume` still wins.
+    const flow = this.detailFlowOn === true;
+    this.volume.setDetailLattice?.(this.detailNoiseOverride ? this.detailNoiseOverride === 'lattice' : spec.detailLattice === 1 || flow);
+    this.volume.setDetailFlow?.(flow);
   }
 
   /** C167: whether the detail noise follows the local flow at present. */
@@ -713,9 +716,10 @@ export class FlameCore implements FlameEngine {
   setDetailFlow(on: boolean): void {
     if (typeof on !== 'boolean') throw new RangeError(`Bascule du détail d’écoulement invalide : ${String(on)}`);
     this.detailFlowOn = on;
-    const before = this.volume.detailFlow;
-    if (!this.deviceLost) this.volume.setDetailFlow?.(on);
-    const changed = this.volume.detailFlow !== before;
+    const before = [this.volume.detailFlow, this.volume.detailLattice];
+    // Flow and noise source move together (applyDetailNoise); nothing is built after a device loss.
+    this.applyDetailNoise();
+    const changed = this.volume.detailFlow !== before[0] || this.volume.detailLattice !== before[1];
     if (changed && !this.disposed && !this.deviceLost && !this.warming && !this.exportRun && (!this.running || this.paused)) this.renderFrame();
   }
 

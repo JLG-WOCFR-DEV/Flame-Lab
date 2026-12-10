@@ -16,7 +16,7 @@ import { CORRUPTIONS as DETAIL_NOISE_CORRUPTIONS } from './refonte/c127-detail-n
 import { compareFingerprints } from './refonte/c127-recipes-identity.mjs';
 import { sameMarch } from './refonte/c127-march-shader.mjs';
 import { uniform } from 'three/tsl';
-import { DETAIL_FLOW_MAX_SPEED, DETAIL_FLOW_PERIOD, blendFlowDetail, clampFlowVelocity, detailFlowCoordinate, detailFlowOffset, detailFlowPhases } from '../src/core/render/detailFlow.ts';
+import { DETAIL_FLOW_MAX_SPEED, DETAIL_FLOW_PERIOD, blendFlowDetail, flowDetailWithFineOctave, clampFlowVelocity, detailFlowCoordinate, detailFlowOffset, detailFlowPhases } from '../src/core/render/detailFlow.ts';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
   blackbodyLutCoordinate, combineDetailOctaves, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint,
   floorShadowFactor, frozenRenderParams, henyeyGreenstein, multiScatterTerm,
@@ -2149,12 +2149,18 @@ test('C167: flowmap detail coordinate and blend (mirror of the march)', () => {
   const blended = blendFlowDetail([0.5, -0.5, 0.2], [0.5, -0.5, 0.2], f, reach);
   assert.deepEqual(blended.slice(0, 2), [0.5, -0.5]);
   assert.ok(Math.abs(blended[2] - 0.2 * Math.SQRT2) < 1e-12);
+  // Two octaves: the carried first octave (≤ 0.5) plus the ordinary second one keep the ordinary reach 0.5·(1 + W).
+  const total = flowDetailWithFineOctave(blended, [0.5, -0.5, 0.5], DETAIL_OCTAVE2_WEIGHT);
+  for (const x of total) assert.ok(Math.abs(x) <= 0.5 * (1 + DETAIL_OCTAVE2_WEIGHT) + 1e-12);
+  assert.deepEqual(flowDetailWithFineOctave(blended, null, DETAIL_OCTAVE2_WEIGHT), blended);
   assert.deepEqual(blendFlowDetail([0.1, 0, 0], [0.3, 0, 0], { weights: [1, 0], norm: 1, ages: [0, 0], offsets: [[0, 0, 0], [0, 0, 0]] }, reach), [0.1, 0, 0]);
 });
 
 test('C167: the march gates the flowmap behind its uniform and the renderer follows the export rules', () => {
   const source = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
   assert.match(source, /If\(u\.detailFlow\.greaterThan\(0\.5\)/);
+  // One octave per phase: the phase read is a single noise read, the fine octave is read once outside the phases.
+  assert.match(source, /const phaseRead = \(age: Node, offset: Node\): Node => read\(/);
   assert.match(source, /setDetailFlow\(on: boolean\): void \{[\s\S]*?if \(!this\.exportTarget\) this\.applyDetailFlow\(\);/);
   assert.match(source, /this\.applyDetailLattice\(\);\s*\/\/ C167[^\n]*\n\s*this\.applyDetailFlow\(\);/);
 });

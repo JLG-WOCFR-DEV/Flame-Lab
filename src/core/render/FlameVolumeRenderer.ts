@@ -1110,23 +1110,32 @@ export class FlameVolumeRenderer {
           const read = (coordinate: Node): Node => (lattice ? latticeDetailNode(this.detailLattices!, coordinate) : texture3D(solver.noise, coordinate, 0).xyz.sub(0.5));
           const detail = vec3(0).toVar();
           If(u.detailFlow.greaterThan(0.5), () => {
-            // C167 (mirror: detailFlow.ts): two phases of noise carried back along the bounded local velocity.
+            // C167 (mirror: detailFlow.ts): two phases of the first octave carried back along the bounded
+            // local velocity; the second octave, the finest, is read once at the ordinary rising coordinate
+            // (3 noise reads instead of 4 when two octaves are on).
             const v = texture3D(solver.velocity, uvw, 0).xyz;
             const flowV = v.mul(min(float(1), float(DETAIL_FLOW_MAX_SPEED).div(length(v).max(1e-6))));
-            const phaseRead = (age: Node, offset: Node): Node => {
-              const coordinate = position.sub(flowV.mul(age)).mul(u.detailScale).add(offset);
-              const value = read(coordinate).toVar();
-              If(u.detailOctaves.greaterThan(1.5), () => {
-                value.addAssign(read(coordinate.mul(DETAIL_OCTAVE2_FREQ).add(vec3(...DETAIL_OCTAVE2_OFFSET))).mul(DETAIL_OCTAVE2_WEIGHT));
-              });
-              return value;
-            };
+            const phaseRead = (age: Node, offset: Node): Node => read(position.sub(flowV.mul(age)).mul(u.detailScale).add(offset));
             const first = phaseRead(u.flowAges.x, u.flowOffset0);
             const second = phaseRead(u.flowAges.y, u.flowOffset1);
             const w0 = u.flowBlend.x;
             // Bound as a vec3 node: WGSL has no clamp(vec3, vec3, f32), and TSL keeps a scalar select scalar.
-            const reach = select(u.detailOctaves.greaterThan(1.5), vec3(0.5 * (1 + DETAIL_OCTAVE2_WEIGHT)), vec3(0.5)).toVar();
+            const reach = vec3(0.5).toVar();
             detail.assign(first.mul(w0).add(second.mul(float(1).sub(w0))).mul(u.flowBlend.y).clamp(reach.negate(), reach));
+            If(u.detailOctaves.greaterThan(1.5), () => {
+              const stable = this.usesStableDetailPhase(lattice);
+              const spatial = position.mul(u.detailScale);
+              let hiCoord: Node;
+              if (stable) hiCoord = spatial.mul(DETAIL_OCTAVE2_FREQ).add(u.phaseHigh);
+              else {
+                const rising = spatial.add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).negate(), 0)).toVar();
+                If(dot(u.detailWind, u.detailWind).greaterThan(0), () => {
+                  rising.subAssign(u.detailWind.mul(u.time).mul(u.detailScale));
+                });
+                hiCoord = rising.mul(DETAIL_OCTAVE2_FREQ).add(vec3(...DETAIL_OCTAVE2_OFFSET));
+              }
+              detail.addAssign(read(hiCoord).mul(DETAIL_OCTAVE2_WEIGHT));
+            });
           }).Else(() => {
             const stable = this.usesStableDetailPhase(lattice);
             const spatial = position.mul(u.detailScale);

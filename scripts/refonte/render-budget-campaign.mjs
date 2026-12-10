@@ -60,6 +60,9 @@ export const VARIANTS = {
   lat2: { detailNoise: 'lattice', render: { detailOctaves: 2 } },
   // C167: the detail noise carried by the local flow (two-phase flowmap) instead of the uniform rise.
   flowOn: { detailFlow: true },
+  // C167: the flowmap reading its noise in the lattices (C127) instead of the 64³ volume.
+  flowLat: { detailFlow: true, detailNoise: 'lattice' },
+  lat: { detailNoise: 'lattice' },
 };
 
 async function main() {
@@ -153,7 +156,7 @@ async function main() {
               field: raw.field, sameField: raw.field.hash === fieldHash, startTime: raw.startTime, endTime: raw.simulationTime, steps: raw.steps,
               oneStepPerFrame: steps.length === raw.raf.length && steps.every((s) => s === 1),
               gpu: summary, fps: iv.length * 1000 / (raw.raf.at(-1) - raw.raf[0]), medianIntervalMs: median(iv),
-              params: raw.params, solver: raw.solver, bloomScale: raw.bloomScale, fireLight: raw.fireLight, heatHaze: raw.heatHaze, detailNoise: raw.detailNoise, canvas: raw.canvas, visibility: raw.visibility, errors: errors.slice() };
+              params: raw.params, solver: raw.solver, bloomScale: raw.bloomScale, fireLight: raw.fireLight, heatHaze: raw.heatHaze, detailNoise: raw.detailNoise, detailFlow: raw.detailFlow, canvas: raw.canvas, visibility: raw.visibility, errors: errors.slice() };
             report.runs.push(row);
             const file = `raw/${preset}-${profile}-${round}-${name}.json`;
             await writeFile(join(out, file), JSON.stringify({ ranges: raw.ranges, calls: raw.calls, raf: raw.raf, substeps: raw.substeps }));

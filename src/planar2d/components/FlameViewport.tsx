@@ -53,6 +53,13 @@ import type {
 const FIXED_TIME_STEP = 1 / 60;
 const MAX_SUBSTEPS = 3;
 const GPU_TIMESTAMP_RESOLVE_INTERVAL_MS = 500;
+
+/** THREE.GPUTimer (r188): GPU time of the passes issued between begin() and end(). */
+interface GpuRenderTimer {
+  begin(): void;
+  end(): Promise<{ start: number | null; end: number | null; delta: number } | null>;
+}
+
 const INITIAL_BACKGROUND_RGB = [0, 0, 0] as const;
 const PLANAR_ZOOM_STEP = 1.2;
 /** Longer debounce avoids thrashing create/dispose while the wheel spins. */
@@ -396,12 +403,11 @@ function usePlanarRuntime(
 
       type RendererOptions = ConstructorParameters<typeof THREE.WebGPURenderer>[0] & {
         device: GPUDevice;
-        trackTimestamp: boolean;
       };
+      // r188: `trackTimestamp` is gone; render timing goes through GPUTimer below.
       const renderer = new THREE.WebGPURenderer({
         canvas,
         device,
-        trackTimestamp: capabilities.timestampQuery,
         alpha: false,
         antialias: false,
         depth: false,
@@ -811,6 +817,10 @@ function usePlanarRuntime(
       let gpuTimingFailed = gpuTimingStatus === 'error';
       let gpuRenderResolvePending = false;
       let nextGpuRenderResolveAt = performance.now() + GPU_TIMESTAMP_RESOLVE_INTERVAL_MS;
+      // r188 replaced renderer.resolveTimestampsAsync(RENDER) with GPUTimer
+      // (not yet in @types/three 0.187): one timed frame every resolve interval.
+      const GpuTimer = (THREE as unknown as { GPUTimer?: new (renderer: THREE.WebGPURenderer) => GpuRenderTimer }).GPUTimer;
+      const gpuRenderTimer = capabilities.timestampQuery && GpuTimer ? new GpuTimer(renderer) : null;
 
       const percentile = (samples: number[], ratio: number) => {
         if (samples.length === 0) return 0;
@@ -1024,25 +1034,31 @@ function usePlanarRuntime(
         pushSample(submissionsPerFrameSamples, submissionsThisFrame);
 
         const renderCpuStart = performance.now();
+        const timeGpuRender = gpuRenderTimer !== null
+          && !gpuTimingFailed
+          && !gpuRenderResolvePending
+          && renderCpuStart >= nextGpuRenderResolveAt;
+        let gpuRenderTiming: ReturnType<GpuRenderTimer['end']> | null = null;
         measureRuntimeScope('planar.render', () => {
           blitSolverToDisplay();
-          renderer.render(scene, camera);
+          if (timeGpuRender) gpuRenderTimer.begin();
+          try {
+            renderer.render(scene, camera);
+          } finally {
+            if (timeGpuRender) gpuRenderTiming = gpuRenderTimer.end();
+          }
         });
         const renderCpuMs = performance.now() - renderCpuStart;
         pushSample(renderCpuSamples, renderCpuMs);
 
         framesInWindow += 1;
         const now = performance.now();
-        if (
-          capabilities.timestampQuery
-          && !gpuTimingFailed
-          && !gpuRenderResolvePending
-          && now >= nextGpuRenderResolveAt
-        ) {
+        if (gpuRenderTiming !== null) {
           gpuRenderResolvePending = true;
           nextGpuRenderResolveAt = now + GPU_TIMESTAMP_RESOLVE_INTERVAL_MS;
           const generation = gpuTimingGeneration;
-          void renderer.resolveTimestampsAsync(THREE.TimestampQuery.RENDER)
+          void (gpuRenderTiming as ReturnType<GpuRenderTimer['end']>)
+            .then((timing) => timing?.delta)
             .then((milliseconds) => {
               if (
                 scope.isDisposed

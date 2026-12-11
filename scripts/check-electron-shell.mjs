@@ -20,8 +20,8 @@ async function main() {
   const packageJson = JSON.parse(packageSource);
 
   assert(packageJson.main === 'electron/main.mjs', 'Electron main entry is missing');
-  assert(packageJson.devDependencies?.electron === '45.5.0', 'Electron must remain exactly pinned');
-  assert(packageJson.devDependencies?.['electron-builder'] === '26.15.7', 'electron-builder must remain exactly pinned');
+  assert(packageJson.devDependencies?.electron === '45.7.0', 'Electron must remain exactly pinned');
+  assert(packageJson.devDependencies?.['electron-builder'] === '26.18.0', 'electron-builder must remain exactly pinned');
   for (const script of ['desktop:build', 'desktop:dev', 'desktop:smoke', 'desktop:package', 'desktop:dist']) {
     assert(typeof packageJson.scripts?.[script] === 'string', `Missing ${script} script`);
   }

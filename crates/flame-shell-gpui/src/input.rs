@@ -563,11 +563,11 @@ impl ManualTools {
     }
 
     fn corridor(&mut self, core: &Core) -> Result<&mut CorridorSession, String> {
-        if let Some(corridor) = &mut self.corridor {
-            Ok(corridor)
-        } else {
-            Ok(self.corridor.insert(core.corridor_session()?))
-        }
+        let corridor = match self.corridor.take() {
+            Some(corridor) => corridor,
+            None => core.corridor_session()?,
+        };
+        Ok(self.corridor.insert(corridor))
     }
 
     pub fn look_in_corridor(&mut self, core: &mut Core, ndc: [f64; 2]) -> Result<(), String> {

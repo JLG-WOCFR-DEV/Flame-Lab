@@ -41,15 +41,20 @@ const recipes=PRESETS.map(preset=>{
   }
   return sceneRecipe(p);
 });
-const paths=['src/core/FlameCore.ts','src/core/presets.ts','src/core/props/buche.ts','src/core/sim/emitters.ts',
- 'node_modules/three/src/nodes/functions/PhysicalLightingModel.js','node_modules/three/src/nodes/functions/BSDF/BRDF_GGX_Multiscatter.js','node_modules/three/src/nodes/functions/BSDF/DFGLUT.js'];
+const frozen=JSON.parse(read('crates/flame-core/src/scene/reference.json'));
+const paths=['src/core/FlameCore.ts','src/core/presets.ts','src/core/props/buche.ts','src/core/sim/emitters.ts'];
 const hashes=Object.fromEntries(paths.map(p=>[p,createHash('sha256').update(read(p)).digest('hex')]));
 // Keep the C42 provenance of the embedded wasm snapshot. The generated geometry
 // and light probes below still check the live FlameCore source for output drift.
-hashes['src/core/FlameCore.ts'] = JSON.parse(read('crates/flame-core/src/scene/reference.json')).hashes['src/core/FlameCore.ts'];
-const dfgSource=read(paths.at(-1));
+hashes['src/core/FlameCore.ts'] = frozen.hashes['src/core/FlameCore.ts'];
+// The Rust scene pass adapts the r185 lighting files (PhysicalLightingModel,
+// BRDF_GGX_Multiscatter, DFGLUT): their revision and hashes stay that provenance.
+// The npm package moved on (r186 multi-scatter fix, r188 ambient specular and
+// multi-bounce AO); the DFG LUT below is still read from the installed package.
+for (const p of Object.keys(frozen.hashes).filter(p=>p.startsWith('node_modules/three/'))) hashes[p]=frozen.hashes[p];
+const dfgSource=read('node_modules/three/src/nodes/functions/BSDF/DFGLUT.js');
 const dfg=Array.from(dfgSource.match(/const DATA = new Uint16Array\( \[([\s\S]*?)\]/)[1].matchAll(/0x[0-9a-f]+/g),m=>Number(m[0]));
-const data={schema:1,three:THREE.REVISION,hashes,floor:meshSnapshot(floor),recipes,lightCases,dfg};
+const data={schema:1,three:frozen.three,hashes,floor:meshSnapshot(floor),recipes,lightCases,dfg};
 const output=new URL('crates/flame-core/src/scene/reference.json',root);
 const encoded=JSON.stringify(data)+'\n';
 if (process.argv.includes('--cabin')) {

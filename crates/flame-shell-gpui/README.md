@@ -16,12 +16,15 @@ la scène factice de C39. Tous les effets sont visuels. Mesures et limites :
 - Contrôles : glisser (orbite), molette (zoom), Espace (pause), R
   (réinitialiser), H (caméra d'origine), S/M/L (grille, M par défaut).
 - Le shell et le cœur partagent `wgpu =30.0.2` sur macOS. Le verrou conserve
-  aussi la révision Git de wgpu utilisée par Zed sur d’autres cibles.
+  aussi `wgpu` 31.0.1, utilisé par le renderer wgpu de GPUI sur d’autres cibles.
 
 ## Construire
 
-Le commit Zed demande Rust **1.98.1** ; le build vérifié utilise
-**nightly-2026-10-18**, déjà installé. Sorties sous le `target/` ignoré du
+GPUI vient de crates.io (**`gpui` / `gpui_platform` 0.3.0**, dépôt
+[`zed-industries/gpui`](https://github.com/zed-industries/gpui) tag `v0.3.0`) :
+le 9 décembre 2026, Zed a sorti GPUI de son dépôt (zed#68052). Le build par
+défaut utilise **nightly-2026-10-18**, déjà installé ; Rust **1.100.1** stable
+compile aussi le shell. Sorties sous le `target/` ignoré du
 checkout, jamais sous `artifacts/` (partagé entre worktrees) :
 
 ```sh
@@ -46,8 +49,10 @@ en veille, le banc écrit un rapport « bloqué » au bout de 30 s et quitte.
 
 ## Voies examinées
 
-Zed est fixé à `d93bf740852672fb299fcbdba3af1d5fd0253e92` (Apache-2.0 pour
-les crates GPUI). Les sources de référence sont accessibles à ce commit :
+Examen C39 au commit Zed `d93bf740852672fb299fcbdba3af1d5fd0253e92` (Apache-2.0
+pour les crates GPUI), avant le passage à GPUI 0.3.0 où `gpui_web`, `gpui_apple`,
+`gpui_macos` et `gpui_wgpu` deviennent `gpui_platform_web`, `gpui_platform_apple`,
+`gpui_platform_macos` et `gpui_renderer_wgpu`. Sources de référence à ce commit :
 
 - [`gpui_platform`](https://github.com/zed-industries/zed/blob/d93bf740852672fb299fcbdba3af1d5fd0253e92/crates/gpui_platform/src/gpui_platform.rs)
   choisit `MacPlatform` sur macOS, dont le renderer est Metal.
@@ -114,7 +119,8 @@ sur les captures dans le journal.
 
 ## Interface web
 
-La même implémentation Rust de l'interface est compilée via `gpui_web`.
+La même implémentation Rust de l'interface est compilée via `gpui_platform_web`
+(tiré par `gpui_platform`).
 Les defaults natifs sont conservés ; `gpui_platform` reste explicitement sans
 defaults sur wasm afin de garder `single_threaded_web()` sans COOP/COEP.
 Le viewport affiche explicitement la limite de l'API ; aucun second device
@@ -127,7 +133,7 @@ C39_WASM_BINDGEN="$PWD/artifacts/refonte/C39/wasm-bindgen-0.2.129-aarch64-apple-
 ```
 
 Le CLI local téléchargé correspond exactement au crate wasm-bindgen 0.2.129.
-`RUSTC_BOOTSTRAP=1` est limité à la compilation web : ce commit GPUI active
+`RUSTC_BOOTSTRAP=1` est limité à la compilation web : GPUI 0.3.0 active
 `parking_lot/nightly`. Ce n'est pas une qualification d'une chaîne stable.
 Servir `artifacts/refonte/C39/web/` uniquement avec un serveur Portly dédié
 (port ≥5200). Ne pas utiliser le serveur principal sur 5199.
@@ -135,12 +141,11 @@ Servir `artifacts/refonte/C39/web/` uniquement avec un serveur Portly dédié
 ## Provenance
 
 Le code du banc et les shaders sont originaux C39. GPUI n'est pas modifié.
-La police IBM Plex Sans Regular vient de `assets/fonts/ibm-plex-sans/` au même
-commit Zed ; [licence OFL 1.1](assets/IBMPlexSans-LICENSE.txt) incluse.
+La police IBM Plex Sans Regular vient de `assets/fonts/ibm-plex-sans/` au commit
+Zed d’examen ; [licence OFL 1.1](assets/IBMPlexSans-LICENSE.txt) incluse.
 wgpu et egui/eframe : MIT ou Apache-2.0. Les versions transitives et les SHA
 Git sont figés dans le verrou commité ; aucune adaptation d'un shader tiers.
 
-Le moteur texte Apple utilise `zed-font-kit` 0.14.1-zed, commit
-`94b0f28166665e8fd2f53ff6d268a14955c82269`, licence MIT ou Apache-2.0,
-avec CoreText. Les 35 packages ajoutés au verrou par la reprise n'ont remplacé
-aucune version précédemment verrouillée.
+Le moteur texte Apple utilise `zed-font-kit` 0.3.0 (crates.io, auparavant
+0.14.1-zed au commit Git `94b0f28166665e8fd2f53ff6d268a14955c82269`), licence MIT
+ou Apache-2.0, avec CoreText.

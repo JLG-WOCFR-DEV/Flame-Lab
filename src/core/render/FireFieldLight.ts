@@ -42,12 +42,15 @@ class FireFieldLightNode extends (THREE.AnalyticLightNode as unknown as new (lig
   }
 }
 
-const registered = new WeakSet<object>();
+let registered = false;
 
-/** Teach a renderer the light node of FireFieldLight. Idempotent per renderer. */
-export function registerFireFieldLight(renderer: THREE.WebGPURenderer): void {
-  const library = (renderer as unknown as { library?: { addLight(node: unknown, light: unknown): void } }).library;
-  if (!library || registered.has(library)) return;
-  registered.add(library);
-  library.addLight(FireFieldLightNode, FireFieldLight);
+/**
+ * Teach WebGPURenderer the light node of FireFieldLight. Since r187 the node class
+ * is carried by the light class (`Light.registerNode`), so one call covers every
+ * renderer; the parameter is kept for the existing call sites. Idempotent.
+ */
+export function registerFireFieldLight(_renderer?: THREE.WebGPURenderer): void {
+  if (registered) return;
+  registered = true;
+  FireFieldLight.registerNode(FireFieldLightNode as unknown as new (light: FireFieldLight) => THREE.AnalyticLightNode<FireFieldLight>);
 }

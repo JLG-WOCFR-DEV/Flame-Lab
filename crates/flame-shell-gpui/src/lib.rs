@@ -1022,7 +1022,8 @@ pub fn run() {
         // key window. GPUI caps inactive windows at 30 i/s by default; the
         // bench lifts that cap so the inactive window renders like a focused one.
         let throttle = !measuring || std::env::var_os("C131_KEEP_INACTIVE_THROTTLE").is_some();
-        cx.open_window(
+        // GPUI 0.3 : `open_window` rend une tâche ; la lâcher annulerait l'ouverture.
+        let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_background: WindowBackgroundAppearance::Transparent,
@@ -1053,8 +1054,11 @@ pub fn run() {
                     cx.new(|cx| Shell::new(window, cx))
                 }
             },
-        )
-        .expect("window");
+        );
+        cx.spawn(async move |_| {
+            opened.await.expect("window");
+        })
+        .detach();
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();

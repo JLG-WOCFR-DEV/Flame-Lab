@@ -1,4 +1,4 @@
-//! Pont Native Shell 0.8 (NSH) pour Flame Lab.
+//! Pont Native Shell 0.9 (NSH) pour Flame Lab.
 
 use nsh_platform_gpui::{
     AppOptions, AppView, AssetBase, Bundle, ComponentContext, NativeComponent,

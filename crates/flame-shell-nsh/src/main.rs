@@ -1,4 +1,4 @@
-//! Point d’entrée natif Flame Lab : Native Shell 0.8 + wgpu 30 + gpui-kit 0.12 (gpui-fast).
+//! Point d’entrée natif Flame Lab : Native Shell 0.9 + wgpu 30 + gpui-kit 0.13 (gpui-fast).
 
 mod audio;
 mod cinema;
@@ -80,10 +80,16 @@ fn main() {
                 ..Default::default()
             };
 
-            gpui_kit::open_window(options, cx, |window, cx| {
+            // gpui-kit 0.13 : `open_window` est asynchrone (tâche à attendre ou détacher).
+            let opened = gpui_kit::open_window(options, cx, |window, cx| {
                 cx.new(|cx| FlameNshHost::new(window, cx, true))
+            });
+            cx.spawn(async move |_| {
+                opened
+                    .await
+                    .expect("impossible d’ouvrir la fenêtre native Flame Lab");
             })
-            .expect("impossible d’ouvrir la fenêtre native Flame Lab");
+            .detach();
         });
 }
 

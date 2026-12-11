@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const exists = async (path) => { try { await stat(path); return true; } catch { return false; } };
-const isExactVersion = (value) => /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value);
+const isExactVersion = (value) => /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value)
+  // Versioned archive under vendor/ (Three.js r188 dev, see vendor/README.md).
+  || /^file:vendor\/[0-9A-Za-z@._-]+-\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\.tgz$/.test(value);
 
 async function main() {
   const packageJson = JSON.parse(await readFile(join(rootDir, 'package.json'), 'utf8'));

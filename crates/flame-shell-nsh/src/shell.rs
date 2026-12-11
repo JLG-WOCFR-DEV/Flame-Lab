@@ -1,5 +1,5 @@
 //! Fenêtre native `gpui-fast` : vue Metal/Vulkan `FlameViewport` sur la couche de base,
-//! et interface TSX `ui/App.tsx` (Native Shell 0.8) en `deferred` au-dessus.
+//! et interface TSX `ui/App.tsx` (Native Shell 0.9) en `deferred` au-dessus.
 //!
 //! IMPORTANT : aucun gestionnaire souris sur `root` afin de ne jamais bloquer le hit-testing
 //! de `AppView` (`deferred`). Les gestes 3D (orbite, zoom, outils) transitent par la couche

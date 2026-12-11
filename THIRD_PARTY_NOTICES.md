@@ -1,9 +1,12 @@
 # Third-party notices — Flame Core v2
 
-Three.js (`three@0.185.1`, tag r185, commit `2431a09f46f34c560bc8e44b33be0e567723d5b9`)
-est distribué sous licence MIT. Copyright © 2010-2026 three.js authors.
-Les imports de TSL, WebGPU, OrbitControls, BloomNode et GLTFLoader utilisent
-le paquet épinglé. `src/core/render/TemporalVolumeNode.ts` reprend le lifecycle
+Three.js (`three@0.188.0-dev.bbb0634`, r188 en développement, branche `dev`,
+commit `bbb06340b3784fc611254e565448986413bdcbc9`, archive
+[`vendor/`](vendor/README.md)) est distribué sous licence MIT. Copyright © 2010-2026
+three.js authors. Les imports de TSL, WebGPU, OrbitControls, BloomNode et
+GLTFLoader utilisent le paquet épinglé. Les adaptations ci-dessous ont été écrites
+d’après r185 (`three@0.185.1`, commit `2431a09f46f34c560bc8e44b33be0e567723d5b9`) ;
+la licence est identique. `src/core/render/TemporalVolumeNode.ts` reprend le lifecycle
 ping-pong et la sauvegarde/restauration du renderer des nodes Three.js ; le
 clamp de voisinage et l’invalidation sont propres à Flame Lab.
 

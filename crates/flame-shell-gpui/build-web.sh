@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 : "${C39_WASM_BINDGEN:?Set C39_WASM_BINDGEN to the local wasm-bindgen 0.2.129 executable}"
 export CARGO_TARGET_DIR=artifacts/refonte/C39/target-web
-# gpui_web pins parking_lot/nightly. Existing stable wasm target, no rustup install.
+# gpui_platform_web (GPUI 0.3.0) pins parking_lot/nightly. Existing stable wasm target, no rustup install.
 RUSTC_BOOTSTRAP=1 cargo build --release --locked --manifest-path crates/flame-shell-gpui/Cargo.toml --lib --target wasm32-unknown-unknown "$@"
 mkdir -p artifacts/refonte/C39/web
 cp crates/flame-shell-gpui/web/index.html artifacts/refonte/C39/web/index.html

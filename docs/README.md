@@ -7,6 +7,7 @@ l’unique produit depuis C34 ; le legacy reste consultable au tag
 
 ## Refonte
 
+- [Feuille de route pour Neon · Foyer interactif et échange avec Particles](refonte/ROADMAP_NEON_FOYER_2026_12_14.md) — lots proposés C169 à C175, critères de validation et décision de fusion.
 - [Bilan au 25 novembre 2026 et pistes tirées d'EmberGen](refonte/BILAN_EMBERGEN_2026_11_25.md) — état de l'image, comparaison, six lots proposés (C75 à C80), décisions attendues.
 - [Bilan de l'app et des bugs pour Claude au 28 octobre 2026](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) — état C58/C59, défaut de lifecycle reproduit, blocages et ordre de reprise.
 - [Bilan et architecture cible Flame Core v2](refonte/BILAN_ET_REFONTE_2026_10_17.md), complété par les [qualifications consolidées (§7)](refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25).

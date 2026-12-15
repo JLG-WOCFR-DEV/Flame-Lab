@@ -123,7 +123,8 @@ assert.deepEqual(fxLevels({ ...zero, trail: 24, steam: 0.5 }), { trail: 1, steam
 {
   const fxContext = new Context();
   const fxAudio = new StudioAudioAdapter({ muted: false, volume: 0.5 }, () => {}, () => fxContext);
-  const step = (now, fx) => { fxAudio.sample({ simulationTime: 1 + now / 1000, activity: { fire: 1, jet: 0 }, fx }, now); fxAudio.tick(now, true); };
+  // No fire here: its crackles start at random and would be counted as effect voices.
+  const step = (now, fx) => { fxAudio.sample({ simulationTime: 1 + now / 1000, activity: { fire: 0, jet: 0 }, fx }, now); fxAudio.tick(now, true); };
   const fx = { ...zero, trail: 0, steam: 0 };
   step(0, fx); fxAudio.gesture(true); await settle();
   const before = fxContext.sources.length;

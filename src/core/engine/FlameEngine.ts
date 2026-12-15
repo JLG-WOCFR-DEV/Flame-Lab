@@ -61,6 +61,8 @@ export interface FlameCoreOptions {
    * Absent or 'off': the uniform rise of before. Other engines ignore it.
    */
   detailFlow?: 'off' | 'on';
+  /** F01 trial: paper thrown in the Bois fire (`?papier=on`, see engine/select.ts). Other engines ignore it. */
+  paper?: 'on';
   /** Cancels initialization too; partially created resources are released. */
   signal?: AbortSignal;
 }
@@ -272,6 +274,10 @@ export interface FlameEngine {
   /** C167 (TSL engine): whether the detail noise follows the local flow, and the hot switch. */
   readonly detailFlow?: boolean;
   setDetailFlow?(on: boolean): void;
+  /** F01 trial (TSL engine): sheets alive, or null when the trial is off or the recipe has no logs. */
+  readonly paperSheets?: number | null;
+  /** F01 trial: throw a sheet on the logs; false when refused (off, three alive, not ready). */
+  throwPaper?(): boolean;
   /** Hot-swappable hardware render profile (fluid / balanced / detailed / ultra / approx). */
   readonly renderProfile?: RenderProfileId;
   setRenderProfile?(profile: RenderProfileId): void;

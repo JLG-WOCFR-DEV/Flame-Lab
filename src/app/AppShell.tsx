@@ -156,6 +156,7 @@ export function AppShell() {
       <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} exportMount={exportMount}
         history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} />
       {presetId === 'explosion' && ready && <button type="button" className="detonate-cta" aria-keyshortcuts="X" onClick={detonate}>Détoner <kbd>X</kbd></button>}
+      {ready && typeof core?.paperSheets === 'number' && <button type="button" className="detonate-cta" onClick={() => coreRef.current?.throwPaper?.()}>Jeter une feuille</button>}
       <div className="bottom-row">
         <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson} spectacle={spectacle}
           pyro={core?.detonate && !firstPerson ? { open: pyroOpen, onToggle: () => { setPyroOpen(!pyroOpen); if (!pyroOpen) closeWorkshop(); } } : null}

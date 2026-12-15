@@ -4,7 +4,7 @@
  * src/app (Codex lot). Query: ?preset=bougie&tier=L
  */
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
-import { ENGINE_PREFERENCE, requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedHeatHaze, selectEngine } from '../core/engine/select.ts';
+import { ENGINE_PREFERENCE, requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedHeatHaze, requestedPaper, selectEngine } from '../core/engine/select.ts';
 import { PRESETS, type PresetId } from '../core/presets.ts';
 import { GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
 import { TOOLS, type ToolId } from '../core/tools.ts';
@@ -47,6 +47,8 @@ export async function main(): Promise<void> {
       ...(requestedDetailNoise(location.search) ? { detailNoise: requestedDetailNoise(location.search)! } : {}),
       // C167: `?detailFlow=off|on`, likewise.
       ...(requestedDetailFlow(location.search) ? { detailFlow: requestedDetailFlow(location.search)! } : {}),
+      // F01: `?papier=on`, likewise.
+      ...(requestedPaper(location.search) ? { paper: 'on' as const } : {}),
     });
     activeCore = core;
     if (!core.engineId) {
@@ -116,6 +118,12 @@ export async function main(): Promise<void> {
   resetButton.textContent = 'Réinitialiser';
   resetButton.addEventListener('click', () => core.resetSimulation());
   presetBar.append(tierSelect, resetButton);
+  if (requestedPaper(location.search)) {
+    const paperButton = document.createElement('button');
+    paperButton.textContent = 'Jeter une feuille';
+    paperButton.addEventListener('click', () => core.throwPaper?.());
+    presetBar.append(paperButton);
+  }
 
   let tool: ToolId = 'none';
   const toolButtons = TOOLS.map((entry) => {

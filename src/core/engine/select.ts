@@ -84,6 +84,14 @@ export function requestedDetailFlow(search: string): 'off' | 'on' | null {
   return query === 'off' || query === 'on' ? query : null;
 }
 
+/**
+ * F01 trial: `?papier=on` lets the studio throw a sheet of paper in the Bois fire.
+ * No parameter: nothing is created. Read once, not saved in a scene.
+ */
+export function requestedPaper(search: string): 'on' | null {
+  return new URLSearchParams(search).get('papier') === 'on' ? 'on' : null;
+}
+
 function requestedEngine(search: string, development: boolean, preference?: () => string | null): EngineId {
   const query = new URLSearchParams(search).get('engine');
   if (query !== null) {

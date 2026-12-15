@@ -26,6 +26,8 @@ import { Ambience, Weather, type AmbienceId, type WeatherId } from './render/amb
 import { FuelTrail, clampToFloor, type TrailSource } from './sim/fuelTrail.ts';
 import { ReactiveProps, type ReactivePropId } from './sim/reactiveProps.ts';
 import { ReactiveMeshes, TrailMesh } from './render/reactiveMeshes.ts';
+import { PaperMeshes } from './render/paperMesh.ts';
+import { PaperFire } from './sim/paperBurn.ts';
 import { FlameEmbers } from './embers/FlameEmbers.ts';
 import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createGridSpec, type GridTier } from './sim/gridSpec.ts';
 import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type SteamPuff, type Vec3 } from './sim/emitters.ts';
@@ -172,6 +174,8 @@ export class FlameCore implements FlameEngine {
   private reactive = new ReactiveProps();
   private readonly trailMesh = new TrailMesh();
   private readonly reactiveMeshes = new ReactiveMeshes();
+  /** F01 trial (`?papier=on`): null unless asked; no scene object, no brush, no upload otherwise. */
+  private paper: { readonly fire: PaperFire; readonly meshes: PaperMeshes } | null = null;
   private pendingIgnition: TrailSource[] = [];
   private cinema = false;
   private cinemaExposure = 1;
@@ -328,6 +332,10 @@ export class FlameCore implements FlameEngine {
     this.ambience = new Ambience(this.scene, floor, this.weather);
     this.scene.add(this.weather.mesh, this.weatherSteam.group);
     this.scene.add(this.trailMesh.group, this.trailMesh.zone, this.reactiveMeshes.group);
+    if (options.paper === 'on') {
+      this.paper = { fire: new PaperFire(), meshes: new PaperMeshes() };
+      this.scene.add(this.paper.meshes.group);
+    }
     this.scene.add(this.hemisphereLight);
     this.scene.add(this.keyLight);
     this.scene.add(this.fireLight);
@@ -488,6 +496,8 @@ export class FlameCore implements FlameEngine {
     this.weather?.dispose();
     this.trailMesh?.dispose();
     this.reactiveMeshes?.dispose();
+    this.paper?.meshes.dispose();
+    this.paper = null;
     this.weatherSteam?.dispose();
     this.volume.dispose();
     // C125: the field light holds no GPU resource of its own (its field went with the volume).
@@ -784,6 +794,7 @@ export class FlameCore implements FlameEngine {
     this.pyro?.reset();
     this.trail?.clear();
     this.reactive?.reset();
+    this.paper?.fire.clear();
     if (this.runoff) this.runoff = new PaddleRunoff();
     this.paddleHeat?.reset();
     // C83: a reset re-arms the second-octave retries of the governor (guarded: CPU harnesses).
@@ -1046,6 +1057,12 @@ export class FlameCore implements FlameEngine {
       out.push(...trail.update(dt, sources, h, Math.min(3, room - out.length - 1)));
       if (!wasBurning && trail.burning > 0 && this.metrics.fx) this.metrics.fx.ignitions += 1;
     } else this.pendingIgnition.length = 0;
+    if (this.paper) {
+      // Water and the bell weaken the fire the sheet receives; one slot stays free for the tools.
+      const sources = this.wetFuel ? this.preset.brushes.map((b) => this.wetFuel!.effective(b)) : this.preset.brushes;
+      const fire = (1 - this.metrics.activity.soaked) * (1 - (reactive?.state.smother ?? 0));
+      out.push(...this.paper.fire.update(dt, sources, fire, Math.max(0, room - out.length - 1)));
+    }
     return out;
   }
 
@@ -1092,6 +1109,16 @@ export class FlameCore implements FlameEngine {
   }
 
   clearFuelTrail(): void { this.trail?.clear(); }
+
+  /** F01 trial: sheets alive; null when the trial is off or the recipe is not the log fire. */
+  get paperSheets(): number | null { return this.paper && this.preset.id === 'bois' ? this.paper.fire.sheets.length : null; }
+
+  /** F01 trial: a sheet flies from the viewer and leans on the logs. */
+  throwPaper(): boolean {
+    if (!this.paper || this.paperSheets === null || this.disposed || this.warming || this.exportRun) return false;
+    const base = this.fireBase(), p = this.camera.position;
+    return this.paper.fire.throw(base, Math.atan2(p.x - base[0], p.z - base[2]), this.preset.solids);
+  }
 
   /** Put a reactive prop by the fire or take it away (lifting the bell may flare back). */
   setReactiveProp(id: ReactivePropId, on: boolean): void {
@@ -1488,6 +1515,7 @@ export class FlameCore implements FlameEngine {
     this.pyro?.reset();
     this.trail?.clear();
     this.reactive?.clear();
+    this.paper?.fire.clear();
     this.sessionBrushes = NO_BRUSHES;
     this.showSession = showSession;
     this.showStep = 0;
@@ -1918,6 +1946,7 @@ export class FlameCore implements FlameEngine {
     if (this.reactiveMeshes && this.reactive) {
       this.reactiveMeshes.update(this.reactive.state, this.fireBase(), this.preset.worldHeight, now);
     }
+    this.paper?.meshes.update(this.paper.fire, this.metrics.activity.fire, now);
     const h = this.preset.worldHeight;
     const aim = this.toolInput;
     lance.visible = !this.view && aim?.tool === 'lance';

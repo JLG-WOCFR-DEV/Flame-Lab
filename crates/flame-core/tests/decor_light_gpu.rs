@@ -378,8 +378,10 @@ struct Segment {start_cell:vec4u, end_pos:vec4f}
             enc.copy_buffer_to_buffer(&out, 0, &read, 0, Some(size));
             queue.submit([enc.finish()]);
             let bytes = map(&device, read);
-            for ((chunk, reference), tie) in bytes.chunks_exact(4).zip(expected).zip(grazing) {
-                let gpu = f64::from(f32::from_ne_bytes(chunk.try_into().unwrap()));
+            for ((chunk, reference), tie) in
+                bytes.as_chunks::<4>().0.iter().zip(expected).zip(grazing)
+            {
+                let gpu = f64::from(f32::from_ne_bytes(*chunk));
                 assert!(gpu.is_finite());
                 worst = worst.max(gpu);
                 let error = (gpu - reference).abs();

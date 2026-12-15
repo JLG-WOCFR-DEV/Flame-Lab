@@ -45,7 +45,9 @@ fn read(device: &wgpu::Device, queue: &wgpu::Queue, t: &wgpu::Texture, bpp: u32)
 }
 fn half_field(device: &wgpu::Device, queue: &wgpu::Queue, t: &wgpu::Texture) -> Vec<V4> {
     read(device, queue, t, 8)
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .map(|c| {
             std::array::from_fn(|i| {
                 half::f16::from_bits(u16::from_le_bytes([c[2 * i], c[2 * i + 1]])).to_f64()
@@ -252,8 +254,10 @@ fn measure_bois_m_with_decor() {
     queue.submit([e.finish()]);
     let ticks = |bytes: &[u8]| {
         bytes
-            .chunks_exact(8)
-            .map(|b| u64::from_le_bytes(b.try_into().unwrap()).to_string())
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| u64::from_le_bytes(*b).to_string())
             .collect::<Vec<_>>()
     };
     let scene = buffer_read(&device, &r);

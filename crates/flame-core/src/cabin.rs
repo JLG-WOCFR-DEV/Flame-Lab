@@ -476,7 +476,7 @@ mod tests {
             q.submit([e.finish()]);
             let data = read(&d, &probe);
             let mut sums = [0f32; 8];
-            for slice in bytemuck::cast_slice::<u8, f32>(&data).chunks_exact(8) {
+            for slice in bytemuck::cast_slice::<u8, f32>(&data).as_chunks::<8>().0 {
                 for g in 0..8 {
                     sums[g] += slice[g];
                 }

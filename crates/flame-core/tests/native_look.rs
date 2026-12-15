@@ -208,8 +208,14 @@ fn read_field(core: &Core, field: &flame_core::field::Field, bytes: u32) -> Vec<
 
 fn check_half(bytes: &[u8], cpu: &[[f64; 4]], abs: f64, rel: f64) {
     assert_eq!(cpu.len() * 8, bytes.len());
-    for (i, (v, expected)) in bytes.chunks_exact(2).zip(cpu.iter().flatten()).enumerate() {
-        let actual = half::f16::from_bits(u16::from_le_bytes(v.try_into().unwrap())).to_f64();
+    for (i, (v, expected)) in bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(cpu.iter().flatten())
+        .enumerate()
+    {
+        let actual = half::f16::from_bits(u16::from_le_bytes(*v)).to_f64();
         assert!(
             actual.is_finite()
                 && actual >= 0.
@@ -309,7 +315,9 @@ fn kernels_on_held_fields() {
             // continuous oracle and the M4 subtexel-weight model on the same bytes.
             let red_error = |cpu: &RenderFields| {
                 actual_light
-                    .chunks_exact(8)
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
                     .zip(&cpu.light)
                     .map(|(rgba, expected)| {
                         let red =
@@ -356,8 +364,10 @@ fn kernels_on_held_fields() {
                 core.frame(None, false, true, None);
                 let bytes = read_field(&core, core.render.occupancy_field(), 4);
                 let visible = bytes
-                    .chunks_exact(4)
-                    .filter(|b| f32::from_le_bytes((*b).try_into().unwrap()) == 1.)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|b| f32::from_le_bytes(**b) == 1.)
                     .count();
                 assert_eq!(visible, expected_cells);
             }
@@ -663,7 +673,7 @@ fn changements_de_profil() {
                 core.frame(None, true, true, None);
             }
             let pixels = image(&actual);
-            assert!(pixels.chunks_exact(4).any(|p| p[..3] != [0; 3]));
+            assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[..3] != [0; 3]));
             assert!(pixels == image(&direct), "{recipe}/{id}");
         }
         actual.dispose();
@@ -752,7 +762,13 @@ fn gouverneur_metal_et_profil_explicite() {
     );
     assert_eq!(core.render.native_look().unwrap().fire_glow, 0.55);
     core.frame(None, true, true, None);
-    assert!(image(&core).chunks_exact(4).any(|p| p[..3] != [0; 3]));
+    assert!(
+        image(&core)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[..3] != [0; 3])
+    );
 
     let _ = core.set_render_profile("balanced").unwrap();
     let fixed = core.render_params().clone();
@@ -896,7 +912,7 @@ fn basic_particle_images() {
         };
         let image = capture(60);
         assert!(
-            image.chunks_exact(4).any(|p| p[0] > 80),
+            image.as_chunks::<4>().0.iter().any(|p| p[0] > 80),
             "{id}: particules absentes"
         );
         assert_eq!(fnv1a64(&image), fnv1a64(&capture(60)), "{id}");
@@ -995,7 +1011,12 @@ fn bascule_basique_memoire() {
             core.frame(None, true, true, None);
         }
         let pixels = map(&device, &core.copy_image(), 256 * 192 * 4);
-        let hot = pixels.chunks_exact(4).filter(|p| p[0] > 80).count();
+        let hot = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 80)
+            .count();
         assert!(hot > 0, "{recipe}: image Basique");
         let _ = core.set_render_profile("balanced").unwrap();
         assert!(!core.is_basic());
@@ -1264,7 +1285,7 @@ fn bascule_basique_conserve_les_reglages() {
             fnv1a64(&before),
             fnv1a64(&after)
         );
-        assert!(before.chunks_exact(4).any(|p| p[0] > 80));
+        assert!(before.as_chunks::<4>().0.iter().any(|p| p[0] > 80));
         assert!(before == after, "{name}: la bascule a changé l’image");
     }
 }
@@ -1326,7 +1347,9 @@ fn studio_catalogue_lifecycle() {
         let bytes = image(core);
         assert!(
             bytes
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .any(|p| p[..3].iter().any(|&v| v != 0)),
             "{label}"
         );
@@ -1335,7 +1358,9 @@ fn studio_catalogue_lifecycle() {
             let bytes = map(&device, &copy.buffer, copy.buffer.size());
             assert!(
                 copy.unpad(&bytes)
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .all(|p| half::f16::from_le_bytes([p[0], p[1]]).is_finite()),
                 "{label}"
             );

@@ -143,7 +143,9 @@ impl HdrImage {
     fn read(core: &Core, field: &flame_core::field::Field) -> Self {
         assert_eq!(field.texture.format(), wgpu::TextureFormat::Rgba16Float);
         let pixels = field_bytes(core, field, 8)
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|p| {
                 std::array::from_fn(|c| half::f16::from_le_bytes([p[2 * c], p[2 * c + 1]]).to_f64())
             })
@@ -223,7 +225,7 @@ fn hazed_embers_match_cpu_per_pixel() {
     let mut flames = 0;
     let mut bright_embers = 0;
     let mut bright_ember_rejected = [0; 3];
-    for (i, gpu) in output.chunks_exact(4).enumerate() {
+    for (i, gpu) in output.as_chunks::<4>().0.iter().enumerate() {
         let uv = [(i % w) as f64 + 0.5, (i / w) as f64 + 0.5];
         let uv = [uv[0] / w as f64, uv[1] / h as f64];
         let land = lookup(

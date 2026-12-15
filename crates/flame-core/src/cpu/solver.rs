@@ -256,7 +256,9 @@ impl Solver {
         let pressure = hierarchy(grid.dims.map(|v| v as usize), &solid);
         let n = grid.cell_count;
         let noise = super::noise_volume()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|v| std::array::from_fn(|i| f64::from(v[i]) / 255.0))
             .collect();
         Self {
@@ -520,7 +522,7 @@ impl Solver {
                     true,
                 )[0] * 2.0
                     - 1.0;
-                for (id, slot) in packed.chunks_exact(20).enumerate() {
+                for (id, slot) in packed.as_chunks::<20>().0.iter().enumerate() {
                     #[cfg(target_arch = "wasm32")]
                     let w = packed_weight(slot, p);
                     #[cfg(not(target_arch = "wasm32"))]
@@ -606,7 +608,9 @@ impl Solver {
                 let normal = mul(gradient, 1.0 / length(gradient).max(1e-5));
                 let gate = if st.gate_active() {
                     let source = packed
-                        .chunks_exact(20)
+                        .as_chunks::<20>()
+                        .0
+                        .iter()
                         .filter(|slot| slot[0] < 0.5)
                         .map(|slot| packed_weight(slot, p))
                         .fold(0.0, f64::max);
@@ -645,7 +649,7 @@ impl Solver {
                 for a in 0..3 {
                     v[a] += (noise[a] * 2.0 - 1.0) * f("turbulence") * hot * dt + wind[a] * dt;
                 }
-                for slot in packed.chunks_exact(20) {
+                for slot in packed.as_chunks::<20>().0 {
                     let kind = slot[0];
                     let w = if paddle_forces
                         && (0.5..1.5).contains(&kind)

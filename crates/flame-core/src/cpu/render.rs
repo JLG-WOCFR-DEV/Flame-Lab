@@ -434,11 +434,15 @@ impl RenderFields {
             .map(|v| [f64::from(*v) / 255., 0., 0., 1.])
             .collect();
         let noise = crate::cpu::noise_volume()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|v| std::array::from_fn(|i| f64::from(v[i]) / 255.))
             .collect();
         let lut = crate::cpu::blackbody_lut()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|v| std::array::from_fn(|i| f64::from(v[i])))
             .collect();
         let tint = crate::cpu::chromaticity(

@@ -184,7 +184,7 @@ fn visit(
                 let mut flat = Vec::with_capacity(indices.len());
                 let mut tint = vec![];
                 let mut normals = vec![];
-                for t in indices.chunks_exact(3) {
+                for t in indices.as_chunks::<3>().0 {
                     let a = positions[t[0] as usize];
                     let b = positions[t[1] as usize];
                     let c = positions[t[2] as usize];

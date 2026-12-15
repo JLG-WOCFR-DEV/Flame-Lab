@@ -391,8 +391,10 @@ fn heated_paddle_then_water() {
                     core.queue.submit([e.finish()]);
                     let bytes = read(&core, &staging);
                     let cells: Vec<_> = bytes
-                        .chunks_exact(4)
-                        .map(|p| f32::from_le_bytes(p.try_into().unwrap()))
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|p| f32::from_le_bytes(*p))
                         .collect();
                     let max_error = cells
                         .iter()
@@ -465,7 +467,7 @@ fn wet_reaction_after_release() {
             let mut max = 0f64;
             let mut squared = 0.;
             let mut scale = 0f64;
-            for (p, expected) in bytes.chunks_exact(8).zip(&cpu.scalars) {
+            for (p, expected) in bytes.as_chunks::<8>().0.iter().zip(&cpu.scalars) {
                 let a = channel * 2;
                 let actual = half::f16::from_le_bytes([p[a], p[a + 1]]).to_f64();
                 let delta = (actual - expected[channel]).abs();
@@ -478,7 +480,9 @@ fn wet_reaction_after_release() {
             assert!(max <= 0.002 + 0.01 * scale && rms <= 0.0005 + 0.002 * scale);
         }
         let fuel = bytes
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|p| half::f16::from_le_bytes([p[0], p[1]]).to_f64())
             .sum::<f64>();
         eprintln!("eau={enabled} souffle={blow} combustible={fuel}");
@@ -514,8 +518,10 @@ fn persistent_bed_through_public_steps() {
         encoder.copy_buffer_to_buffer(&core.paddle.as_ref().unwrap().heat, 0, &staging, 0, 384 * 4);
         core.queue.submit([encoder.finish()]);
         let hot = read(&core, &staging)
-            .chunks_exact(4)
-            .map(|p| f32::from_le_bytes(p.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| f32::from_le_bytes(*p))
             .fold(0f32, f32::max);
         eprintln!("Préchauffage réel eau={enabled}: maximum {hot}");
         assert!(hot > 0.06);

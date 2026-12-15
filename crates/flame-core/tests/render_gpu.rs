@@ -46,7 +46,9 @@ fn read(device: &wgpu::Device, queue: &wgpu::Queue, t: &wgpu::Texture, bpp: u32)
 }
 fn half_field(device: &wgpu::Device, queue: &wgpu::Queue, t: &wgpu::Texture) -> Vec<V4> {
     read(device, queue, t, 8)
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .map(|c| {
             std::array::from_fn(|i| {
                 half::f16::from_bits(u16::from_le_bytes([c[2 * i], c[2 * i + 1]])).to_f64()

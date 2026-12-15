@@ -55,7 +55,7 @@ impl CoalBed {
             let x = (73.3 * i as f64 + 8.7).sin() * 43973.13;
             x - x.floor()
         };
-        for (i, c) in data[16..].chunks_exact_mut(8).enumerate() {
+        for (i, c) in data[16..].as_chunks_mut::<8>().0.iter_mut().enumerate() {
             let size = (0.75 + 0.35 * grain(i + 1)) * source.b[0] / 16.;
             c.copy_from_slice(
                 &[
@@ -111,7 +111,12 @@ impl CoalBed {
             .updated
             .is_none_or(|last| time < last || (wet.is_some() && time - last >= 0.1))
         {
-            for (i, c) in self.data[16..].chunks_exact_mut(8).enumerate() {
+            for (i, c) in self.data[16..]
+                .as_chunks_mut::<8>()
+                .0
+                .iter_mut()
+                .enumerate()
+            {
                 c[6] = wet.map_or(1., |w| w.heat_at(i, time) as f32);
             }
             queue.write_buffer(&self.uniform, 64, bytemuck::cast_slice(&self.data[16..]));

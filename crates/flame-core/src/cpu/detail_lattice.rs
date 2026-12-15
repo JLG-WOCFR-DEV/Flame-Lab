@@ -7,7 +7,7 @@ pub fn bands() -> [Vec<u8>; 2] {
     ];
     for channel in 0..3 {
         for band in &mut bands {
-            for texel in band.chunks_exact_mut(4) {
+            for texel in band.as_chunks_mut::<4>().0 {
                 texel[channel] = (f64::from(super::noise_random(&mut state)) * 255.).round() as u8;
             }
         }
@@ -33,7 +33,9 @@ pub fn sample(bands: &[Vec<u8>; 2], coord: [f32; 3]) -> [f64; 3] {
     for ((bytes, size), weight) in bands.iter().zip([8, 16]).zip([0.65, 0.35]) {
         let uv = coord.map(|c| lookup(c, size as f32));
         let texels = bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| std::array::from_fn(|i| f64::from(p[i]) / 255.))
             .collect::<Vec<_>>();
         let value = crate::render_cpu::sample(&texels, [size; 3], uv, true);

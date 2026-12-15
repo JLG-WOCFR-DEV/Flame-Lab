@@ -139,8 +139,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::write(out.join("timestamps.bin"), &bytes)?;
     let rows = core.timestamp_rows(&bytes);
     let ticks: Vec<String> = bytes
-        .chunks_exact(8)
-        .map(|b| u64::from_le_bytes(b.try_into().unwrap()).to_string())
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|b| u64::from_le_bytes(*b).to_string())
         .collect();
     fs::write(
         out.join("measurements.json"),

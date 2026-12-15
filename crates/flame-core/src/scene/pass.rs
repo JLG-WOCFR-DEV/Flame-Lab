@@ -481,7 +481,7 @@ impl ScenePass {
                 }
                 let mut indices = p.indices.clone();
                 if determinant(p.world) < 0. {
-                    for t in indices.chunks_exact_mut(3) {
+                    for t in indices.as_chunks_mut::<3>().0 {
                         t.swap(1, 2);
                     }
                 }

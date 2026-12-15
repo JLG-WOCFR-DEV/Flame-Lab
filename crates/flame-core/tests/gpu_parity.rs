@@ -52,7 +52,7 @@ fn read(core: &Core, field: &flame_core::field::Field) -> Vec<V4> {
     let mapped = buffer.slice(..).get_mapped_range().unwrap();
     let mut out = Vec::new();
     for row_bytes in mapped.chunks_exact(row as usize) {
-        for pixel in row_bytes[..size.width as usize * 8].chunks_exact(8) {
+        for pixel in row_bytes[..size.width as usize * 8].as_chunks::<8>().0 {
             out.push(std::array::from_fn(|a| {
                 half::f16::from_bits(u16::from_le_bytes([pixel[a * 2], pixel[a * 2 + 1]])).to_f64()
             }));

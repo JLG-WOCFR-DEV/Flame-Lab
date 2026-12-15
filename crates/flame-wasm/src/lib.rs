@@ -88,8 +88,10 @@ mod web {
             )
             .await?;
             let ticks: Vec<String> = bytes
-                .chunks_exact(8)
-                .map(|b| u64::from_le_bytes(b.try_into().unwrap()).to_string())
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|b| u64::from_le_bytes(*b).to_string())
                 .collect();
             serde_json::to_string(&serde_json::json!({"timestampStride":flame_core::context::TIMESTAMP_STRIDE,"sections":flame_core::gpu::SECTIONS,"rowsMs":core.timestamp_rows(&bytes),"ticks":ticks,"timestampPeriodNs":core.queue.get_timestamp_period()})).map_err(error)
         }
@@ -128,8 +130,10 @@ mod web {
             let stride = flame_core::context::TIMESTAMP_STRIDE;
             let bytes = read(&core.timestamps.query_read, u64::from(frames * stride) * 8).await?;
             let ticks: Vec<String> = bytes
-                .chunks_exact(8)
-                .map(|b| u64::from_le_bytes(b.try_into().unwrap()).to_string())
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|b| u64::from_le_bytes(*b).to_string())
                 .collect();
             let s = effect.sections();
             serde_json::to_string(&serde_json::json!({"stride":stride,"sections":[s.start,s.end],"ticks":ticks,"periodNs":core.queue.get_timestamp_period()})).map_err(error)

@@ -11,7 +11,9 @@ type Voxel = [f64; 4];
 fn inject(cells: &[[f64; 3]], width: f64, params: &FlameRenderParams) -> Voxel {
     static LUT: std::sync::LazyLock<Vec<Voxel>> = std::sync::LazyLock::new(|| {
         crate::cpu::blackbody_lut()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| std::array::from_fn(|c| f64::from(p[c])))
             .collect()
     });
@@ -168,7 +170,9 @@ fn wait(device: &wgpu::Device) {
 fn read(core: &Core, field: &Field) -> Vec<Voxel> {
     let copy = field.copy_to_buffer(&core.device, &core.queue, 8);
     let data = copy.unpad(&bytes(&core.device, &copy.buffer));
-    data.chunks_exact(8)
+    data.as_chunks::<8>()
+        .0
+        .iter()
         .map(|v| std::array::from_fn(|c| f16::from_le_bytes([v[2 * c], v[2 * c + 1]]).to_f64()))
         .collect()
 }
@@ -279,7 +283,9 @@ fn frame_spans(core: &Core, frames: u32) -> Vec<f64> {
     core.resolve_timestamps(frames);
     let data = bytes(&core.device, &core.timestamps.query_read);
     let period = f64::from(core.queue.get_timestamp_period()) / 1e6;
-    data.chunks_exact(context::TIMESTAMP_STRIDE as usize * 8)
+    data.as_chunks::<{ context::TIMESTAMP_STRIDE as usize * 8 }>()
+        .0
+        .iter()
         .take(frames as usize)
         .map(|row| {
             let tick = |index: usize| {

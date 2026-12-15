@@ -172,7 +172,7 @@ fn native_gltf_checks_binary_ranges_and_attribute_counts() {
     for mesh in flat {
         assert_eq!(mesh.positions.len(), mesh.indices.len());
         assert_eq!(mesh.normals.len(), mesh.colors.len());
-        for triangle in mesh.normals.chunks_exact(3) {
+        for triangle in mesh.normals.as_chunks::<3>().0 {
             assert_eq!(triangle[0], triangle[1]);
             assert_eq!(triangle[0], triangle[2]);
         }

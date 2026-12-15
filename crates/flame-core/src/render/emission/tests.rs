@@ -232,7 +232,9 @@ fn measure_catalogue_frames() {
         c.resolve_timestamps(24);
         let data = bytes(&d, &c.timestamps.query_read);
         let gpu: Vec<_> = data
-            .chunks_exact(context::TIMESTAMP_STRIDE as usize * 8)
+            .as_chunks::<{ context::TIMESTAMP_STRIDE as usize * 8 }>()
+            .0
+            .iter()
             .take(24)
             .map(|row| {
                 let tick =

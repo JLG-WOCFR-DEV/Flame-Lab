@@ -125,7 +125,9 @@ pub fn regime_emission(
     use std::sync::LazyLock;
     static LUT: LazyLock<Vec<[f64; 4]>> = LazyLock::new(|| {
         blackbody_lut()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|rgba| std::array::from_fn(|i| f64::from(rgba[i])))
             .collect()
     });

@@ -157,7 +157,9 @@ fn rust_field(core: &Core, depth_bytes: &[u8], scalar_bytes: &[u8]) -> Vec<f32> 
     let [fw, fh] = [w / 4, h / 4];
     let mut output = Vec::with_capacity((fw * fh * 4) as usize);
     let scalar: Vec<_> = scalar_bytes
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .map(|p| {
             let heat = half::f16::from_le_bytes([p[2], p[3]]).to_f64();
             [0., heat, 0., 0.]

@@ -269,7 +269,9 @@ fn bruit_deux_octaves_sur_metal() {
         let data = staging.slice(..).get_mapped_range().unwrap();
         let mut worst = 0f64;
         for (i, pixel) in bytemuck::cast_slice::<u8, f32>(&data)
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .enumerate()
         {
             let k = i as f32;
@@ -377,8 +379,10 @@ fn reaction_torche_detaillee_au_premier_pas() {
     assert_eq!(actual.len(), expected.len());
     assert_eq!(
         actual
-            .chunks_exact(2)
-            .zip(expected.chunks_exact(2))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<2>().0)
             .filter(|(a, b)| a != b)
             .count(),
         0

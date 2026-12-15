@@ -229,7 +229,9 @@ fn mapped(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Vec<u8> {
 fn read(core: &Core, field: &Field) -> Vec<V4> {
     let copy = field.copy_to_buffer(&core.device, &core.queue, 8);
     copy.unpad(&mapped(&core.device, &copy.buffer))
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .map(|p| {
             std::array::from_fn(|a| half::f16::from_le_bytes([p[2 * a], p[2 * a + 1]]).to_f64())
         })

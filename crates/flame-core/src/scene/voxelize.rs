@@ -41,7 +41,7 @@ fn topology(mesh: &Mesh, grid: &Grid, position: Vec3) -> Result<(Vec<Triangle>, 
     let mut triangles = Vec::new();
     let mut vertices = BTreeMap::new();
     let mut edges = BTreeMap::<_, (usize, i32)>::new();
-    for t in mesh.triangles.chunks_exact(9) {
+    for t in mesh.triangles.as_chunks::<9>().0 {
         let triangle = std::array::from_fn(|v| {
             let [x, y, z] = [t[3 * v], t[3 * v + 1], t[3 * v + 2]];
             std::array::from_fn(|i| {

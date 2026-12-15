@@ -66,14 +66,18 @@ pub fn run(
         let bytes = super::read(&core.device, &core.timestamps.query_read, size)?;
         fs::write(out.join(format!("{name}-timestamps.bin")), &bytes)?;
         let ticks: Vec<u64> = bytes
-            .chunks_exact(8)
-            .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| u64::from_le_bytes(*b))
             .collect();
         let mut rows = vec![];
         let mut previous_end = 0;
-        for frame in ticks.chunks_exact(TIMESTAMP_STRIDE as usize) {
+        for frame in ticks.as_chunks::<{ TIMESTAMP_STRIDE as usize }>().0 {
             let mut ranges: Vec<_> = frame[..count * 2]
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|t| (t[0], t[1]))
                 .collect();
             ranges.sort_unstable();

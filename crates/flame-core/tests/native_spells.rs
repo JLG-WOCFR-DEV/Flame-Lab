@@ -200,7 +200,7 @@ fn arena_metal() {
             }
             core.frame(None, false, false, None);
             let bytes = map(&core.copy_image());
-            assert!(bytes.chunks_exact(4).any(|p| p[..3] != [0, 0, 0]));
+            assert!(bytes.as_chunks::<4>().0.iter().any(|p| p[..3] != [0, 0, 0]));
             if step == 0 {
                 background.clone_from(&bytes);
             } else {
@@ -211,7 +211,9 @@ fn arena_metal() {
                 let copy = field.copy_to_buffer(&device, &queue, 8);
                 assert!(
                     copy.unpad(&map(&copy.buffer))
-                        .chunks_exact(2)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
                         .all(|p| half::f16::from_le_bytes([p[0], p[1]]).is_finite())
                 );
             }

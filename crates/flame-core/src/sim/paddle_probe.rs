@@ -6,7 +6,7 @@ pub(super) fn perturb(core: &mut Core) {
     let copy = core.scalars.copy_to_buffer(&core.device, &core.queue, 8);
     let mut raw = copy.unpad(&read(core, &copy.buffer));
     let mut perturbed = 0;
-    for cell in raw.chunks_exact_mut(8) {
+    for cell in raw.as_chunks_mut::<8>().0 {
         let t = u16::from_le_bytes([cell[2], cell[3]]);
         if t > 0 {
             cell[2..4].copy_from_slice(&(t + 1).to_le_bytes());
@@ -38,7 +38,9 @@ pub(super) fn load_fields(core: &mut Core, dir: &Path, tick: u32, metal_required
     if metal_required.unwrap_or_else(|| metal.exists()) {
         let temperatures: Vec<_> = std::fs::read(metal)
             .unwrap()
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|rgba| half::f16::from_le_bytes([rgba[0], rgba[1]]).to_f32())
             .collect();
         core.queue.write_buffer(
@@ -68,10 +70,15 @@ pub(super) fn passes(core: &mut Core, dir: &Path, tick: u32) {
         let tsl = std::fs::read(dir.join("tsl-metal-331.bin")).unwrap();
         assert_eq!(actual.len(), 384 * 4);
         assert_eq!(tsl.len(), 384 * 8);
-        for (i, (native, reference)) in actual.chunks_exact(4).zip(tsl.chunks_exact(8)).enumerate()
+        for (i, (native, reference)) in actual
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(tsl.as_chunks::<8>().0)
+            .enumerate()
         {
             assert_eq!(
-                f32::from_le_bytes(native.try_into().unwrap()),
+                f32::from_le_bytes(*native),
                 half::f16::from_le_bytes(reference[..2].try_into().unwrap()).to_f32(),
                 "température {i}"
             );
@@ -129,7 +136,9 @@ pub(super) fn shared_render(core: &mut Core, dir: &Path, tick: u32) {
     std::fs::write(dir.join(format!("native-metal-{tick}.bin")), &previous).unwrap();
     let temperatures = std::fs::read(dir.join(format!("tsl-metal-{tick}.bin")))
         .unwrap()
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .map(|rgba| half::f16::from_le_bytes([rgba[0], rgba[1]]).to_f32())
         .collect::<Vec<_>>();
     for (name, field) in [("scalars", &core.scalars), ("velocity", &core.velocity)] {
@@ -208,8 +217,10 @@ pub(super) fn controls(core: &mut Core, dir: &Path) {
     core.paddle = Some(paddle);
     let cold = draw(core);
     let changed = |a: &[u8], b: &[u8]| {
-        a.chunks_exact(4)
-            .zip(b.chunks_exact(4))
+        a.as_chunks::<4>()
+            .0
+            .iter()
+            .zip(b.as_chunks::<4>().0)
             .filter(|(p, q)| p != q)
             .count()
     };

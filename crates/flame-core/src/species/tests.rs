@@ -40,7 +40,9 @@ pub(crate) fn wait(device: &wgpu::Device) {
 pub(crate) fn read(core: &VolumetricCore, field: &Field) -> Vec<V4> {
     let copy = field.copy_to_buffer(&core.device, &core.queue, 8);
     copy.unpad(&bytes(&core.device, &copy.buffer))
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .map(|p| std::array::from_fn(|c| f16::from_le_bytes([p[2 * c], p[2 * c + 1]]).to_f64()))
         .collect()
 }
@@ -487,7 +489,9 @@ fn paired_frames() {
                         core.resolve_timestamps(12);
                         let data = bytes(&device, &core.timestamps.query_read);
                         for row in data
-                            .chunks_exact(context::TIMESTAMP_STRIDE as usize * 8)
+                            .as_chunks::<{ context::TIMESTAMP_STRIDE as usize * 8 }>()
+                            .0
+                            .iter()
                             .take(12)
                         {
                             let tick =
@@ -658,7 +662,9 @@ fn same_emission_on_both_light_grids() {
     c.frame(None, false, true, None);
     let params = c.render.params();
     let lut: Vec<V4> = crate::cpu::blackbody_lut()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| std::array::from_fn(|i| f64::from(p[i])))
         .collect();
     let uv =

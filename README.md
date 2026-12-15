@@ -8,8 +8,8 @@ La priorité produit est la refonte **Flame Core v2**, typée en TypeScript stri
 
 Prérequis : Node.js ≥ 24 (`.nvmrc` : 24.22.1), npm, Portly, un navigateur
 avec WebGPU sur localhost et Rust via rustup. Les scripts appellent
-`cargo +stable` : il faut la chaîne `stable` (édition 2024, donc Rust ≥ 1.85 ;
-1.97.1 au 28 octobre 2026), Clippy, rustfmt et la cible `wasm32-unknown-unknown`.
+`cargo +stable` : il faut la chaîne `stable` (édition 2024 et `as_chunks`, donc Rust ≥ 1.88 ;
+1.100.1 au 15 décembre 2026), Clippy, rustfmt et la cible `wasm32-unknown-unknown`.
 `validate:project` lance `rust:check` ; `npm run build` et `desktop:build`
 construisent d'abord le paquet wasm. Depuis la racine de cette copie :
 

@@ -309,8 +309,10 @@ fn cout_gpu_basique_et_fluide() {
         let data = slice
             .get_mapped_range()
             .unwrap()
-            .chunks_exact(8)
-            .map(|bytes| u64::from_le_bytes(bytes.try_into().unwrap()))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|bytes| u64::from_le_bytes(*bytes))
             .collect::<Vec<_>>();
         buffer.unmap();
         data

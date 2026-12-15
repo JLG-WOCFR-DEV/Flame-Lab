@@ -133,8 +133,10 @@ fn capture_bois(
             core.frame(None, false, true, None);
             let cleared = map(d, &core.copy_image());
             let changed = live
-                .chunks_exact(4)
-                .zip(cleared.chunks_exact(4))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(cleared.as_chunks::<4>().0)
                 .filter(|(a, b)| a != b)
                 .count();
             assert!(changed > 0);
@@ -224,12 +226,14 @@ fn depth_and_export() {
             }
             let copy = core.export_visual_rgba(side).unwrap();
             let bytes = copy.unpad(&map(&d, &copy.buffer));
-            let max_alpha = bytes.chunks_exact(4).map(|p| p[3]).max().unwrap();
-            let lit = bytes.chunks_exact(4).filter(|p| p[3] > 0).count();
+            let max_alpha = bytes.as_chunks::<4>().0.iter().map(|p| p[3]).max().unwrap();
+            let lit = bytes.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count();
             if live && label != "behind" {
                 assert!(lit > 0, "{label}/{side}");
                 for (i, pixel) in bytes
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .enumerate()
                     .filter(|(_, p)| p[3] == max_alpha)
                 {
@@ -342,7 +346,9 @@ fn live_ts_and_rust() {
     let brushes = model::sources(&recipe::get("bois").unwrap().brushes);
     let mut fields = TestFields {
         noise: flame_core::cpu::noise_volume()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|rgba| std::array::from_fn(|i| f64::from(rgba[i]) / 255.))
             .collect(),
         reaction: 0.,
@@ -501,8 +507,10 @@ fn metal_vectors() {
         q.submit([encoder.finish()]);
         let bytes = map(&d, &staging);
         let got: Vec<_> = bytes
-            .chunks_exact(4)
-            .map(|b| f64::from(f32::from_le_bytes(b.try_into().unwrap())))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f64::from(f32::from_le_bytes(*b)))
             .collect();
         let expected = pack(c.output);
         assert_eq!(got[3] >= 0., expected[3] >= 0., "{}", c.name);
@@ -575,10 +583,10 @@ fn smoke_and_streak() {
             let bytes = copy.unpad(&map(&d, &copy.buffer));
             frames.push(
                 bytes
-                    .chunks_exact(2)
-                    .map(|b| {
-                        half::f16::from_bits(u16::from_le_bytes(b.try_into().unwrap())).to_f64()
-                    })
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|b| half::f16::from_bits(u16::from_le_bytes(*b)).to_f64())
                     .collect::<Vec<_>>(),
             );
         }
@@ -593,8 +601,10 @@ fn smoke_and_streak() {
         let mut worst = 0f64;
         let mut sum = 0.;
         for (i, (live, base)) in frames[1]
-            .chunks_exact(4)
-            .zip(frames[0].chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(frames[0].as_chunks::<4>().0)
             .enumerate()
         {
             let actual = [live[0] - base[0], live[1] - base[1], live[2] - base[2]];
@@ -637,7 +647,7 @@ fn export_volume_and_lifecycle() {
         copy.unpad(&map(&d, &copy.buffer))
     };
     let clear = export(&mut core);
-    assert!(clear.chunks_exact(4).any(|p| p[3] > 0));
+    assert!(clear.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
     // A freshly zero-initialized WebGPU depth texture is an opaque near plane.
     let plane = d.create_texture(&wgpu::TextureDescriptor {
         label: Some("near plane"),

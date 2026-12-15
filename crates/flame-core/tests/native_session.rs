@@ -179,7 +179,9 @@ fn festival_metal() {
                     let copy = field.copy_to_buffer(&device, &queue, 8);
                     assert!(
                         copy.unpad(&map(&copy.buffer))
-                            .chunks_exact(2)
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
                             .all(|p| half::f16::from_le_bytes([p[0], p[1]]).is_finite())
                     );
                 }
@@ -502,7 +504,9 @@ fn corridor_metal() {
                 let image = map(&core.copy_image());
                 assert!(
                     image
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .any(|p| p[..3].iter().any(|&v| v != 0))
                 );
                 std::fs::write(root.join(format!("{mode}-{step}.rgba")), &image).unwrap();
@@ -513,7 +517,9 @@ fn corridor_metal() {
                     let copy = field.copy_to_buffer(&device, &queue, 8);
                     assert!(
                         copy.unpad(&map(&copy.buffer))
-                            .chunks_exact(2)
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
                             .all(|p| half::f16::from_le_bytes([p[0], p[1]]).is_finite())
                     );
                 }

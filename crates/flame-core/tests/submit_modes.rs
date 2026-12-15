@@ -76,7 +76,7 @@ fn submission_modes_render_identical_images() {
         let base = images(&device, &queue, SubmitMode::Base, studio);
         let last = base.last().unwrap();
         assert!(
-            last.chunks_exact(4).any(|p| p[0] > 64),
+            last.as_chunks::<4>().0.iter().any(|p| p[0] > 64),
             "the Bois fire must be lit"
         );
         for mode in [SubmitMode::Uniform, SubmitMode::Split] {

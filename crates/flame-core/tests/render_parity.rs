@@ -395,8 +395,10 @@ fn smooth_native_camera_reprojects_history() {
         let render = &core.volumetric_mut().unwrap().render;
         let raw = read(render.volume_field());
         assert!(raw.iter().any(|&byte| byte != 0), "Volume témoin vide");
-        raw.chunks_exact(8)
-            .zip(read(render.resolved_field()).chunks_exact(8))
+        raw.as_chunks::<8>()
+            .0
+            .iter()
+            .zip(read(render.resolved_field()).as_chunks::<8>().0)
             .filter(|(a, b)| a != b)
             .count()
     };

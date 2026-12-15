@@ -79,8 +79,10 @@ fn restored_field_reads_back_and_holds() {
         "Occupation du champ restauré"
     );
     let occupied = occupancy
-        .chunks_exact(4)
-        .filter(|c| f32::from_le_bytes((*c).try_into().unwrap()) > 0.5)
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|c| f32::from_le_bytes(**c) > 0.5)
         .count();
     println!(
         "field identical; occupancy {occupied}/{} cells",

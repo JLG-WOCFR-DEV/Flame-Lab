@@ -180,11 +180,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     queue.submit([encoder.finish()]);
     let bytes = read(&device, &readback)?;
     let ticks: Vec<_> = bytes
-        .chunks_exact(8)
-        .map(|v| u64::from_le_bytes(v.try_into().unwrap()))
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|v| u64::from_le_bytes(*v))
         .collect();
     let mut rows = vec![];
-    for t in ticks.chunks_exact(2) {
+    for t in ticks.as_chunks::<2>().0 {
         if t[0] == 0 || t[1] < t[0] {
             return Err("Timestamp invalide".into());
         }

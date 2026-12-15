@@ -133,12 +133,16 @@ impl Timestamps {
     }
     pub fn rows(&self, queue: &wgpu::Queue, bytes: &[u8]) -> Vec<[f64; SECTIONS.len()]> {
         let ticks: Vec<u64> = bytes
-            .chunks_exact(8)
-            .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| u64::from_le_bytes(*b))
             .collect();
         let period = f64::from(queue.get_timestamp_period());
         ticks
-            .chunks_exact(TIMESTAMP_STRIDE as usize)
+            .as_chunks::<{ TIMESTAMP_STRIDE as usize }>()
+            .0
+            .iter()
             .map(|t| {
                 std::array::from_fn(|s| {
                     assert!(

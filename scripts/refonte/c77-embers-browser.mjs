@@ -493,7 +493,8 @@ async function cycle() {
     assert.ok(rows.slice(1).every((m) => m.textures === rows[1].textures && m.geometries === rows[1].geometries), `fuite ${key} : ${JSON.stringify(rows)}`);
     assert.ok(rows.every((m) => m.embers === (m.rate > 0)));
   }
-  const devices = await page.evaluate(() => { const b = window.__FLAME_CORE__; const before = { ...window.c77Devices }; b.dispose(); b.dispose(); return { before, after: { ...window.c77Devices } }; });
+  // Three.js r188 destroys the device just after dispose() returns, not during the call.
+  const devices = await page.evaluate(async () => { const b = window.__FLAME_CORE__; const before = { ...window.c77Devices }; b.dispose(); b.dispose(); for (let n = 0; n < 50 && window.c77Devices.live > 0; n++) await new Promise((done) => setTimeout(done, 20)); return { before, after: { ...window.c77Devices } }; });
   report.cycle = { replayAlive: summary(replay[0]), memory, devices, errors };
   console.log('cycle', JSON.stringify(report.cycle));
   assert.deepEqual(errors, []);

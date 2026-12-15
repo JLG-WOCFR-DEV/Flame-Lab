@@ -1,8 +1,10 @@
 # Flame Lab · Le feu de bois interactif
 
-Feuille de route pour Neon · 14 décembre 2026 · proposition C169–C175, avec une étude indépendante P01–P04 · base Flame Lab `f7f49292` sur `refonte/p0-socle`.
+Feuille de route pour Neon · 14 décembre 2026, complétée le 15 décembre · proposition F00–F01 puis C169–C177, avec une étude indépendante P01–P04 · base Flame Lab `f7f49292` sur `refonte/p0-socle`.
 
 **Résultat à viser.** Une personne découvre le foyer sans tutoriel, vise le bout d’une bûche, y verse un peu d’eau puis tourne autour du feu. Elle peut encore montrer où l’eau est tombée. L’autre extrémité brûle toujours. Une seconde personne regardant la scène sans interface comprend le geste qui vient d’avoir lieu.
+
+**Compléments du 15 décembre.** Le plan initial traitait bien la visée et la trace de l’eau, moins bien deux reproches de l’utilisateur : la sensation d’un objet qui brûle et des effets peu impressionnants. S’ajoutent une remise en état (F00), un essai court de papier qui brûle (F01), l’allumage et l’alimentation du feu (C176), le feu au repos et le temps (C177), et un [jugement de l’image](#jugement) par l’utilisateur à chaque lot visible. L’ordre change : l’interface complète passe après les gestes.
 
 **Décision proposée.** Garder Flame Lab et Particles autonomes. Finir d’abord cette séquence dans Flame Lab. Tester ensuite si une gerbe de braises créée dans Particles améliore réellement la scène et fait gagner du temps de création. Le premier échange sera un fichier de paramètres minuscule. Un seul moteur anime chaque image.
 
@@ -13,22 +15,30 @@ Feuille de route pour Neon · 14 décembre 2026 · proposition C169–C175, avec
 
 ### Brief à donner pour le premier tour
 
-> Travaille dans Flame Lab sur C169.0 puis C169.1. Lis les consignes du dépôt et cette feuille. Reproduis le parcours Bois → Effets → Arrosoir → bûche avant → rotation. Fige les entrées, la caméra, le profil et les preuves de départ. Prépare trois propositions de composition au même instant de la même scène, chacune en bureau et en mobile. Compare leur lisibilité, la place du foyer et la facilité de viser. Recommande une direction. N’implémente pas encore le nouveau moteur de matière. Ne modifie ni Particles ni le site publié. Donne les chemins des preuves et les limites des vérifications. Si le départ a changé, consigne le nouveau commit et les écarts avant de reprendre les numéros de lot.
+> Travaille dans Flame Lab sur F00 puis F01. Lis les consignes du dépôt et cette feuille. Remets d’abord la validation au vert et rejoue les six recettes. Réunis ensuite avec l’utilisateur les trois vidéos de référence. Construis l’essai du papier qui brûle derrière un paramètre de développement, sans toucher aux documents ni aux recettes existantes. Montre une séquence à côté de la référence, puis arrête-toi et demande le verdict. Ne commence ni C170 ni C171 avant cette réponse. Ne modifie ni Particles ni le site publié. Donne les chemins des preuves et les limites des vérifications. Si le départ a changé, consigne le nouveau commit et les écarts avant de reprendre les numéros de lot.
 
 Le document est un plan de travail. Aucune case ci-dessous ne certifie une réalisation. Chaque sous-lot doit pouvoir être relu, testé et annulé séparément. Les estimations indiquent des jours de travail technique, hors attente de matériel ou d’avis artistique. Les réviser après le premier essai de visée et après la première bûche combustible.
 
 | Jalon | Dépendances | Charge indicative | Démonstration attendue |
 |---|---|---:|---|
-| C169 · Cadrage et commandes | État actuel | 3–5 j | Choisir l’eau en un geste, conserver le cadrage |
-| C170 · Contact 3D | Témoin C169.0, interface C169 pour la sortie | 3–5 j | Même point pour le viseur, le jet et l’impact |
+| F00 · Remise en état | État actuel | À chiffrer | Validation au vert, six recettes rejouées sous la version de Three.js en place |
+| F01 · Papier qui brûle | F00, références choisies | Deux itérations jugées au plus | Une feuille jetée au feu noircit, se recroqueville et part en cendre |
+| C169 · Cadrage et commandes | C169.0 et nettoyage après F01, le reste après C172 | 3–5 j | Choisir l’eau en un geste, conserver le cadrage |
+| C170 · Contact 3D | Verdict F01, témoin C169.0 | 3–5 j | Même point pour le viseur, le jet et l’impact |
 | C171 · Bois et humidité | C170, C52, C55 | 6–10 j | Deux extrémités d’une même bûche réagissent différemment |
 | C172 · Conséquences perceptibles | C171 | 4–7 j | Eau, souffle, lumière et son lisibles ensemble et séparément |
 | C173 · Mise en scène et publication candidate | C169 à C172 | 3–5 j | Une scène complète, stable, rejouable et exportable |
 | C174 · Déplacement en pause | C170, C171 et document v2 | 4–7 j | Poser la bûche ailleurs, annuler, rouvrir |
 | C175 · Extension aux autres cibles | C173, contrat des gestes stabilisé | À chiffrer par cible | Bougie, Brasier et bureau natif évalués séparément |
+| C176 · Allumer et nourrir | C171, F01 | À chiffrer après F01 | Partir d’un foyer froid, allumer, ajouter du bois, raviver |
+| C177 · Feu au repos et maîtrise du temps | C172, F00.3 | À chiffrer après C172 | Regarder le feu plusieurs minutes sans rien toucher |
 | P01–P03 · Essai Particles facultatif | C172 et source Particles reproductible | 2–4 j maximum | Gerbe importée puis jouée hors ligne dans Flame Lab |
 
-**Ordre de grandeur.** 6 à 10 jours pour juger l’interface et la visée, 12 à 20 jours jusqu’au premier résultat matière, 19 à 32 jours jusqu’à C173 en série. La manipulation en pause, les ports, la collaboration avec Particles et une éventuelle nouvelle version de scène sont hors de ce total. Si le temps manque, garder une seule ambiance et couper d’abord les variantes de décor, les accessoires et les ports. Conserver la visée, la trace et les contrôles de régression.
+**Ordre d’exécution.** F00 → F01 → verdict de l’utilisateur → C169.0 et nettoyage léger → C170 → C171 → C172 → C169 complet → C173. C176 vient après C171, C177 après C172 ; les deux peuvent précéder C173 si le verdict les favorise. C174, C175 et P01–P04 attendent le verdict sur le bois. Les numéros désignent les lots, pas leur ordre.
+
+**Nettoyage léger.** Avant C170, se limiter à replier l’inspecteur à la sélection d’un outil, retirer les textes permanents et stabiliser le cadre (C169.4). Dessiner l’interface complète autour de gestes qui ont fait leurs preuves.
+
+**Ordre de grandeur.** Les charges de C169 à C175 sont celles du plan initial : 19 à 32 jours pour C169 à C173 en série. F00, F01, C176 et C177 s’y ajoutent et ne sont pas chiffrés ici. Si le temps manque, garder une seule ambiance et couper d’abord les variantes de décor, les accessoires et les ports. Conserver la visée, la trace, le jugement de l’image et les contrôles de régression.
 
 ### Trois décisions de périmètre
 
@@ -60,6 +70,49 @@ Les dimensions d’écran décrivent l’essai du studio local. Les autres vues,
 
 <a id="lots"></a>
 ## 3. Les lots à exécuter
+
+<a id="jugement"></a>
+### Le jugement de l’image
+
+La plupart des lots visuels récents sont consignés « look non jugé ». Une image peut passer tous les tests et rester fade. Pour tout lot qui change l’image :
+
+1. Choisir une fois, avec l’utilisateur, trois vidéos de vrais feux : une feuille qui brûle, un feu de bûches installé, de l’eau versée sur des braises. Noter la source et les droits. Elles servent de référence locale et ne sont ni redistribuées ni intégrées au produit.
+2. Présenter une séquence de 8 à 12 secondes à côté de la référence, au même cadrage, sans interface.
+3. Demander un verdict : conserver, revoir ou retirer. Le consigner mot pour mot dans le journal. Sans réponse, écrire « non jugé » et ne pas ouvrir le lot visuel suivant.
+
+Les tests établissent que rien n’est cassé. Seul l’utilisateur décide que c’est beau. Une description de l’image par un agent ne remplace pas ce verdict.
+
+### F00 · Remettre la base en état
+
+**F00.1 — Clippy.** Sous Rust 1.100.1, les diagnostics relevés portent tous sur `chunks_exact` ou `chunks_exact_mut` avec une taille constante : 16 erreurs dans la bibliothèque, 40 en comptant ses tests. Les corriger sans changer les calculs, dans un commit dédié, sans masquer la règle. Le dépôt n’a pas de fichier `rust-toolchain` : décider s’il faut fixer la version pour qu’une mise à jour ne bloque plus la validation.
+
+**F00.2 — Recettes.** Le commit `f7f49292` a embarqué une version de développement de Three.js r188. Aucun rejeu C37 postérieur n’a été retrouvé dans `artifacts/`. Exécuter `recipes:check`, comparer au parent dans le même environnement et expliquer tout écart avant de toucher à l’image.
+
+**F00.3 — Longues sessions.** [C127](journal/C127.md) relève que le pas flottant de la coordonnée du bruit atteint un texel après environ 28 min (seconde octave) et 1 h (première octave) sur la Torche, et vers 4 h 30 pour la première octave sur Bois et Brasier. Ces seuils sont numériques, leur visibilité reste à juger. Les reprendre avec les treillis désormais lus en Équilibré ([C168](journal/C168.md)). Replier la coordonnée sur la période du bruit sans saut visible, avec miroir CPU et test à temps long. Préalable au mode cheminée de C177, pas à F01.
+
+**Sortie.** `validate:project` à 0 et un résultat C37 consigné. Aucun changement visible volontaire.
+
+### F01 · Une feuille de papier jetée au feu
+
+**But.** Savoir vite si voir un objet brûler donne envie de recommencer. Une bûche évolue lentement, une feuille se transforme en quelques secondes. L’essai est jetable : il peut tricher sur la physique, pas sur la lecture de l’image.
+
+**F01.1 — Le front de combustion.** Porter l’état sur la surface de la feuille, dans une petite grille 2D indépendante de la grille 3D, par exemple 64 × 64. Chaque point passe de sec à bruni, puis liseré incandescent, noir, et enfin absent. Le front part du point le plus chaud et avance irrégulièrement selon une graine fixe. Calculer cette grille sur CPU : la position du front pilote alors l’émission de flamme et de cendre sans lecture GPU vers CPU. Envoyer au matériau une texture compacte, seulement lorsqu’elle change.
+
+**F01.2 — Le geste.** Un seul bouton, « Jeter une feuille ». La chute suit une trajectoire préparée vers un point de repos choisi sur Bois, sans collision calculée. La visée libre attend C170.
+
+**F01.3 — La matière.** La feuille se recroqueville vers le front par déformation préparée du maillage. Une flamme suit le liseré, quelques fragments noirs s’envolent avec le gaz, un reste de cendre s’affaisse. Le tissu simulé reste hors périmètre.
+
+**F01.4 — Contre-épreuves.** Une feuille loin de la chaleur ne brûle pas. Une feuille consommée n’émet plus rien. Pause, ralenti, remise à zéro et changement de recette en cours de combustion ne laissent ni flamme orpheline ni ressource vivante. Trois feuilles au plus en même temps. Coût mesuré contre la même scène sans feuille.
+
+**F01.5 — Verdict.** Montrer la séquence à côté de la référence. Deux itérations au plus.
+
+| Verdict | Suite |
+|---|---|
+| Conserver | Étendre à la pomme de pin et au petit bois en C176, reprendre le liseré et la cendre dans C171 |
+| Revoir | Une seconde itération ciblée sur le défaut nommé par l’utilisateur |
+| Retirer | Supprimer le code d’essai, consigner la raison et rediscuter la direction avant C170 et C171 |
+
+**Repli.** Paramètre de développement éteint par défaut, hors document, partage et sauvegarde automatique.
 
 ### C169 · Gagner de la place sans perdre de fonctions
 
@@ -175,6 +228,34 @@ Distinguer « Tourner la vue » de « Déplacer une bûche ». Le premier contr�
 
 Ne pas déduire les performances du bureau d’un test navigateur. Préserver le build wasm gelé et laisser Planar2D indépendante. Évaluer les écarts de rendu natif avec un budget propre avant tout changement du produit de référence.
 
+### C176 · Allumer et nourrir le feu
+
+**Intention.** Le feu est aujourd’hui déjà installé et l’on ne fait que le perturber. Donner un début, un milieu et une fin : allumer, voir prendre, nourrir, laisser tomber, raviver.
+
+**C176.1 — Démarrer à froid.** Proposer un foyer froid avec petit bois, à côté du départ déjà animé qui reste le choix par défaut. Une allumette approche, le petit bois prend, puis les bûches. Réutiliser l’amorçage borné de C171.1. Si le feu ne prend pas, la scène doit le montrer et permettre de réessayer.
+
+**C176.2 — Ajouter.** Trois objets au départ : feuille, pomme de pin, bûchette. Chacun tombe par une trajectoire préparée vers un emplacement libre et reste froid jusqu’à son inflammation. Cette chute évite de déplacer du bois déjà en feu, ce que C174 interdit. Prévoir des emplacements prédéfinis et un plafond par scène. Quand tout est occupé, remplacer l’objet le plus consommé au lieu de refuser le geste.
+
+**C176.3 — Décliner et raviver.** Sans apport, les flammes baissent, les braises restent puis pâlissent. Souffler ou ajouter du combustible relance ce qui peut l’être. Une matière épuisée ne repart pas.
+
+**Contraintes.** L’occupation du volume se met à jour une seule fois à l’arrivée, dans le Worker annulable. Aucune voxelisation par image. Respecter le plafond de huit émetteurs et de 64 obstacles si l’expérience entre dans un document. Les objets ajoutés ne sont pas sauvegardés avant la décision de C173.3.
+
+**Sortie.** Du foyer froid au feu installé puis aux braises ravivées, sans texte explicatif. Jugement de l’image requis.
+
+### C177 · Un feu vivant et la maîtrise du temps
+
+**C177.1 — Événements au repos.** De temps en temps, une poche de sève éclate. Un seul événement déclenche au même endroit et au même instant le claquement, l’éclair bref et la gerbe d’étincelles. Plus rarement, une braise s’affaisse. Tirage à graine fixe sur l’horloge de simulation, origine limitée à la matière chaude, intervalle minimal entre deux éclats. Un foyer éteint reste muet.
+
+**C177.2 — Accélérer.** Voir une bûche devenir braise en une vingtaine de secondes. Accélérer la consommation du bois, pas l’écoulement du gaz, sinon la flamme paraît frénétique. Plafonner le nombre de pas par image et afficher clairement que le temps est accéléré.
+
+**C177.3 — Ralentir à l’impact.** Le ralenti ×0,02 existe dans [ActionBar](../../src/app/ActionBar.tsx). Essayer un ralenti court quand l’eau touche une braise ou qu’un objet tombe dans le feu. Le proposer en option, jamais à chaque geste, et rendre ensuite la vitesse choisie par l’utilisateur.
+
+**C177.4 — Garder les dix dernières secondes.** L’[enregistrement de clip](../../src/app/useClipRecording.ts) ne capture aujourd’hui que ce qui suit le clic. Conserver une fenêtre glissante demande un enregistrement continu et des segments lisibles séparément : jeter les premiers morceaux d’un WebM rend la suite illisible. Mesurer mémoire et coût avant de retenir l’option, l’activer sur demande et vider la mémoire à l’arrêt.
+
+**C177.5 — Mode cheminée.** Plein écran, sans interface, son actif, caméra presque immobile. Toute entrée rend la main. Respecter la réduction des animations et suspendre le rendu quand la page est cachée. Dépend de F00.3. Essai d’endurance de deux heures sans dérive visible, fuite ni baisse de cadence.
+
+**Sortie.** Trente secondes puis dix minutes sans toucher à rien, avec le verdict de l’utilisateur sur l’envie de continuer à regarder.
+
 <a id="validation"></a>
 ## 4. Recette de validation pour Neon
 
@@ -194,6 +275,9 @@ Ne pas déduire les performances du bureau d’un test navigateur. Préserver le
 | V10 | Déplacer, annuler, rétablir, ouvrir une mauvaise scène, recharger la bonne | Dernière opération valide respectée, historique cohérent, aucun dommage à la sauvegarde |
 | V11 | Exporter image et clip, interface masquée puis visible | Ni repère de visée ni panneau dans le résultat par défaut. Exposition et cadrage cohérents |
 | V12 | Témoin historique avec toutes les nouveautés coupées | Rejouer les six recettes et comparer au parent dans le même environnement. Expliquer tout écart |
+| V13 | Jeter une feuille dans le feu, puis la même loin de la chaleur | La première se consume et s’arrête, la seconde reste intacte |
+| V14 | Foyer froid → allumer → ajouter → laisser tomber → souffler | Chaque étape se lit sans texte, rien d’épuisé ne se rallume |
+| V15 | Mode cheminée pendant deux heures, puis retour au studio | Aucune dérive visible, mémoire stable, commandes et vitesse restaurées |
 
 **Essai humain proposé.** Cinq personnes découvrent le foyer sans explication. Leur demander d’arroser la bûche avant, puis montrer à chacune une séquence d’une autre personne qui s’arrête après rotation, interface cachée. Recueillir le premier clic, la durée, la zone désignée et les confusions. Viser au moins quatre réussites sur cinq en moins de dix secondes pour le premier geste et quatre localisations correctes sur cinq. C’est une aide à la décision qualitative. Indiquer « non réalisé » sans participants. Comparer aussi l’attrait de l’image au repos après 30 s.
 
@@ -271,6 +355,8 @@ Les deux formats de scène portent le numéro 2. Le document Flame décrit notam
 | Périmètre | Contrôles de départ dans le dépôt | Preuve spécifique |
 |---|---|---|
 | C169 | `typecheck`, `app:check`, `app:browser`, `app:restoration:browser` | Matrice des commandes, captures aux dimensions retenues, parcours clavier et tactile |
+| F00 | `rust:check`, `recipes:check`, `core:check`, `validate:project` | Zéro diagnostic masqué, comparaison C37 au parent, test du bruit à temps long |
+| F01, C176, C177 | `core:check`, `app:check`, `embers:browser`, `perf:render:budget` | Séquence à côté de la référence, verdict de l’utilisateur, témoin froid, endurance pour C177 |
 | C170 | `core:check`, `app:check`, `app:positions:browser`, `studio:palette:browser` | Rayon et point reprojeté, identité de surface, vidéo ou séquence de contact |
 | C171–C172 | `core:check`, `cabin:browser`, `embers:browser`, `fire-audio:behavior`, `perf:render:budget` | Témoin sec/humide, preuve négative, timings et états CPU |
 | Toute image C37 modifiée | `recipes:check` | Six recettes, écart aux références et au parent, décision artistique distincte |
@@ -285,4 +371,4 @@ Les deux formats de scène portent le numéro 2. Le document Flame décrit notam
 - **Limites** — régressions, cibles non testées, dette de schéma, coût résiduel, incertitudes.
 - **Décision** — conserver, revoir ou retirer. Donner la première action du lot suivant et son critère d’arrêt.
 
-**Priorité finale.** Tant qu’une personne ne retrouve pas la trace de l’eau sur le bois, ni le nombre de scènes, ni le nombre de particules, ni la taille du catalogue ne sont des critères de réussite du foyer.
+**Priorité finale.** Tant que l’utilisateur n’a pas dit que voir un objet brûler lui donne envie de recommencer, ne pas élargir le chantier. Ensuite, tant qu’une personne ne retrouve pas la trace de l’eau sur le bois, ni le nombre de scènes, ni le nombre de particules, ni la taille du catalogue ne sont des critères de réussite du foyer.

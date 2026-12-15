@@ -383,7 +383,8 @@
     "C158a": "docs/refonte/journal/C158.md",
     "C166": "docs/refonte/journal/C166.md",
     "C167": "docs/refonte/journal/C167.md",
-    "C168": "docs/refonte/journal/C168.md"
+    "C168": "docs/refonte/journal/C168.md",
+    "F00": "docs/refonte/journal/F00.md"
   },
   "build": {
     "node": ">=22.12 (.nvmrc 22.16.0)",

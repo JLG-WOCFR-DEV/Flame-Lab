@@ -8,7 +8,7 @@ const base = process.env.APP_URL ?? 'http://localhost:5203/';
 const out = resolve(process.env.APP_ARTIFACT_DIR ?? 'artifacts/refonte/C3');
 await mkdir(out, { recursive: true });
 const report = { browser: '', checks: [], errors: [], devices: null, performanceMeasured: false };
-const browser = await chromium.launch({ channel: 'chrome', headless: false, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
 report.browser = browser.version();
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce', deviceScaleFactor: 1 });
 const page = await context.newPage();
@@ -70,22 +70,22 @@ try {
   for (const label of ['Bougie', 'Torche', 'Brasier', 'Lance-flammes', 'Fumée', 'Feu de bois']) {
     await page.evaluate(() => { window.appEvents = []; });
     await selectRecipe(label);
-    assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setPreset', 'warmup', 'warmed', 'start', 'stop', 'start']);
+    assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setPreset', 'warmup', 'warmed', 'start']);
     await recipeTrigger.click();
     const pressed = page.getByRole('navigation', { name: 'Choisir une recette' }).getByRole('button', { pressed: true });
     assert.equal(await pressed.count(), 1);
     assert.equal(await pressed.and(page.getByRole('button', { name: label, exact: true })).count(), 1);
     await page.keyboard.press('Escape');
   }
-  report.checks.push('Six recipes: stop → setPreset → warmup → start, then stop → decor → start before ready');
+  report.checks.push('Six recipes: stop → setPreset → warmup → decor → start once before ready');
   for (const tier of ['S', 'M']) {
     await page.evaluate(() => { window.appEvents = []; });
     if (!await page.locator('#graphics-settings').isVisible()) await page.getByRole('button', { name: 'FPS, rendu, qualité et diagnostic' }).click();
     await page.getByRole('combobox', { name: 'Qualité de la grille' }).selectOption(tier);
     await ready();
-    assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setTier', 'warmup', 'warmed', 'start', 'stop', 'start']);
+    assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setTier', 'warmup', 'warmed', 'start']);
   }
-  report.checks.push('Tiers S/M: stop → setTier → warmup → start, then stop → decor → start before ready');
+  report.checks.push('Tiers S/M: stop → setTier → warmup → decor → start once before ready');
   const tools = ['none', 'lance', 'souffle', 'eau', 'etincelle', 'explosion', 'gaz'];
   for (let index = 0; index < tools.length; index += 1) {
     await page.locator('canvas').focus();
@@ -120,7 +120,7 @@ try {
   await openExpert();
   // The C32 drawer chunk loads on demand, including with a fresh worktree cache.
   await page.getByRole('group', { name: 'Groupes de paramètres', exact: true }).waitFor({ state: 'visible' });
-  assert.equal(await page.locator('dialog').evaluate((dialog) => dialog.open), true);
+  assert.equal(await page.locator('#expert-drawer').evaluate((dialog) => dialog.open), true);
   await page.locator('.expert-performance').filter({ hasText: /\d+ fps · Grille \d+ × \d+ × \d+/ }).waitFor();
   assert.equal(await page.locator('.expert-performance').isVisible(), true);
   await page.getByRole('button', { name: 'Flux', exact: true }).click();
@@ -140,7 +140,7 @@ try {
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.flow.buoyancy), recipeDefaults.buoyancy);
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.combustion.burnRate), recipeDefaults.burnRate);
   await page.keyboard.press('Escape');
-  assert.equal(await page.locator('dialog').evaluate((dialog) => dialog.open), false);
+  assert.equal(await page.locator('#expert-drawer').evaluate((dialog) => dialog.open), false);
   assert.equal(await expert.evaluate((button) => button === document.activeElement), true);
   await page.keyboard.press('Escape');
   report.checks.push('All Expert setters, reset, modal Escape and restored focus');
@@ -148,6 +148,12 @@ try {
   await page.getByRole('button', { name: 'Combustion', exact: true }).click();
   await page.getByRole('slider', { name: 'Chaleur visuelle', exact: true }).fill('0.55');
   await page.keyboard.press('Escape');
+  // C169: choosing a tool prepares the inspector on its Outil tab; Taille lives under Flamme.
+  const flamme = async () => {
+    const tab = page.getByRole('tab', { name: 'Flamme', exact: true });
+    if (await tab.isVisible()) await tab.click();
+  };
+  await flamme();
   const size = page.getByRole('slider', { name: 'Taille', exact: true });
   assert.equal(await size.getAttribute('aria-valuetext'), 'personnalisé');
   const sizeRect = await size.boundingBox();
@@ -167,6 +173,7 @@ try {
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.combustion.heatRelease), 0.55);
   assert.equal(await sceneWrites(), beforePreview, 'cancel restores the Expert edit without an autosave');
   await settings.click();
+  await flamme();
   assert.equal(await size.getAttribute('aria-valuetext'), 'personnalisé');
   await dragSize();
   assert.equal(await sceneWrites(), beforePreview);
@@ -189,11 +196,11 @@ try {
   await page.keyboard.press('1');
   await page.screenshot({ path: resolve(out, 'mobile-375x812.png') });
   await openExpert();
-  const rect = await page.locator('dialog').boundingBox();
+  const rect = await page.locator('#expert-drawer').boundingBox();
   assert.ok(rect.x >= 0 && rect.x + rect.width <= 375 && rect.y + rect.height <= 812);
   await page.screenshot({ path: resolve(out, 'mobile-expert-375x812.png') });
   report.checks.push('375 px: no page overflow, scrollable recipes, extra tools, Expert within viewport');
-  assert.equal(await page.locator('dialog').evaluate((dialog) => getComputedStyle(dialog).animationName), 'none');
+  assert.equal(await page.locator('#expert-drawer').evaluate((dialog) => getComputedStyle(dialog).animationName), 'none');
   report.checks.push('Reduced motion: interface animations disabled');
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));

@@ -10,7 +10,7 @@ const out = resolve(process.env.APP_ARTIFACT_DIR ?? 'artifacts/refonte/C20');
 await mkdir(out, { recursive: true });
 const report = { startedAt: new Date().toISOString(), viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
   limits: 'Chromium mobile emulation on a Mac; neither phone GPU performance nor iOS Safari is qualified.', checks: [], captures: [], errors: [] };
-const browser = await chromium.launch({ channel: 'chrome', headless: false,
+const browser = await chromium.launch({ channel: 'chrome', headless: true,
   args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
 report.browser = browser.version();
 const context = await browser.newContext({ viewport: report.viewport, screen: report.viewport,
@@ -55,7 +55,8 @@ const noOverflow = async () => {
   return geometry;
 };
 const targets = async (selector) => {
-  const boxes = await page.locator(selector).evaluateAll((nodes) => nodes.map((node) => {
+  // Controls hidden at this width (display: none) are not targets.
+  const boxes = await page.locator(selector).evaluateAll((nodes) => nodes.filter((node) => node.checkVisibility()).map((node) => {
     const r = node.getBoundingClientRect(); return { label: node.textContent.trim(), width: r.width, height: r.height };
   }));
   assert.ok(boxes.length > 0);
@@ -175,7 +176,8 @@ try {
   await page.evaluate(() => history.replaceState(null, '', '/'));
   await page.reload(); await ready();
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.gridTier), 'M');
-  await page.evaluate(() => localStorage.removeItem(`flame-studio:scene:v1:preset:${window.__FLAME_CORE__.presetId}`));
+  // Without any save (C84 keeps one slot per recipe), ?tier=M chooses the starting grid.
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith('flame-studio:scene:v1:') || key === 'flame-core:scene:v1') localStorage.removeItem(key); });
   await page.goto(new URL('?tier=M', base).href); await ready();
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.gridTier), 'M');
   const linked = createSceneDocument('torche', 'M');

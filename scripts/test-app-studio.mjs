@@ -8,7 +8,7 @@ import { createSceneDocument, readSceneFromUrl, AUTOSAVE_KEY } from '../src/core
 const base = process.env.APP_URL ?? 'http://localhost:5209/';
 const out = resolve(process.env.APP_ARTIFACT_DIR ?? 'artifacts/refonte/C9');
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ channel: 'chrome', headless: false,
+const browser = await chromium.launch({ channel: 'chrome', headless: true,
   args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1,
   reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'] });
@@ -23,7 +23,15 @@ const selectRecipe = async (label) => {
   await page.getByRole('navigation', { name: 'Choisir une recette' }).getByRole('button', { name: label, exact: true }).click();
   await ready();
 };
-const scene = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), AUTOSAVE_KEY);
+// C84: one revisioned save slot per recipe or decor ({ version, revision, document }).
+const slotKey = (id) => `flame-studio:scene:v1:${id.startsWith('scene:') ? id : `preset:${id}`}`;
+// Share and Photo live in the export menu of the action bar.
+const exportAction = async (name) => {
+  const menu = page.locator('details.export-menu');
+  if (!await menu.evaluate((details) => details.open)) await menu.locator('summary').click();
+  await page.locator('.export-items').getByRole('button', { name, exact: true }).click();
+};
+const scene = (id = 'torche') => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null')?.document ?? null, slotKey(id));
 const closeCamera = (actual, expected, tolerance = 1e-8) => {
   assert.equal(actual.fov, expected.fov);
   for (const key of ['position', 'target']) actual[key].forEach((v, i) => assert.ok(Math.abs(v - expected[key][i]) < tolerance, `${key}[${i}]`));
@@ -41,7 +49,7 @@ await context.addInitScript(({ key, initial }) => {
   window.c9Writes = 0;
   const setItem = Storage.prototype.setItem;
   Storage.prototype.setItem = function (name, value) {
-    if (name === key) window.c9Writes++;
+    if (this === localStorage && name.startsWith('flame-studio:scene:v1:')) window.c9Writes++;
     return setItem.call(this, name, value);
   };
   window.c9Devices = { live: 0, peak: 0 };
@@ -58,7 +66,8 @@ await context.addInitScript(({ key, initial }) => {
 }, { key: AUTOSAVE_KEY, initial });
 
 try {
-  await page.goto(`${base}?preset=bois&tier=M`);
+  // The legacy autosave is admitted for its own recipe only (C84).
+  await page.goto(`${base}?preset=torche&tier=M`);
   await page.bringToFront();
   await ready();
   const restored = await page.evaluate(() => {
@@ -86,12 +95,13 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('dialog').open);
   await page.keyboard.press('Escape');
-  await page.mouse.move(640, 360); await page.mouse.down();
-  await page.mouse.move(710, 385, { steps: 12 }); await page.mouse.up();
+  // Right drag orbits; the left button belongs to the active tool.
+  await page.mouse.move(640, 360); await page.mouse.down({ button: 'right' });
+  await page.mouse.move(710, 385, { steps: 12 }); await page.mouse.up({ button: 'right' });
   await page.waitForFunction(({ key, position }) => {
-    const saved = JSON.parse(localStorage.getItem(key));
-    return JSON.stringify(saved.camera.position) !== JSON.stringify(position);
-  }, { key: AUTOSAVE_KEY, position: initial.camera.position });
+    const saved = JSON.parse(localStorage.getItem(key) ?? 'null')?.document;
+    return saved && JSON.stringify(saved.camera.position) !== JSON.stringify(position);
+  }, { key: slotKey('torche'), position: initial.camera.position });
   const edited = await scene();
   assert.equal(edited.render.exposure, 3.25);
   assert.equal(edited.render.renderScale, 0.9, 'adaptive quality is not serialized');
@@ -102,7 +112,7 @@ try {
   assert.equal(await page.evaluate(() => window.c9Writes), writes, 'settled camera saves once');
   report.checks.push('Expert edit and real orbit persisted after damping + 500 ms; adaptive quality excluded');
 
-  await page.getByRole('button', { name: 'Partager', exact: true }).click();
+  await exportAction('Partager');
   // C30: the live status region prefixes the simulation state to each message.
   await page.getByRole('status').filter({ hasText: 'Lien de scène copié.' }).waitFor();
   const shareUrl = await page.evaluate(() => navigator.clipboard.readText());
@@ -112,7 +122,7 @@ try {
   closeCamera(sharedDocument.camera, await page.evaluate(() => window.__FLAME_CORE__.getCameraPose()), 0.002);
   await writeFile(resolve(out, 'shared-url.txt'), shareUrl + '\n');
   // Poison the autosave: the valid shared link must still win.
-  await page.evaluate((key) => localStorage.setItem(key, '{broken'), AUTOSAVE_KEY);
+  await page.evaluate((key) => localStorage.setItem(key, '{broken'), slotKey('torche'));
   await page.goto(shareUrl); await page.reload(); await ready();
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.presetId), edited.preset);
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.renderParams.exposure), 3.25);
@@ -125,7 +135,7 @@ try {
   report.checks.push('Clipboard share URL reloaded over corrupt autosave restores recipe/settings/camera; grid rebuild preserves overrides and camera');
 
   await page.evaluate(() => { Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: () => Promise.reject(new Error('blocked')) }); });
-  await page.getByRole('button', { name: 'Partager', exact: true }).click();
+  await exportAction('Partager');
   const field = page.getByRole('textbox', { name: 'Lien de cette scène' }); await field.waitFor();
   assert.ok(await field.evaluate((input) => input === document.activeElement && input.selectionEnd === input.value.length));
   await page.getByRole('button', { name: 'Fermer le lien' }).click();
@@ -139,7 +149,7 @@ try {
     });
   });
   let raceDownloads = 0; const countDownload = () => { raceDownloads++; }; page.on('download', countDownload);
-  await page.getByRole('button', { name: 'Photo', exact: true }).click();
+  await exportAction('Photo');
   await photoChunkHeld;
   await selectRecipe('Feu de bois');
   releasePhotoChunk();
@@ -151,7 +161,7 @@ try {
   report.checks.push('Photo cancelled when the recipe changes while its chunk loads');
 
   const downloadEvent = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Photo', exact: true }).click();
+  await exportAction('Photo');
   const download = await downloadEvent;
   assert.match(download.suggestedFilename(), /^flame-lab-torche-.*\.png$/);
   const photoPath = resolve(out, download.suggestedFilename()); await download.saveAs(photoPath);
@@ -174,19 +184,30 @@ try {
   report.checks.push('User Photo downloads a decodable nonempty PNG from the existing renderer');
 
   await selectRecipe('Feu de bois');
-  const recipe = await scene();
-  assert.deepEqual(recipe.render, { fireGlow: 0.25, fireGlowRadius: 14, edgeFade: 1, edgeFadeCells: 10, sharpen: 1 }); assert.deepEqual(recipe.flow, {}); assert.equal(recipe.tier, 'M');
+  // C84: choosing a recipe writes nothing; the first edit creates its own slot.
+  assert.equal(await scene('bois'), null, 'selecting a recipe does not save');
+  await page.mouse.move(640, 360); await page.mouse.down({ button: 'right' });
+  await page.mouse.move(700, 370, { steps: 10 }); await page.mouse.up({ button: 'right' });
+  await page.waitForFunction((key) => localStorage.getItem(key) !== null, slotKey('bois'));
+  const recipe = await scene('bois');
+  assert.deepEqual(recipe.render, createSceneDocument('bois', 'M').render); assert.deepEqual(recipe.flow, {}); assert.equal(recipe.tier, 'M');
   for (const [width, height] of [[1280, 900], [800, 600], [375, 812]]) {
     await page.setViewportSize({ width, height }); await page.waitForTimeout(500);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     const framing = await page.evaluate(() => {
       const core = window.__FLAME_CORE__;
-      const top = document.querySelector('.studio-bottom').getBoundingClientRect().top;
+      // C169: only the stable bar ([data-framing-anchor], not fixed) frames the scene.
+      let top = Infinity;
+      for (const anchor of document.querySelectorAll('.studio-bottom [data-framing-anchor]')) {
+        if (getComputedStyle(anchor).position === 'fixed') continue;
+        const rect = anchor.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) top = Math.min(top, rect.top);
+      }
       return { offset: core.camera.view?.offsetY / innerHeight, expected: Math.min(0.3, (innerHeight - top) / (2 * innerHeight)), top };
     });
     assert.ok(Math.abs(framing.offset - framing.expected) < 1e-6);
-    for (const name of ['Partager', 'Photo', 'Réinitialiser']) {
-      const rect = await page.getByRole('button', { name, exact: true }).boundingBox();
+    for (const target of [page.locator('details.export-menu summary'), page.getByRole('button', { name: 'Réinitialiser', exact: true })]) {
+      const rect = await target.boundingBox();
       assert.ok(rect.x >= 0 && rect.x + rect.width <= width && rect.height >= 44);
     }
     const file = `studio-${width}x${height}.png`;
@@ -196,22 +217,24 @@ try {
 
   page.once('dialog', (dialog) => dialog.dismiss());
   await page.getByRole('button', { name: 'Réinitialiser', exact: true }).click();
-  assert.deepEqual(await scene(), recipe);
+  assert.deepEqual(await scene('bois'), recipe);
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Réinitialiser', exact: true }).click(); await ready();
   await page.waitForTimeout(700);
-  assert.equal(await page.evaluate((key) => localStorage.getItem(key), AUTOSAVE_KEY), null);
+  assert.equal(await page.evaluate((key) => localStorage.getItem(key), slotKey('bois')), null);
   assert.equal(await page.evaluate(() => window.c9Devices.peak), 1);
   report.checks.push('Reset cancellation preserves autosave; confirmation restores defaults and clears autosave; one live device throughout');
 
   for (const kind of ['link', 'autosave']) {
     const bad = await browser.newContext({ viewport: { width: 800, height: 600 } });
     try {
-      await bad.addInitScript((key) => localStorage.setItem(key, '{broken'), AUTOSAVE_KEY);
+      await bad.addInitScript((keys) => { for (const key of keys) localStorage.setItem(key, '{broken'); }, [AUTOSAVE_KEY, slotKey('bois')]);
       const tab = await bad.newPage();
       await tab.goto(kind === 'link' ? `${base}#flame-core-v1=bad` : base);
       await tab.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready', undefined, { timeout: 120_000 });
-      assert.ok(await tab.getByRole('status').filter({ hasText: 'Scène par défaut chargée.' }).isVisible());
+      // C84: a corrupt recipe slot is named as such; the default recipe document is shown.
+      const notice = kind === 'link' ? 'Scène par défaut chargée.' : 'Sauvegarde locale corrompue.';
+      assert.ok(await tab.getByRole('status').filter({ hasText: notice }).isVisible());
       assert.equal(await tab.evaluate(() => window.__FLAME_CORE__.presetId), 'bois');
     } finally { await bad.close(); }
   }
@@ -224,8 +247,8 @@ try {
     await settings.click();
     await size.press('End');
     assert.equal(await size.inputValue(), '100');
-    const saved = await scene();
-    assert.equal(await page.evaluate(() => history.state.studioSceneEdit.id), id);
+    const saved = await scene(`scene:${id}`);
+    assert.equal(saved?.preset, preset, 'the decor owns its save slot (C84)');
     assert.equal(page.url(), url);
     await page.reload(); await ready();
     await settings.click();
@@ -236,9 +259,10 @@ try {
     await Promise.all([page.waitForEvent('domcontentloaded'), page.getByRole('link', { name: label, exact: true }).click()]);
     await ready();
     await settings.click();
-    assert.equal(await size.inputValue(), '0', 'an explicit catalogue selection resets even the same URL');
+    // C84: each decor keeps its own save; choosing it again in the catalogue reopens it.
+    assert.equal(await size.inputValue(), '100', 'the catalogue reopens the decor save');
   }
-  report.checks.push('Both decorated scenes resume the saved slider on reload; selecting the same decor again opens its defaults');
+  report.checks.push('Both decorated scenes resume the saved slider on reload and when chosen again in the catalogue');
   assert.deepEqual(report.errors, []);
 } catch (error) {
   report.errors.push(error.stack ?? String(error)); process.exitCode = 1;

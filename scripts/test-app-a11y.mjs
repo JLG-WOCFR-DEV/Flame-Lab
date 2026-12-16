@@ -16,6 +16,9 @@ let page;
 const check = (label) => { report.checks.push(label); console.log(`[app:a11y] ${label}`); };
 const ready = () => page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready', null, { timeout: 120000 });
 const button = (name) => page.getByRole('button', { name, exact: true });
+// Share lives in the export menu of the action bar (a <details> summary).
+const exportMenu = () => page.locator('details.export-menu summary');
+async function openExport() { if (!await page.locator('details.export-menu').evaluate((el) => el.open)) await activate(exportMenu()); }
 async function tabTo(locator, reverse = false) {
   for (let i = 0; i < 100; i++) {
     if (await locator.evaluateAll((nodes) => nodes.includes(document.activeElement))) return;
@@ -34,7 +37,7 @@ async function tabTo(locator, reverse = false) {
 async function activate(locator) { await tabTo(locator); await page.keyboard.press('Enter'); }
 // Expert is imported on first open: wait for the real drawer, not its loading fallback.
 async function openExpert() {
-  if (!await button('Expert').isVisible()) await activate(button('Réglages'));
+  if (!await button('Expert').isVisible()) await activate(button('Inspecteur'));
   await activate(button('Expert'));
   await page.locator('#expert-drawer input[type="range"]').first().waitFor();
 }
@@ -53,15 +56,31 @@ async function audit(label, minimum = 24, enforce = !auditOnly) {
     const contrast = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);
     // Canvas pixels vary. Compose the actual CSS layers against both extremes,
     // rather than pretending the root's dark CSS is the rendered canvas colour.
+    // A glass surface darkens what lies behind it (backdrop-filter: brightness) before
+    // its own tint; the canvas extremes are composed through that filter too.
+    const dimming = (style) => {
+      const filter = style.backdropFilter || style.webkitBackdropFilter || '';
+      const match = filter.match(/brightness\(([\d.]+)(%?)\)/);
+      return match ? Number(match[1]) / (match[2] ? 100 : 1) : 1;
+    };
     const backgrounds = (el) => [0, 255].map((v) => {
       const layers = [];
       for (let node = el; node && !node.matches('.studio'); node = node.parentElement) {
-        layers.unshift(color(getComputedStyle(node).backgroundColor));
+        const style = getComputedStyle(node);
+        layers.unshift({ fill: color(style.backgroundColor), dim: dimming(style) });
         if (node.matches('dialog')) break;
       }
-      return layers.reduce((bg, fg) => over(fg, bg), [v, v, v]);
+      return layers.reduce((bg, { fill, dim }) => over(fill, bg.map((c) => c * dim)), [v, v, v]);
     });
-    const visible = (el) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !el.closest('[aria-hidden="true"], .sr-only');
+    // Visually hidden text (clipped to a 1 px box) is read aloud but never drawn.
+    const clipped = (el) => {
+      for (let node = el; node && node !== document.body; node = node.parentElement) {
+        const r = node.getBoundingClientRect();
+        if (r.width <= 1 && r.height <= 1 && getComputedStyle(node).overflow === 'hidden') return true;
+      }
+      return false;
+    };
+    const visible = (el) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !el.closest('[aria-hidden="true"], .sr-only') && !clipped(el);
     const modal = document.querySelector('dialog:modal');
     const root = modal ?? document.querySelector('.studio');
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -112,13 +131,13 @@ async function audit(label, minimum = 24, enforce = !auditOnly) {
   for (const el of await root.locator('button, a[href], input, select, canvas[tabindex]').all()) {
     if (!await el.isVisible()) continue;
     const snapshot = await el.ariaSnapshot();
-    if (!/^- ['"]?(button|link|slider|textbox|combobox|application|img) "[^"\n]+"/m.test(snapshot)) result.failures.push(`Nom/rôle accessible absent : ${snapshot}`);
+    if (!/^- ['"]?(button|link|slider|textbox|searchbox|combobox|application|img|tab|checkbox|switch|radio|spinbutton) "[^"\n]+"/m.test(snapshot)) result.failures.push(`Nom/rôle accessible absent : ${snapshot}`);
   }
   report.audits.push(result);
   if (enforce) { assert.ok(result.text.length > 0 && result.controls.length > 0, `Audit vide : ${label}`); assert.deepEqual(result.failures, [], label); }
 }
 try {
-  browser = await chromium.launch({ channel: 'chrome', headless: false, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
+  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
   report.browser = browser.version();
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
   page = await context.newPage();
@@ -190,14 +209,17 @@ try {
     await audit('Outils supplémentaires');
     await tabTo(button('Étincelle 5'), true); await page.keyboard.press('Enter');
     assert.equal(await button('Autres outils : Étincelle sélectionné').getAttribute('aria-expanded'), 'false');
-    await activate(button('Réglages'));
+    await activate(button('Inspecteur'));
     await audit('Réglages simples');
+    // C169: a chosen tool prepares the Outil tab; Home on the tab list returns to Flamme.
+    await tabTo(page.getByRole('tab', { selected: true })); await page.keyboard.press('Home');
+    assert.equal(await page.getByRole('tab', { name: 'Flamme', exact: true }).getAttribute('aria-selected'), 'true');
     const simple = page.getByRole('slider', { name: 'Taille', exact: true });
     await tabTo(simple);
     await page.keyboard.press('ArrowRight');
     assert.equal(await simple.getAttribute('aria-valuetext'), '+1\u00a0%');
     await page.keyboard.press('Escape');
-    assert.ok(await button('Réglages').evaluate((el) => el === document.activeElement));
+    assert.ok(await button('Inspecteur').evaluate((el) => el === document.activeElement));
     check('Réglages simples : curseur au clavier, valeur annoncée, Échap et retour du focus');
     await openExpert();
     await audit('Expert');
@@ -277,11 +299,11 @@ try {
     assert.equal(await page.locator('canvas').getAttribute('aria-label'), protectedBefore);
     check('Saisie native, ancêtre éditable, activeElement, Shadow DOM, IME et modificateurs protégés');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await activate(button('Partager'));
+    await openExport(); await activate(button('Partager'));
     await page.waitForFunction(() => document.querySelector('.action-notice')?.textContent.includes('Lien de scène copié'));
     assert.match(await page.evaluate(() => navigator.clipboard.readText()), /#flame-core-v1=/);
     await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('refus de test'); }; });
-    await activate(button('Partager'));
+    await openExport(); await activate(button('Partager'));
     await page.waitForFunction(() => document.activeElement?.id === 'scene-share-url');
     await audit('Partage de secours');
     await page.keyboard.press('Escape');
@@ -307,7 +329,7 @@ try {
     const desktop = page; page = mobile;
     await audit('Pointeur grossier 390 px', 44);
     await page.screenshot({ path: resolve(out, 'grossier-defaut.png') });
-    await activate(button('Réglages')); await audit('Réglages simples pointeur grossier', 44);
+    await activate(button('Inspecteur')); await audit('Réglages simples pointeur grossier', 44);
     await openExpert(); await audit('Expert pointeur grossier', 44);
     await page.screenshot({ path: resolve(out, 'grossier-expert.png') });
     check('Cibles 44 px sur pointeur grossier émulé, studio et Expert');
@@ -328,7 +350,7 @@ try {
     const fallbackPage = await refused.newPage(); await fallbackPage.goto(`${base}?preset=torche&tier=S`);
     await fallbackPage.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready', null, { timeout: 120000 });
     const studioPage = page; page = fallbackPage;
-    await activate(button('Réglages'));
+    await activate(button('Inspecteur'));
     await activate(button('Expert'));
     await page.getByText('Réglages indisponibles.', { exact: true }).waitFor();
     assert.equal(await page.locator('#expert-drawer').evaluate((el) => el.matches('dialog:modal')), true);

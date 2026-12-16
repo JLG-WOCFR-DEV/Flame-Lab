@@ -10,12 +10,14 @@ const PRESETS = ALL_PRESETS.filter((p) => !TSL_ONLY_PRESETS.has(p.id));
 import { DEFAULT_RENDER } from '../../src/core/render/flameShading.ts';
 import { estimateBrushPower, withoutFuelProfile } from '../../src/core/sim/emitters.ts';
 import { BUCHE } from '../../src/core/props/buche.ts';
+import { placeCapsuleProp } from '../../src/core/props/placeProp.ts';
 const root = new URL('../../', import.meta.url);
 const read = p => readFileSync(new URL(p, root), 'utf8');
 const source = read('src/core/FlameCore.ts');
 const compile = s => stripTypeScriptTypes(s);
 // C55: authored prop models are module data; pass them like FlameCore's PROP_MODELS.
-const createProp = new Function('THREE', compile(source.slice(source.indexOf('function createPropMesh('))) + '\nreturn createPropMesh;')(THREE);
+// C170: the capsule pose is shared with the aim (placeProp.ts) and passed in like THREE.
+const createProp = new Function('THREE', 'placeCapsuleProp', compile(source.slice(source.indexOf('function createPropMesh('))) + '\nreturn createPropMesh;')(THREE, placeCapsuleProp);
 const MODELS = { buche: BUCHE };
 const update = source.slice(source.indexOf('  private updateFireLight():'), source.indexOf('\n}\n\nfunction createPropMesh'));
 const Probe = new Function('THREE', 'estimateBrushPower', compile(`class Probe {${update}}`) + '\nreturn Probe;')(THREE, estimateBrushPower);

@@ -3,6 +3,9 @@ import { STEAM_LIFETIME, type SteamPuff, type FlameBrush } from '../sim/emitters
 
 const count = 200;
 
+/** Height of the rose above the target, as a fraction of the domain height (C170: the pour starts there). */
+export const SPRAY_ROSE_HEIGHT = 0.31;
+
 /** In the local frame the perforated rose sits above the target, facing down. */
 export function fillWaterSpray(vertices: Float32Array, brush: FlameBrush, height: number, time: number) {
   for (let i=0; i<count; i++) {
@@ -14,7 +17,7 @@ export function fillWaterSpray(vertices: Float32Array, brush: FlameBrush, height
       const u = Math.min(1,t+tip*0.024);
       const spread = radius * (0.026 + 0.059*u);
       vertices[at+tip*3] = brush.a[0]+height*spread*Math.cos(angle);
-      vertices[at+tip*3+1] = brush.a[1]+height*0.31*(1-0.26*u-0.74*u*u);
+      vertices[at+tip*3+1] = brush.a[1]+height*SPRAY_ROSE_HEIGHT*(1-0.26*u-0.74*u*u);
       vertices[at+tip*3+2] = brush.a[2]+height*spread*Math.sin(angle);
     }
   }
@@ -65,7 +68,7 @@ export function createWaterSpray() {
   const positions=waterSprayVertices(), drop=new Object3D(), direction=new Vector3();
   mesh.addEventListener('dispose',()=>{can.dispose(); mesh.geometry.dispose(); mesh.material.dispose();});
   return {mesh,update(brush: FlameBrush,h:number,time:number) {
-    pivot.position.set(brush.a[0],brush.a[1]+h*0.31,brush.a[2]);
+    pivot.position.set(brush.a[0],brush.a[1]+h*SPRAY_ROSE_HEIGHT,brush.a[2]);
     pivot.scale.setScalar(h);
     pivot.rotation.y=Math.atan2(-brush.direction[0],-brush.direction[2]);
     can.group.rotation.z=-0.24*Math.min(1,brush.strength/14);

@@ -18,6 +18,7 @@ import type { SpellAim, SpellId } from '../spells/grimoire.ts';
 import type { SpellBookState, SpellCastResult } from '../spells/book.ts';
 import type { MetalShape, PaddlePose, ScenePaddle } from '../ScenePaddle.ts';
 import type { PreparedFuel } from '../obstacles/contracts.ts';
+import type { SurfacePick, WaterAim } from '../pick/surfacePick.ts';
 
 /** 0 render, 1 heat, 2 soot, 3 fuel, 4 combustion, 5 flow speed, 6 vortices, 7 pressure. */
 export type FieldView = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -250,6 +251,14 @@ export interface FlameEngine {
   readonly effectiveWind?: [number, number, number];
   setFlow(patch: Partial<FlowParams>): void;
   pickWorld(ndcX: number, ndcY: number, water?: boolean, bellows?: boolean): Vec3 | null;
+  /** C170.1: first drawn surface under a viewport position; optional (TSL core), pickWorld stays for the others. */
+  pickSurface?(ndcX: number, ndcY: number): SurfacePick | null;
+  /** C170: water aim on the drawn surfaces and the first contact of the pour; null when there is nothing to wet. */
+  pickWater?(ndcX: number, ndcY: number): WaterAim | null;
+  /** C170.1: revision of the built scene, carried by every SurfacePick. */
+  readonly surfaceRevision?: number;
+  /** C170: true when pickWater applies to this recipe; otherwise pickWorld keeps the aim. */
+  readonly waterAimsAtSurfaces?: boolean;
   /** C66: view parameters of a first-person recipe, null otherwise; absent on wasm (orbit only). */
   readonly firstPerson?: Readonly<FirstPersonParams> | null;
   /** C66: first-person view input; ignored by orbiting recipes. */

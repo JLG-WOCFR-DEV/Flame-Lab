@@ -186,6 +186,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [F00](refonte/journal/F00.md) — Base remise en état : Clippy 1.100.1, références C37 de Bois et Torche refaites sous Three.js r188.
 - [F01](refonte/journal/F01.md) — Essai de la feuille de papier jetée au feu (`?papier=on`), conservée par l’utilisateur après deux itérations.
 - [C169](refonte/journal/C169.md) — C169.0 : point de départ du studio figé sous horloge contrôlée ; sauts d’image de 39 px (bureau) et 67 px (mobile) à l’avis de noyade ; nettoyage léger : sauts à 0 px, inspecteur fermé au choix d’un outil.
+- [C170](refonte/journal/C170.md) — l’arrosoir vise la surface dessinée : empreinte de la dose avant appui, 0 px entre pointeur et point visé, croix et aucun versement sans surface ; trajet du jet (C170.3) non refait.
 - [Feuille de route C132–C165](refonte/FEUILLE_DE_ROUTE_TOUT_2026_12_02.md) — Studio natif Rust/wgpu dans GPUI et effets visuels, trois vagues.
 - [C125](refonte/journal/C125.md) — Le feu éclaire son décor : champ de lumière GPU lu par les matériaux de la scène.
 - [C124](refonte/journal/C124.md) — Spectacle en temps simulé.

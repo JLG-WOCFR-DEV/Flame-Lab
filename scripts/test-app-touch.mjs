@@ -41,6 +41,7 @@ function setup(tool, enabled = true) {
   const window = surface(), document = surface();
   const cleanup = runInNewContext(`(${code.slice(effect.start, effect.end)})`, {
     canvasRef: { current: canvas }, coreRef: { current: core }, tool, ready: true, enabled, Vector3, window, document,
+    URLSearchParams, location: { search: "" },
   })();
   const step = (substeps) => { for (const callback of metrics) callback({ substeps }); };
   return { canvas, core, window, document, inputs, captures, metrics, cleanup, step };

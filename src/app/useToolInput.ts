@@ -2,6 +2,7 @@ import { useEffect, type RefObject } from 'react';
 import { Vector3 } from 'three/webgpu';
 import type { FlameEngine, ToolAim } from '../core/engine/FlameEngine.ts';
 import type { ToolId } from '../core/tools.ts';
+import { createWaterAimMarker } from './waterAimMarker.ts';
 
 /**
  * Pointer ownership + keyboard aiming. The core alone advances tool sessions. C66: first-person recipes use useFirstPersonInput.
@@ -22,8 +23,33 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
     core.setToolInput(null);
     core.controls.enabled = true;
     if (tool === 'none') core.controls.listenToKeyEvents(canvas);
+    // C170: the watering can aims at the drawn surface and shows where the pour lands.
+    // ?visee=plan restores the former aim (vertical plane through the target, no footprint).
+    const planeAim = new URLSearchParams(location.search).get('visee') === 'plan';
+    const water = tool === 'eau' && !planeAim && core.pickWater && canvas.parentElement ? createWaterAimMarker(canvas.parentElement) : null;
+    // Recipes without wood to wet (torch, candle, lance…) keep the former aim, read at each
+    // aim because a recipe change does not always restart this effect.
+    const onSurfaces = () => Boolean(water && core.pickWater && core.waterAimsAtSurfaces);
+    const preview = () => {
+      if (!water || !core.pickWater) return null;
+      if (!onSurfaces()) { water.hide(); return null; }
+      const rect = canvas.getBoundingClientRect();
+      const result = core.pickWater(ndc.x, ndc.y);
+      if (result) water.update(result, core.camera, rect);
+      else water.none((ndc.x + 1) / 2 * rect.width, (1 - ndc.y) / 2 * rect.height);
+      return result;
+    };
     const aim = (active: boolean) => {
-      const point = core.pickWorld(ndc.x, ndc.y, tool === 'eau', tool === 'souffle');
+      let point = null;
+      if (onSurfaces()) {
+        const result = preview();
+        // No surface to wet: an ongoing pour stops instead of folding onto the grid boundary.
+        if (!result) {
+          if (lastAim?.active) { lastAim = { ...lastAim, active: false }; core.setToolInput(lastAim); }
+          return;
+        }
+        point = result.impact.point;
+      } else point = core.pickWorld(ndc.x, ndc.y, tool === 'eau', tool === 'souffle');
       if (!point) return;
       core.camera.getWorldDirection(forward);
       lastAim = { tool, active, point, cameraForward: [forward.x, forward.y, forward.z] };
@@ -73,12 +99,17 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       }
     };
     const move = (event: PointerEvent) => {
+      // C170.2: hovering with the watering can previews the footprint without pouring.
+      if (pointer === null && water && event.pointerType !== 'touch') { position(event); preview(); return; }
       if (event.pointerId !== pointer) return;
       if (event.pointerType === 'touch') event.preventDefault();
       position(event);
       aim(true);
     };
     const up = (event: PointerEvent) => { if (event.pointerId === pointer) releasePointer(); };
+    const leave = (event: PointerEvent) => { if (pointer === null && event.pointerType !== 'touch') water?.hide(); };
+    // Zoom, pan or orbit moves the footprint with the scene; a held pour follows it.
+    const cameraMoved = () => { if (water?.visible()) { if (pointer !== null || keyHeld) aim(true); else preview(); } };
     const cancel = (event: PointerEvent) => { if (event.pointerId === pointer) release(); };
     const contextMenu = (event: Event) => event.preventDefault();
     const keydown = (event: KeyboardEvent) => {
@@ -128,6 +159,8 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
     indicator?.style.setProperty('top', '50%');
     canvas.addEventListener('pointerdown', down, true);
     canvas.addEventListener('pointermove', move);
+    canvas.addEventListener('pointerleave', leave);
+    if (water) core.controls.addEventListener('change', cameraMoved);
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', cancel);
     canvas.addEventListener('lostpointercapture', cancel);
@@ -141,6 +174,9 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       release();
       canvas.removeEventListener('pointerdown', down, true);
       canvas.removeEventListener('pointermove', move);
+      canvas.removeEventListener('pointerleave', leave);
+      if (water) core.controls.removeEventListener('change', cameraMoved);
+      water?.dispose();
       canvas.removeEventListener('pointerup', up);
       canvas.removeEventListener('pointercancel', cancel);
       canvas.removeEventListener('lostpointercapture', cancel);

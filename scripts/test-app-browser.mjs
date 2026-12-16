@@ -86,13 +86,21 @@ try {
     assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setTier', 'warmup', 'warmed', 'start']);
   }
   report.checks.push('Tiers S/M: stop → setTier → warmup → decor → start once before ready');
+  // C170: the watering can only pours on a drawn surface, so it aims at the front log's middle.
+  const frontLog = () => page.evaluate(() => {
+    const core = window.__FLAME_CORE__, rect = core.renderer.domElement.getBoundingClientRect();
+    const solid = core.preset.solids[0];
+    const v = core.camera.position.clone().set(...solid.a.map((a, i) => (a + solid.b[i]) / 2)).project(core.camera);
+    return { ndc: [v.x, v.y], x: rect.left + (v.x + 1) / 2 * rect.width, y: rect.top + (1 - v.y) / 2 * rect.height };
+  });
   const tools = ['none', 'lance', 'souffle', 'eau', 'etincelle', 'explosion', 'gaz'];
   for (let index = 0; index < tools.length; index += 1) {
     await page.locator('canvas').focus();
     await page.keyboard.press(String(index + 1));
-    await page.mouse.move(640, 390);
+    const at = tools[index] === 'eau' ? await frontLog() : { x: 640, y: 390 };
+    await page.mouse.move(at.x, at.y);
     await page.mouse.down();
-    await page.mouse.move(655, 380);
+    await page.mouse.move(at.x + (tools[index] === 'eau' ? 3 : 15), at.y - (tools[index] === 'eau' ? 1 : 10));
     await page.mouse.up();
     const last = await page.evaluate(() => window.appInputs.at(-1));
     if (index === 0) assert.equal(last, null);
@@ -104,7 +112,12 @@ try {
   }
   await page.locator('canvas').focus();
   await page.keyboard.press('4');
-  await page.keyboard.press('ArrowUp');
+  {
+    // The keyboard aim starts at the centre and moves by 0.05 in NDC: walk it onto the front log.
+    const { ndc } = await frontLog();
+    for (let i = 0; i < Math.round(Math.abs(ndc[0]) / 0.05); i += 1) await page.keyboard.press(ndc[0] < 0 ? 'ArrowLeft' : 'ArrowRight');
+    for (let i = 0; i < Math.round(Math.abs(ndc[1]) / 0.05); i += 1) await page.keyboard.press(ndc[1] < 0 ? 'ArrowDown' : 'ArrowUp');
+  }
   await page.keyboard.down('Space');
   assert.equal(await page.evaluate(() => window.appInputs.at(-1).active), true);
   await page.keyboard.up('Space');

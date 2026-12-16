@@ -15,7 +15,7 @@ import {
 import { createPaddleHeat } from './render/heatedMetal.ts';
 import { createCoalBed } from './render/coalBed.ts';
 import { PaddleRunoff } from './paddleRunoff.ts';
-import { createRunoffMesh, createFireSteam, createWaterSpray } from './render/waterSpray.ts';
+import { createRunoffMesh, createFireSteam, createWaterSpray, SPRAY_ROSE_HEIGHT } from './render/waterSpray.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
@@ -37,6 +37,8 @@ import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from '
 import { DEFAULT_DECOR_LIGHT, DEFAULT_HEAT_HAZE, getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
 import { ScenePaddle, type MetalShape, type PaddlePose } from './ScenePaddle.ts';
 import { BUCHE, type PropModel } from './props/buche.ts';
+import { placeCapsuleProp } from './props/placeProp.ts';
+import { SurfacePicker, type SurfacePick, type WaterAim } from './pick/surfacePick.ts';
 import { DEFAULT_RENDER, type FlameRenderParams } from './render/flameShading.ts';
 import type { CombustionParams } from './sim/combustion.ts';
 import type { FlowParams } from './sim/FlameSolver.ts';
@@ -46,7 +48,7 @@ import { createSpellSpace, type SpellAim, type SpellId } from './spells/grimoire
 import { createSpellBook, scoreOccupancy, type SpellBook, type SpellBookState, type SpellCastResult } from './spells/book.ts';
 import {
   carriedAim, carriedNozzle, createCarriedSession, createFirstPersonSpace, eyeClearance, moveEye, viewBasis,
-  createToolSession, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
+  createToolSession, WATER_BRUSH, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
 } from './tools.ts';
 import { BRASIER_60_POLICY, createQualityState, rearmQualityRetries, resetQualityTiming, updateQuality, withOctaveCeiling, type QualityBounds, type QualityState } from './quality.ts';
 import { RENDER_PROFILES, isRenderProfileId, resolveProfileRenderPatch, type RenderProfileId } from './renderProfiles.ts';
@@ -253,6 +255,9 @@ export class FlameCore implements FlameEngine {
   private pickNdc?: THREE.Vector2;
   private pickNormal?: THREE.Vector3;
   private pickPlane?: THREE.Plane;
+  /** C170.1: CPU copy of the drawn props for the aim, rebuilt lazily after each build. */
+  private surfacePicker?: SurfacePicker;
+  private sceneRevision = 0;
   private pickHit?: THREE.Vector3;
   private pickMax?: THREE.Vector3;
 
@@ -489,6 +494,8 @@ export class FlameCore implements FlameEngine {
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.coalBed?.dispose();
+    this.surfacePicker?.dispose();
+    this.surfacePicker = undefined;
     this.fireSteam?.dispose();
     this.waterSpray?.mesh.dispose();
     this.dropFlowArrows();
@@ -1407,6 +1414,70 @@ export class FlameCore implements FlameEngine {
     return [hit.x, hit.y, hit.z];
   }
 
+  /** C170.1: revision of the built scene; a pick from another revision is stale. */
+  get surfaceRevision(): number { return this.sceneRevision; }
+
+  /**
+   * C170: recipes with wood to wet (logs, burning props, the Brasier bed, the
+   * palette) aim water at their surfaces; the others keep the historical aim
+   * of pickWorld, so a torch or a candle flame can still be doused.
+   */
+  get waterAimsAtSurfaces(): boolean {
+    return Boolean(this.scenePaddle) || this.preset.brushes[0]?.id === 'nappe'
+      || this.preset.props.some((prop) => prop.model === 'buche' || prop.solid.combustible);
+  }
+
+  private surfaces(): SurfacePicker {
+    if (!this.surfacePicker) {
+      const { min, size } = this.solver.bounds;
+      this.surfacePicker = new SurfacePicker(this.preset.props.map((prop) => ({ solid: prop.solid, model: prop.model })),
+        { y: min.y, min: [min.x, min.y, min.z], max: [min.x + size.x, min.y + size.y, min.z + size.z] }, this.sceneRevision);
+    }
+    return this.surfacePicker;
+  }
+
+  /**
+   * C170.1: first drawn surface under a viewport position (wood, other props,
+   * floor of the domain), or null when the ray leaves the domain without one.
+   */
+  pickSurface(ndcX: number, ndcY: number): SurfacePick | null {
+    const raycaster = (this.pickRaycaster ??= new THREE.Raycaster());
+    raycaster.setFromCamera((this.pickNdc ??= new THREE.Vector2()).set(ndcX, ndcY), this.camera);
+    const { origin, direction } = raycaster.ray;
+    return this.surfaces().pick([origin.x, origin.y, origin.z], [direction.x, direction.y, direction.z]);
+  }
+
+  /**
+   * C170: water aim. The palette blade and the Brasier bed keep their own
+   * surfaces; elsewhere the drawn surface under the pointer, then the first
+   * contact of a pour from the rose above it. Null: nothing to wet.
+   */
+  pickWater(ndcX: number, ndcY: number): WaterAim | null {
+    const height = this.preset.worldHeight;
+    const radius = height * WATER_BRUSH.radius;
+    const raycaster = (this.pickRaycaster ??= new THREE.Raycaster());
+    raycaster.setFromCamera((this.pickNdc ??= new THREE.Vector2()).set(ndcX, ndcY), this.camera);
+    const { origin, direction } = raycaster.ray;
+    const flat = (id: string, kind: SurfacePick['kind'], point: THREE.Vector3, normal: Vec3): WaterAim => {
+      const pick: SurfacePick = { id, kind, point: [point.x, point.y, point.z], local: [point.x, point.y, point.z], normal,
+        distance: point.distanceTo(origin), revision: this.sceneRevision };
+      return { aim: pick, impact: pick, blocked: false, radius };
+    };
+    if (this.scenePaddle) {
+      const blade = raycaster.intersectObject(this.scenePaddle.mesh.children[0], false)[0];
+      if (blade) return flat('palette', 'obstacle', blade.point, [0, 1, 0]);
+    }
+    const bed = this.preset.brushes[0];
+    if (bed?.id === 'nappe' && Math.abs(direction.y) > 1e-9) {
+      const t = (bed.a[1] - origin.y) / direction.y;
+      const point = origin.clone().addScaledVector(direction, t);
+      if (t >= 0 && Math.abs(point.x - bed.a[0]) <= bed.b[0] && Math.abs(point.z - bed.a[2]) <= bed.b[2]) return flat('nappe', 'bois', point, [0, 1, 0]);
+    }
+    const surfaces = this.surfaces();
+    const aim = surfaces.pick([origin.x, origin.y, origin.z], [direction.x, direction.y, direction.z]);
+    return aim ? surfaces.pour(aim, height * SPRAY_ROSE_HEIGHT, radius) : null;
+  }
+
   // ---------------------------------------------------------------------------
   // Internals
   // ---------------------------------------------------------------------------
@@ -1435,6 +1506,10 @@ export class FlameCore implements FlameEngine {
     this.scenePaddle = null;
     this.wetFuel = undefined;
     this.coalBed?.dispose();
+    // C170.1: a rebuilt scene invalidates every earlier aim.
+    this.surfacePicker?.dispose();
+    this.surfacePicker = undefined;
+    this.sceneRevision += 1;
     this.coalBed = preset.id === 'brasier' ? createCoalBed(preset.brushes[0]) : undefined;
     if (this.coalBed) {
       this.coalBed.update(undefined,0);
@@ -2059,17 +2134,13 @@ function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number, 
     emissiveIntensity: emissiveHeat,
   });
   if (solid.shape === 'capsule') {
-    const a = new THREE.Vector3(...solid.a);
-    const b = new THREE.Vector3(...solid.b);
-    const length = a.distanceTo(b);
+    const length = Math.hypot(solid.b[0] - solid.a[0], solid.b[1] - solid.a[1], solid.b[2] - solid.a[2]);
     const mesh = new THREE.Mesh(model ? modelGeometry(model) : new THREE.CapsuleGeometry(solid.radius, length, 8, 24), material);
-    mesh.position.copy(a).add(b).multiplyScalar(0.5);
-    if (length > 1e-6) mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    // C55: unit log (radius 1, half-length 1 on +Y); its sawn ends stay inside the capsule caps.
+    // C170: the aim (surfacePick) places its copy with the same function.
+    placeCapsuleProp(mesh, solid, Boolean(model));
     if (model) {
-      // C55: unit log (radius 1, half-length 1 on +Y); its sawn ends stay inside the capsule caps.
       // Vertex colours carry the albedo; a roll derived from the endpoints varies the three instances.
-      mesh.scale.set(solid.radius, (length + solid.radius) / 2, solid.radius);
-      mesh.rotateY((a.x * 13.7 + a.z * 7.3 + b.y * 3.1) % (2 * Math.PI));
       material.color.set(0xffffff);
       material.roughness = 0.95;
       material.vertexColors = true;

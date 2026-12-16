@@ -105,10 +105,17 @@ try {
 
   await page.getByRole('button', { name: /^Arrosoir/ }).tap();
   const beforeTool = await pose();
-  await touch('touchStart', [[1, 180, 350]]);
+  // C170: water pours only on a drawn surface; the finger lands on the front log, then slides along it.
+  const along = (t) => page.evaluate((t) => {
+    const core = window.__FLAME_CORE__, rect = core.renderer.domElement.getBoundingClientRect();
+    const { a, b } = core.preset.solids[0];
+    const v = core.camera.position.clone().set(...a.map((q, i) => q + (b[i] - q) * t)).project(core.camera);
+    return [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];
+  }, t);
+  await touch('touchStart', [[1, ...await along(0.3)]]);
   await page.waitForFunction(() => c20.inputs.at(-1)?.tool === 'eau' && c20.inputs.at(-1).active);
   const aim = await page.evaluate(() => c20.inputs.at(-1).point);
-  await touch('touchMove', [[1, 230, 390]]);
+  await touch('touchMove', [[1, ...await along(0.7)]]);
   assert.notDeepEqual(await page.evaluate(() => c20.inputs.at(-1).point), aim);
   await page.waitForTimeout(150);
   assert.equal(await page.evaluate(() => c20.inputs.at(-1).active), true, 'stationary finger stays held');

@@ -35,6 +35,9 @@
 import { DEFAULT_BRUSH, MAX_BRUSHES, brushSignedDistance, createBrush, type FlameBrush, type Vec3 } from './sim/emitters.ts';
 import type { SolidShape } from './sim/solids.ts';
 
+/** Watering can capsule, as fractions of the domain height (C170: the aim preview uses the same radius). */
+export const WATER_BRUSH = { radius: 0.087, softness: 0.035, rise: 0.065 } as const;
+
 /** `porte` (C66) is the carried flamethrower of first-person recipes; it is not in TOOLS. */
 export type ToolId = 'none' | 'lance' | 'souffle' | 'eau' | 'etincelle' | 'explosion' | 'gaz' | 'porte';
 
@@ -209,8 +212,8 @@ class ToolBrushBuffer {
         const b = this.next('outil-eau', point);
         b.kind = 'quench'; b.shape = 'capsule';
         copyInto(b.b,point);
-        b.b[1] += h * 0.065;
-        b.radius = h * 0.087; b.softness = h * 0.035;
+        b.b[1] += h * WATER_BRUSH.rise;
+        b.radius = h * WATER_BRUSH.radius; b.softness = h * WATER_BRUSH.softness;
         copyInto(b.direction,forward);
         b.strength = 14;
         break;

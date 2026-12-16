@@ -156,7 +156,7 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   const play = (wanted: boolean) => { if (ready && paused === wanted) { onTogglePause(); setMessage(''); } };
   return <aside className="scene-actions" aria-label="Actions de la scène">
     <p ref={status} className={`action-notice${statusMessage === runState ? ' action-notice--routine' : ''}`} role="status" aria-live="polite" aria-atomic="true" tabIndex={-1}>{statusMessage}</p>
-    {canSpeed && <div className="speed-area" ref={speedArea}><label id="speed-strip" className={`speed-strip surface${speedOpen ? ' is-open' : ''}`} title="Vitesse de la simulation (ralenti ou accéléré)">
+    {canSpeed && <div className="speed-area" ref={speedArea}><label id="speed-strip" data-framing-anchor className={`speed-strip surface${speedOpen ? ' is-open' : ''}`} title="Vitesse de la simulation (ralenti ou accéléré)">
       <Icon name="gauge" size={16} /><span className="sr-only">Vitesse de la simulation</span>
       <input type="range" min={0} max={SPEEDS.length - 1} step={1} disabled={!ready} value={Math.max(0, SPEEDS.indexOf(speed as typeof SPEEDS[number]))}
         aria-valuetext={`×${formatSpeed(speed)}`} onChange={event => { setBullet(null); setSpeed(SPEEDS[Number(event.currentTarget.value)] ?? 1); }} />
@@ -166,7 +166,7 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
         <Icon name="orbit" size={15} /><span>Figer et tourner</span>
       </button>}
     </label></div>}
-    <div className="action-bar" role="group" aria-label="Lecture et actions de scène">
+    <div className="action-bar" data-framing-anchor role="group" aria-label="Lecture et actions de scène">
       <HistoryButton kind="undo" ready={ready} enabled={history.canUndo} label={history.undoLabel} onClick={onUndo} />
       <HistoryButton kind="redo" ready={ready} enabled={history.canRedo} label={history.redoLabel} onClick={onRedo} />
       <span className="action-gap" aria-hidden="true" />

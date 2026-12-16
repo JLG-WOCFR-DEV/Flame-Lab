@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DomainGrid } from './DomainGrid.tsx';
 import { KeyboardHelp } from './KeyboardHelp.tsx';
 import { GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
@@ -24,6 +24,9 @@ import type { AmbienceId, WeatherId } from '../core/render/ambience.ts';
 import type { FieldView } from '../core/engine/FlameEngine.ts';
 
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
+
+/** C169: how long the first-use tool hint stays visible (wall time, UI only). */
+const TOOL_HINT_MS = 4000;
 
 export function AppShell() {
   const { saveToolSettings, toolRadii, toolSelection, gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
@@ -67,6 +70,18 @@ export function AppShell() {
     : firstPerson ? 'Clavier : 1–8 · flèches ou ZQSD pour marcher · Espace pour agir · V veilleuse'
     : 'Clavier : 1–7 · G sorts · Tab vers la scène · flèches pour viser · Espace pour agir';
   const resetRecipe = () => { void rebuild(presetId, tier, true); };
+  // C169: the tool help is no longer permanent text. It shows briefly the first time each tool is
+  // chosen in the session and otherwise stays for screen readers only (#viewport-help).
+  const [toolHint, setToolHint] = useState(false);
+  const hintedTools = useRef(new Set<string>());
+  useEffect(() => {
+    if (toolSelection === 0 || tool === 'none' || hintedTools.current.has(tool)) return;
+    hintedTools.current.add(tool);
+    setToolHint(true);
+    const timer = setTimeout(() => setToolHint(false), TOOL_HINT_MS);
+    return () => clearTimeout(timer);
+    // Keyed on the selection counter: a tool restored from a document shows no hint.
+  }, [toolSelection]);
   const spectacle = spectacleAvailable ? { active: Boolean(spectacleCue), toggle: toggleSpectacle } : undefined;
   return <main className="studio" data-phase={phase} data-cinema={cinema || undefined}>
     <a className="skip-link" href="#flame-viewport" onClick={(event) => { event.preventDefault(); canvasRef.current?.focus(); }}>Aller à la scène</a>
@@ -150,14 +165,14 @@ export function AppShell() {
     </div>
     {hud.suggestedTier && ready && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
     <div className="studio-bottom" ref={bottomRef} data-spectacle={Boolean(spectacleCue) || undefined}>
-      <p id="viewport-help" className={`tool-help${tool === 'none' && !floorMode && !movingPaddle && !grimoireOpen && !firstPerson ? ' tool-help--idle' : ''}`}>{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
+      <p id="viewport-help" className={`tool-help${toolHint && tool !== 'none' && !grimoireOpen && !movingPaddle ? ' tool-help--hint' : ''}`}>{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
       <p className="spectacle-status" role="status" aria-atomic="true">{spectacleCue && `${paused ? 'En pause · ' : ''}${spectacleCue}`}</p>
       {!preset.show && <WetFireNotice soaked={hud.soaked} preset={presetId} tool={tool} disabled={!ready} onDry={() => coreRef.current?.resetSimulation()} />}
       <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} exportMount={exportMount}
         history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} />
       {presetId === 'explosion' && ready && <button type="button" className="detonate-cta" aria-keyshortcuts="X" onClick={detonate}>Détoner <kbd>X</kbd></button>}
       {ready && typeof core?.paperSheets === 'number' && <button type="button" className="detonate-cta" onClick={() => coreRef.current?.throwPaper?.()}>Jeter une feuille</button>}
-      <div className="bottom-row">
+      <div className="bottom-row" data-framing-anchor>
         <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson} spectacle={spectacle}
           pyro={core?.detonate && !firstPerson ? { open: pyroOpen, onToggle: () => { setPyroOpen(!pyroOpen); if (!pyroOpen) closeWorkshop(); } } : null}
           workshop={core?.pourFuel && !firstPerson ? { open: workshopOpen, onToggle: () => { if (workshopOpen) closeWorkshop(); else { setWorkshopOpen(true); setPyroOpen(false); } } } : null}

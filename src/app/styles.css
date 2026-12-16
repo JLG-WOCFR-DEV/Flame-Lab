@@ -488,7 +488,13 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 .wet-fire-notice p { margin: 0; padding: 8px 14px; border-radius: 16px; font-size: 12px; line-height: 1.4; color: #f1e4d6; background: var(--glass-strong); border: 1px solid var(--glass-edge); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
 .wet-fire-notice strong { color: #9fd0ff; }
 .wet-fire-notice button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 14px; font-size: 12px; }
-@media (max-width: 640px) { .wet-fire-notice { flex-direction: column; align-items: stretch; } }
+/* C169 : sur téléphone, l'avis tient sur une ligne (titre et bouton) pour ne pas couvrir le bois ;
+   l'explication reste lue par les lecteurs d'écran. */
+@media (max-width: 640px) {
+  .wet-fire-notice { justify-content: center; }
+  .wet-fire-notice p { padding: 6px 12px; }
+  .wet-fire-body { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 
 /* Field views: tiles with their palette, contrast, on-scene legend. */
 .field-views { position: relative; }
@@ -603,7 +609,6 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 .studio-bottom .action-bar > .speed-key { display: none; }
 @media (max-width: 640px) {
   /* Téléphone : bas d'écran en deux rangées au lieu de cinq. */
-  .tool-help--idle, .studio-bottom .action-notice--routine { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .studio-bottom .action-bar > :is(.play-action, .pause-action)[aria-pressed="true"] { display: none; }
   /* Une seule rangée : le pas à pas (outil de mise au point) reste sur grand écran. */
   .studio-bottom .action-bar > .step-action { display: none; }
@@ -663,3 +668,7 @@ canvas.is-pouring { cursor: crosshair; }
 .cinema-look { display: grid; gap: 2px; width: 100%; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgb(255 255 255 / 5%); text-align: left; font-size: 12.5px; font-weight: 600; }
 .cinema-look small { color: var(--muted); font-size: 10.5px; font-weight: 400; }
 .cinema-look.is-on { background: rgb(255 180 90 / 16%); box-shadow: inset 0 0 0 1px rgb(255 180 90 / 50%); }
+
+/* C169 : plus de texte permanent en bas. L'aide de l'outil n'apparaît qu'à son premier choix ;
+   l'état « Simulation en cours » reste annoncé aux lecteurs d'écran sans être affiché. */
+.tool-help:not(.tool-help--hint), .studio-bottom .action-notice--routine { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

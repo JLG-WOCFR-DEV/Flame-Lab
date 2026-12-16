@@ -19,7 +19,7 @@ export function WetFireNotice({ soaked, preset, tool, disabled, onDry }: {
   const message = wetFireMessage(soaked, preset, tool);
   return <div className="wet-fire-notice" role="status" aria-live="polite" aria-atomic="true">
     {message && <>
-      <p><strong>{message.title}.</strong> {message.body}</p>
+      <p><strong>{message.title}.</strong> <span className="wet-fire-body">{message.body}</span></p>
       <button type="button" className="surface" disabled={disabled} onClick={onDry}>Sécher et rallumer</button>
     </>}
   </div>;

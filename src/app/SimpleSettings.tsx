@@ -84,10 +84,9 @@ export function SimpleSettings({ toolSelection, toolPanel, windPanel, wireContro
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<InspectorSection>('Flamme');
   useEffect(() => {
-    if (toolSelection > 0) {
-      setSection('Outil');
-      setOpen(true);
-    }
+    // C169: choosing a tool prepares its options without opening the inspector;
+    // opening it stays a deliberate second action.
+    if (toolSelection > 0) setSection('Outil');
   }, [toolSelection]);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);

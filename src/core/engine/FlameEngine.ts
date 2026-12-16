@@ -62,6 +62,12 @@ export interface FlameCoreOptions {
    * Absent or 'off': the uniform rise of before. Other engines ignore it.
    */
   detailFlow?: 'off' | 'on';
+  /**
+   * C170.3: how the water is drawn (`?jet=`, see engine/select.ts). Absent: `bec`,
+   * a spout entering from the side; `seul`, the water alone; `arrosoir`, the can
+   * above the aim and its vertical pour of C170. Other engines ignore it.
+   */
+  waterJet?: 'bec' | 'seul' | 'arrosoir';
   /** F01 trial: paper thrown in the Bois fire (`?papier=on`, see engine/select.ts). Other engines ignore it. */
   paper?: 'on';
   /** Cancels initialization too; partially created resources are released. */

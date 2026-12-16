@@ -1,6 +1,6 @@
 import type { FlameEngine, FlameCoreOptions } from '../core/engine/FlameEngine.ts';
 import { validateSceneDocument } from '../core/persistence/sceneDocument.ts';
-import { requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedHeatHaze, requestedPaper } from '../core/engine/select.ts';
+import { requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedHeatHaze, requestedPaper, requestedWaterJet } from '../core/engine/select.ts';
 import { requestedStudioEngine, studioEngineForProfile } from './studioProfiles.ts';
 import { hasScenePositions, preparePlacedRecipe } from './placedRecipe.ts';
 import { DEFAULT_DOMAIN_STEPS } from '../core/sim/gridSpec.ts';
@@ -31,6 +31,8 @@ export async function createStudioEngine(options: FlameCoreOptions, document?: i
       renderProfile: options.renderProfile === 'approx' ? 'balanced' : options.renderProfile }),
     ...(fireLight ? { fireLight } : {}), ...(heatHaze ? { heatHaze } : {}),
     ...(detailNoise ? { detailNoise } : {}), ...(detailFlow ? { detailFlow } : {}),
+    // C170.3: `?jet=bec|seul|arrosoir`, likewise.
+    ...(requestedWaterJet(location.search) ? { waterJet: requestedWaterJet(location.search)! } : {}),
     // F01: `?papier=on`, likewise.
     ...(requestedPaper(location.search) ? { paper: 'on' as const } : {}) });
   try {

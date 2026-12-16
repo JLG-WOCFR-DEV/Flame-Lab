@@ -1,5 +1,6 @@
 import { CanvasTexture, Group, Sprite, SpriteMaterial, CylinderGeometry, TorusGeometry, Vector3, Mesh, MeshBasicMaterial, DoubleSide, DynamicDrawUsage, SphereGeometry, InstancedMesh, MeshPhongMaterial, Object3D } from 'three/webgpu';
 import { STEAM_LIFETIME, type SteamPuff, type FlameBrush } from '../sim/emitters.ts';
+import { laneAt, type PourLanes, type PourPlan } from '../pick/pourPath.ts';
 
 const count = 200;
 
@@ -56,6 +57,27 @@ function wateringCan() {
   }};
 }
 
+/** C170.3 A/B: `bec` draws a spout entering from the side of the frame, `seul` the water alone. */
+export type WaterJetStyle = 'bec' | 'seul';
+
+/**
+ * C170.3: the spout of the A option, in metres (not scaled by the domain). Tip at
+ * the origin, the tube running back along +X, rose facing -X.
+ */
+function spoutTube() {
+  const group = new Group();
+  const enamel = new MeshPhongMaterial({color:0x497b74,emissive:0x36564e,shininess:48});
+  const brass = new MeshPhongMaterial({color:0xbd9666,emissive:0x766045,shininess:70});
+  // Long enough to leave the frame in the widest framings of the studio.
+  const tube = new Mesh(new CylinderGeometry(0.010,0.016,4,16),enamel);
+  tube.rotation.z = Math.PI/2; tube.position.x = 2 + 0.012; group.add(tube);
+  const rose = new Mesh(new CylinderGeometry(0.026,0.014,0.024,24),brass);
+  rose.rotation.z = Math.PI/2; group.add(rose);
+  return {group,dispose() {
+    tube.geometry.dispose(); rose.geometry.dispose(); enamel.dispose(); brass.dispose();
+  }};
+}
+
 export function createWaterSpray() {
   const mesh = new InstancedMesh(new SphereGeometry(1,5,3),new MeshPhongMaterial({
     color:0xc2d9df, emissive:0x63777c, transparent:true, opacity:0.72, depthWrite:false,
@@ -63,11 +85,41 @@ export function createWaterSpray() {
   const can = wateringCan();
   const pivot = new Group();
   pivot.add(can.group); mesh.add(pivot);
+  const spout = spoutTube();
+  mesh.add(spout.group);
+  const back = new Vector3(), xAxis = new Vector3(1,0,0);
   mesh.name='Arrosoir'; mesh.frustumCulled=false;
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);
   const positions=waterSprayVertices(), drop=new Object3D(), direction=new Vector3();
-  mesh.addEventListener('dispose',()=>{can.dispose(); mesh.geometry.dispose(); mesh.material.dispose();});
-  return {mesh,update(brush: FlameBrush,h:number,time:number) {
+  mesh.addEventListener('dispose',()=>{can.dispose(); spout.dispose(); mesh.geometry.dispose(); mesh.material.dispose();});
+  return {mesh,
+  /** C170.3: drops along the planned lanes, each cut at its own first contact. */
+  updatePour(plan: PourPlan, lanes: PourLanes, style: WaterJetStyle, time: number) {
+    pivot.visible = false;
+    spout.group.visible = style === 'bec';
+    if (style === 'bec') {
+      spout.group.position.set(...plan.spout);
+      back.set(...plan.edge);
+      spout.group.quaternion.setFromUnitVectors(xAxis,back);
+    }
+    const perLane = Math.floor(count/lanes.ends.length);
+    for(let i=0;i<count;i++){
+      const lane = Math.min(lanes.ends.length-1,Math.floor(i/perLane)), k = i%perLane;
+      const end = lanes.ends[lane];
+      const u = (k/perLane + lane*0.618 + time*2.2) % 1;
+      const t = u*end, tail = Math.min(end,t+0.012);
+      drop.position.set(...laneAt(plan,lanes,lane,t));
+      direction.set(...laneAt(plan,lanes,lane,tail));
+      const length=direction.distanceTo(drop.position);
+      if (length > 1e-6) drop.lookAt(direction);
+      drop.scale.set(0.0025,0.0025,Math.max(0.0027,length*0.55));
+      drop.updateMatrix(); mesh.setMatrixAt(i,drop.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate=true;
+  },
+  update(brush: FlameBrush,h:number,time:number) {
+    pivot.visible = true;
+    spout.group.visible = false;
     pivot.position.set(brush.a[0],brush.a[1]+h*SPRAY_ROSE_HEIGHT,brush.a[2]);
     pivot.scale.setScalar(h);
     pivot.rotation.y=Math.atan2(-brush.direction[0],-brush.direction[2]);

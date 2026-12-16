@@ -157,6 +157,7 @@
     "studio:depart:browser": "node scripts/refonte/c169-depart.mjs",
     "studio:cadrage:browser": "node scripts/refonte/c169-cadrage.mjs",
     "studio:visee:browser": "node scripts/refonte/c170-visee.mjs",
+    "studio:trajet:browser": "node scripts/refonte/c170-trajet.mjs",
     "pyro-vj:check": "node --test scripts/refonte/c134-pyro-vj.mjs",
     "pyro-vj:browser": "node scripts/refonte/c134-browser.mjs",
     "app:restoration:browser": "node scripts/test-app-scene-restoration-browser.mjs"

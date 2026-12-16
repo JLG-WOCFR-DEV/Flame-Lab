@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { SurfacePicker } from '../src/core/pick/surfacePick.ts';
 import { getPreset } from '../src/core/presets.ts';
+import { planPour, pourLanes, laneAt, POUR } from '../src/core/pick/pourPath.ts';
+import * as THREE from 'three/webgpu';
 
 const bois = getPreset('bois');
 const props = bois.props.map((prop) => ({ solid: prop.solid, model: prop.model }));
@@ -111,5 +113,109 @@ const gap = Math.abs(len(sub(planePoint, eye)) - contact.distance);
 assert.ok(gap > 0.05, `le plan central tombe à ${gap.toFixed(3)} m du bois`);
 checks.push(`contre-épreuve : le plan central de l’ancienne visée tombe à ${(gap * 100).toFixed(1)} cm de la surface visée ; le contrôle de profondeur l’aurait refusé`);
 
-picker.dispose(); placed.dispose();
+// C170.3 — the triangle tree answers like the Three.js raycaster on the same meshes (log model, capsules, boxes).
+{
+  const cabane = getPreset('cabane');
+  let compared = 0;
+  for (const recipe of [bois, cabane]) {
+    const pieces = recipe.props.map((prop) => ({ solid: prop.solid, model: prop.model }));
+    const tree = new SurfacePicker(pieces, null, 1);
+    const meshes = tree.root.children;
+    const raycaster = new THREE.Raycaster();
+    const from = recipe.camera.position;
+    for (let i = 0; i < 400; i += 1) {
+      const to = [Math.sin(i * 1.3) * 0.6, 0.02 + (i % 37) / 37 * 0.6, Math.cos(i * 0.7) * 0.6];
+      const dir = towards(from, to);
+      const mine = tree.pick(from, dir);
+      raycaster.set(new THREE.Vector3(...from), new THREE.Vector3(...dir).normalize());
+      const theirs = raycaster.intersectObjects(meshes, false)[0];
+      assert.equal(Boolean(mine), Boolean(theirs), `rayon ${i} : contact différent de Three.js`);
+      if (!mine) continue;
+      compared++;
+      assert.equal(mine.id, theirs.object.userData.id);
+      assert.ok(Math.abs(mine.distance - theirs.distance) < 1e-5, `distance ${mine.distance} / ${theirs.distance}`);
+    }
+    tree.dispose();
+  }
+  assert.ok(compared > 300, `contacts comparés : ${compared}`);
+  checks.push(`arbre de triangles : mêmes pièces et mêmes distances que Three.js sur ${compared} contacts (Bois, Cabane)`);
+}
+
+// C170.3 — the arc from a visible spout. Recipe camera, 16:10 frame.
+const camera = new THREE.PerspectiveCamera(bois.camera.fov ?? 40, 1.6, 0.01, 50);
+camera.position.set(...eye); camera.lookAt(...bois.camera.target); camera.updateMatrixWorld();
+const projectView = {
+  right: new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).toArray(),
+  project: (p) => new THREE.Vector3(...p).project(camera).toArray(),
+};
+const clearBetween = (pick, a, b) => { const d = sub(b, a); return !pick.pick(a, d, len(d) * 0.999); };
+
+// 12. Arcs onto the logs: they land on the aim, start at a visible spout 30 cm above it and meet nothing on the way.
+const aims = [];
+for (let x = -0.3; x <= 0.3; x += 0.02) for (const y of [0.04, 0.09, 0.16, 0.22]) {
+  const aim = picker.pick(eye, towards(eye, [x, y, 0.05]));
+  if (aim && aim.kind === 'bois') aims.push(aim);
+}
+let landed = 0, visible = 0;
+for (const aim of aims) {
+  const plan = planPour(picker, aim, projectView);
+  assert.deepEqual(plan.path[0], plan.spout);
+  assert.deepEqual(plan.path.at(-1), plan.impact.point);
+  const toEye = sub(eye, plan.spout);
+  assert.ok(dot(plan.edge, toEye) / len(toEye) < 0.4, 'le bec ne part pas vers la caméra');
+  for (let i = 0; i + 1 < plan.path.length - 1; i += 1) assert.ok(clearBetween(picker, plan.path[i], plan.path[i + 1]), 'le trajet ne traverse rien avant son contact');
+  if (plan.blocked) {
+    // Undersides and faces under the crossing log: the water stops higher up, on what overhangs the aim.
+    assert.ok(plan.impact.point[1] > aim.point[1] + 0.005, `eau arrêtée sous le point visé (${aim.id})`);
+    continue;
+  }
+  landed++;
+  assert.deepEqual(plan.impact, aim);
+  assert.ok(Math.abs(plan.spout[1] - aim.point[1] - POUR.rise) < 1e-9 || Math.abs(plan.spout[1] - aim.point[1] - POUR.rise * 1.6) < 1e-9);
+  if (plan.visible) visible++;
+}
+assert.ok(aims.length > 40 && landed / aims.length > 0.85 && visible === landed, `arcs posés ${landed}/${aims.length}, bec visible ${visible}`);
+checks.push(`trajet : ${landed}/${aims.length} visées sur le bois reçoivent l’arc sans rien traverser, bec visible et hors du point visé ; les autres (dessous, sous la bûche croisée) s’arrêtent plus haut, sur ce qui les surplombe`);
+
+// 13. Where the C170 vertical pour was stopped by the upper log, the spout moves and the arc reaches the aim.
+let stopped = 0, reached = 0;
+for (const aim of aims) {
+  if (!picker.pour(aim, 1.8 * 0.31, 0.157).blocked) continue;
+  stopped++;
+  if (!planPour(picker, aim, projectView).blocked) reached++;
+}
+assert.ok(stopped > 0 && reached > 0, `bec déplacé : ${reached}/${stopped}`);
+checks.push(`bec déplacé : ${reached} des ${stopped} visées que la pluie verticale n’atteignait pas sont atteintes`);
+
+// 14. A lid over the whole fire: every arc stops on it, the impact is that contact and the path ends there.
+const lid = [...props, { solid: { shape: 'box', a: [0, 0.3, 0], b: [0.85, 0.02, 0.5] } }];
+const covered = new SurfacePicker(lid, floor, 9);
+const under = covered.pick(eye, towards(eye, [0.15, 0.07, 0.05]));
+assert.ok(under && under.kind === 'bois', 'la bûche reste visible sous le couvercle');
+const lidPlan = planPour(covered, under, projectView);
+assert.equal(lidPlan.blocked, true);
+assert.equal(lidPlan.impact.id, `piece-${props.length}`);
+assert.ok(lidPlan.flightToImpact < lidPlan.flight && Math.abs(lidPlan.path.at(-1)[1] - 0.32) < 1e-3, 'trajet coupé sur le couvercle');
+checks.push('trajet obstrué partout : l’eau s’arrête sur l’obstacle, signalé comme bloqué, trajet coupé à ce contact');
+
+// 15. Drop lanes: none goes on after its first contact, and each ends on a surface (or at the end of its fall).
+const lanePlan = planPour(picker, aims[Math.floor(aims.length / 2)], projectView);
+const lanes = pourLanes(picker, lanePlan, 0.157);
+let ended = 0;
+for (let j = 0; j < lanes.ends.length; j += 1) {
+  const end = lanes.ends[j];
+  for (let k = 0; k < 12; k += 1) assert.ok(clearBetween(picker, laneAt(lanePlan, lanes, j, end * k / 12), laneAt(lanePlan, lanes, j, end * (k + 1) / 12 * 0.995)), `couloir ${j} traverse une surface`);
+  const tail = laneAt(lanePlan, lanes, j, end * 0.98), past = laneAt(lanePlan, lanes, j, end * 1.02 + 1e-4);
+  if (!clearBetween(picker, tail, past)) ended++;
+  else assert.ok(Math.abs(end - lanePlan.flight * POUR.overshoot) < 1e-6);
+}
+assert.ok(ended > lanes.ends.length * 0.8, `gouttes arrêtées au contact : ${ended}/${lanes.ends.length}`);
+checks.push(`gouttes : aucune après son premier contact ; ${ended}/${lanes.ends.length} couloirs finissent sur une surface`);
+
+// 16. The spout does not follow the height of the domain (C170 drew the can at 31 % of it).
+const tall = new SurfacePicker(props, { y: 0, min: [-1.8, 0, -1.8], max: [1.8, 3.6, 1.8] }, 10);
+assert.deepEqual(planPour(tall, lanePlan.aim, projectView).spout, lanePlan.spout);
+checks.push('gabarit découplé : même bec pour un domaine deux fois plus haut');
+
+picker.dispose(); placed.dispose(); covered.dispose(); tall.dispose();
 for (const check of checks) console.log(`[core:pick] ${check}`);

@@ -15,7 +15,7 @@ import {
 import { createPaddleHeat } from './render/heatedMetal.ts';
 import { createCoalBed } from './render/coalBed.ts';
 import { PaddleRunoff } from './paddleRunoff.ts';
-import { createRunoffMesh, createFireSteam, createWaterSpray, SPRAY_ROSE_HEIGHT } from './render/waterSpray.ts';
+import { createRunoffMesh, createFireSteam, createWaterSpray, SPRAY_ROSE_HEIGHT, type WaterJetStyle } from './render/waterSpray.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
@@ -39,6 +39,7 @@ import { ScenePaddle, type MetalShape, type PaddlePose } from './ScenePaddle.ts'
 import { BUCHE, type PropModel } from './props/buche.ts';
 import { placeCapsuleProp } from './props/placeProp.ts';
 import { SurfacePicker, type SurfacePick, type WaterAim } from './pick/surfacePick.ts';
+import { planPour, pourLanes, type PourLanes, type PourPlan } from './pick/pourPath.ts';
 import { DEFAULT_RENDER, type FlameRenderParams } from './render/flameShading.ts';
 import type { CombustionParams } from './sim/combustion.ts';
 import type { FlowParams } from './sim/FlameSolver.ts';
@@ -154,6 +155,11 @@ export class FlameCore implements FlameEngine {
   private detailNoiseOverride: DetailNoiseSource | null = null;
   /** C167: `?detailFlow=on`; kept across rebuilds of the volume renderer. */
   private detailFlowOn = false;
+  /** C170.3: drawing of the water (`?jet=`); `arrosoir` keeps the vertical pour of C170. */
+  private waterJet: WaterJetStyle | 'arrosoir' = 'bec';
+  /** C170.3: recent arcs, newest first, found again by the point a tool input carries. */
+  private pourPlans: PourPlan[] = [];
+  private drawnPour?: { plan: PourPlan; lanes: PourLanes };
   /** C126: reduced motion at the last rendered image; the haze is motion and stays off under it. */
   private hazeStill = false;
   private readonly keyLight = new THREE.DirectionalLight(0xfff1e0, 0.35);
@@ -253,6 +259,8 @@ export class FlameCore implements FlameEngine {
   private framingOffset = 0;
   private pickRaycaster?: THREE.Raycaster;
   private pickNdc?: THREE.Vector2;
+  private pourRight?: THREE.Vector3;
+  private pourProbe?: THREE.Vector3;
   private pickNormal?: THREE.Vector3;
   private pickPlane?: THREE.Plane;
   /** C170.1: CPU copy of the drawn props for the aim, rebuilt lazily after each build. */
@@ -309,6 +317,8 @@ export class FlameCore implements FlameEngine {
     this.detailNoiseOverride = options.detailNoise === 'volume' || options.detailNoise === 'lattice' ? options.detailNoise : null;
     // C167: `?detailFlow=`, likewise.
     this.detailFlowOn = options.detailFlow === 'on';
+    // C170.3: `?jet=`, likewise.
+    if (options.waterJet === 'seul' || options.waterJet === 'arrosoir') this.waterJet = options.waterJet;
     this.hazeStill = this.motionPreference.matches;
     this.qualityState = createQualityState(this.tier);
     const initialDprCap = options.maxPixelRatio ?? RENDER_PROFILES[this.renderProfileId].maxPixelRatio;
@@ -1461,7 +1471,7 @@ export class FlameCore implements FlameEngine {
     const flat = (id: string, kind: SurfacePick['kind'], point: THREE.Vector3, normal: Vec3): WaterAim => {
       const pick: SurfacePick = { id, kind, point: [point.x, point.y, point.z], local: [point.x, point.y, point.z], normal,
         distance: point.distanceTo(origin), revision: this.sceneRevision };
-      return { aim: pick, impact: pick, blocked: false, radius };
+      return this.planned({ aim: pick, impact: pick, blocked: false, radius });
     };
     if (this.scenePaddle) {
       const blade = raycaster.intersectObject(this.scenePaddle.mesh.children[0], false)[0];
@@ -1475,7 +1485,38 @@ export class FlameCore implements FlameEngine {
     }
     const surfaces = this.surfaces();
     const aim = surfaces.pick([origin.x, origin.y, origin.z], [direction.x, direction.y, direction.z]);
-    return aim ? surfaces.pour(aim, height * SPRAY_ROSE_HEIGHT, radius) : null;
+    if (!aim) return null;
+    return this.waterJet === 'arrosoir' ? surfaces.pour(aim, height * SPRAY_ROSE_HEIGHT, radius) : this.planned({ aim, impact: aim, blocked: false, radius });
+  }
+
+  /**
+   * C170.3: the arc from a visible spout to the aim, cut at its first contact.
+   * Kept a little while so the drawn water can find it again from the point of
+   * the tool input (the impact) while the pour is held or fading.
+   */
+  private planned(result: WaterAim): WaterAim {
+    if (this.waterJet === 'arrosoir') return result;
+    const camera = this.camera;
+    camera.updateMatrixWorld();
+    const right = (this.pourRight ??= new THREE.Vector3()).setFromMatrixColumn(camera.matrixWorld, 0);
+    const probe = (this.pourProbe ??= new THREE.Vector3());
+    const plan = planPour(this.surfaces(), result.aim, {
+      right: [right.x, right.y, right.z],
+      project: (p) => { probe.set(p[0], p[1], p[2]).project(camera); return [probe.x, probe.y, probe.z]; },
+    });
+    this.pourPlans.unshift(plan);
+    if (this.pourPlans.length > 16) this.pourPlans.length = 16;
+    return { aim: result.aim, impact: plan.impact, blocked: plan.blocked, radius: result.radius, plan };
+  }
+
+  /** C170.3: the arc whose impact is the point of a water brush, with its drop lanes. */
+  private pourFor(point: readonly number[]): { plan: PourPlan; lanes: PourLanes } | null {
+    const same = (plan: PourPlan) => plan.impact.point[0] === point[0] && plan.impact.point[1] === point[1] && plan.impact.point[2] === point[2];
+    if (this.drawnPour && same(this.drawnPour.plan)) return this.drawnPour;
+    const plan = this.pourPlans.find(same);
+    if (!plan) return null;
+    const lanes = pourLanes(this.surfaces(), plan, this.preset.worldHeight * WATER_BRUSH.radius);
+    return (this.drawnPour = { plan, lanes });
   }
 
   // ---------------------------------------------------------------------------
@@ -1510,6 +1551,8 @@ export class FlameCore implements FlameEngine {
     this.surfacePicker?.dispose();
     this.surfacePicker = undefined;
     this.sceneRevision += 1;
+    this.pourPlans = [];
+    this.drawnPour = undefined;
     this.coalBed = preset.id === 'brasier' ? createCoalBed(preset.brushes[0]) : undefined;
     if (this.coalBed) {
       this.coalBed.update(undefined,0);
@@ -1953,14 +1996,19 @@ export class FlameCore implements FlameEngine {
     }
     this.fireSteam?.update(puffs ?? [], this.solver.simulationTime);
     const water = this.toolBrushes?.find(brush => brush.id === 'outil-eau');
-    if (water) {
+    const pour = water && this.waterJet !== 'arrosoir' ? this.pourFor(water.a) : null;
+    // C170.3: on a recipe aimed at its surfaces, water without its arc (an input of a
+    // scene that was rebuilt) is not drawn; other recipes keep the can of before.
+    const drawn = water && (pour || this.waterJet === 'arrosoir' || !this.waterAimsAtSurfaces) ? water : undefined;
+    if (drawn) {
       if (!this.waterSpray) {
         this.waterSpray = createWaterSpray();
         this.scene.add(this.waterSpray.mesh);
       }
-      this.waterSpray.update(water, this.preset.worldHeight, this.solver.simulationTime);
+      if (pour) this.waterSpray.updatePour(pour.plan, pour.lanes, this.waterJet as WaterJetStyle, this.solver.simulationTime);
+      else this.waterSpray.update(drawn, this.preset.worldHeight, this.solver.simulationTime);
     }
-    if (this.waterSpray) this.waterSpray.mesh.visible = Boolean(water);
+    if (this.waterSpray) this.waterSpray.mesh.visible = Boolean(drawn);
     this.volume.jitterFrozen = this.motionPreference.matches;
     // C126: reduced motion, read with the jitter: the haze leaves or returns with it.
     if (this.motionPreference.matches !== this.hazeStill) {

@@ -85,6 +85,16 @@ export function requestedDetailFlow(search: string): 'off' | 'on' | null {
 }
 
 /**
+ * C170.3: `?jet=bec|seul|arrosoir` chooses how the water travels to the aim (A/B
+ * of the spout and of the water alone; `arrosoir` = rollback to the vertical pour).
+ * Read once, when the engine is created; no interface, not saved in a scene.
+ */
+export function requestedWaterJet(search: string): 'bec' | 'seul' | 'arrosoir' | null {
+  const query = new URLSearchParams(search).get('jet');
+  return query === 'bec' || query === 'seul' || query === 'arrosoir' ? query : null;
+}
+
+/**
  * F01 trial: `?papier=on` lets the studio throw a sheet of paper in the Bois fire.
  * No parameter: nothing is created. Read once, not saved in a scene.
  */

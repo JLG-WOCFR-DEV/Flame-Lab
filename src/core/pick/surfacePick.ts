@@ -1,14 +1,16 @@
 import * as THREE from 'three/webgpu';
 import { BUCHE, type PropModel } from '../props/buche.ts';
 import { placeCapsuleProp } from '../props/placeProp.ts';
+import { TriangleTree } from './triangleTree.ts';
 import type { Vec3 } from '../sim/emitters.ts';
 import type { SolidShape } from '../sim/solids.ts';
+import type { PourPlan } from './pourPath.ts';
 
 /**
  * C170.1: what lies under the pointer, on the drawn geometry. CPU only: the
  * same meshes as the props (C55 log model and its pose, placeProp.ts), never
- * rendered, plus the floor of the domain. Three.js culls each mesh by its
- * bounding sphere before testing triangles. No GPU access, no readback.
+ * rendered, plus the floor of the domain. Rays go through a triangle tree per
+ * geometry (triangleTree.ts, front faces like Three.js). No GPU access, no readback.
  *
  * `bois` receives water and burns, `obstacle` is any other solid prop (it
  * receives water and blocks it), `sol` is the floor inside the domain. A ray
@@ -41,6 +43,8 @@ export interface WaterAim {
   readonly blocked: boolean;
   /** Brush radius at the impact (tools.ts, from the domain height). */
   readonly radius: number;
+  /** C170.3: the arc from the spout to the impact; absent with the vertical pour of C170. */
+  readonly plan?: PourPlan;
 }
 
 export interface PickProp {
@@ -60,9 +64,14 @@ export class SurfacePicker {
   private readonly root = new THREE.Group();
   private readonly owned: THREE.BufferGeometry[] = [];
   private readonly material = new THREE.MeshBasicMaterial();
-  private readonly raycaster = new THREE.Raycaster();
   private readonly ray = { origin: new THREE.Vector3(), direction: new THREE.Vector3() };
-  private readonly normalMatrix = new THREE.Matrix3();
+  /** C170.3: per mesh, its triangle tree (shared by geometry), inverse world matrix and normal matrix. */
+  private readonly trees: TriangleTree[] = [];
+  private readonly inverses: THREE.Matrix4[] = [];
+  private readonly normals: THREE.Matrix3[] = [];
+  private readonly localOrigin = new THREE.Vector3();
+  private readonly localDirection = new THREE.Vector3();
+  private readonly inverse3 = new THREE.Matrix3();
   private readonly floor: PickFloor | null;
   readonly revision: number;
 
@@ -89,25 +98,42 @@ export class SurfacePicker {
     });
     for (const geometry of shared.values()) this.owned.push(geometry);
     this.root.updateMatrixWorld(true);
+    const treeOf = new Map<THREE.BufferGeometry, TriangleTree>();
+    for (const child of this.root.children) {
+      const { geometry, matrixWorld } = child as THREE.Mesh;
+      let tree = treeOf.get(geometry);
+      if (!tree) treeOf.set(geometry, tree = new TriangleTree(geometry.attributes.position.array, geometry.index?.array ?? null));
+      this.trees.push(tree);
+      this.inverses.push(matrixWorld.clone().invert());
+      this.normals.push(new THREE.Matrix3().getNormalMatrix(matrixWorld));
+    }
   }
 
   /** First surface along a ray (direction need not be unit), or null. */
   pick(origin: Vec3, direction: Vec3, far = Infinity): SurfacePick | null {
-    const { raycaster, ray } = this;
+    const { ray } = this;
     ray.origin.set(...origin);
     ray.direction.set(...direction).normalize();
-    raycaster.set(ray.origin, ray.direction);
-    raycaster.far = far;
-    const hit = raycaster.intersectObjects(this.root.children, false)[0];
+    // C170.3: each piece answers from its triangle tree, in its own frame. An affine map
+    // keeps the ray parameter, so t stays the world distance along the unit direction.
+    let bestT = far, bestIndex = -1, nx = 0, ny = 0, nz = 0;
+    const o = this.localOrigin, d = this.localDirection;
+    for (let index = 0; index < this.trees.length; index += 1) {
+      const inverse = this.inverses[index];
+      o.copy(ray.origin).applyMatrix4(inverse);
+      d.copy(ray.direction).applyMatrix3(this.inverse3.setFromMatrix4(inverse));
+      const hit = this.trees[index].raycast(o.x, o.y, o.z, d.x, d.y, d.z, bestT);
+      if (hit) { bestT = hit.t; bestIndex = index; nx = hit.nx; ny = hit.ny; nz = hit.nz; }
+    }
     let best: SurfacePick | null = null;
-    if (hit?.face) {
-      const mesh = hit.object as THREE.Mesh;
-      const normal = this.normalMatrix.getNormalMatrix(mesh.matrixWorld).clone();
-      const n = hit.face.normal.clone().applyMatrix3(normal).normalize();
+    if (bestIndex >= 0) {
+      const mesh = this.root.children[bestIndex] as THREE.Mesh;
+      const point = ray.origin.clone().addScaledVector(ray.direction, bestT);
+      const n = new THREE.Vector3(nx, ny, nz).applyMatrix3(this.normals[bestIndex]).normalize();
       if (n.dot(ray.direction) > 0) n.negate();
-      const local = mesh.worldToLocal(hit.point.clone());
-      best = { id: mesh.userData.id, kind: mesh.userData.kind, point: [hit.point.x, hit.point.y, hit.point.z],
-        local: [local.x, local.y, local.z], normal: [n.x, n.y, n.z], distance: hit.distance, revision: this.revision };
+      const local = point.clone().applyMatrix4(this.inverses[bestIndex]);
+      best = { id: mesh.userData.id, kind: mesh.userData.kind, point: [point.x, point.y, point.z],
+        local: [local.x, local.y, local.z], normal: [n.x, n.y, n.z], distance: bestT, revision: this.revision };
     }
     const floor = this.floor;
     if (floor && ray.direction.y < -1e-9) {

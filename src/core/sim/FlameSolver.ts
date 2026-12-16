@@ -459,6 +459,11 @@ export class FlameSolver {
     if (!this.collapseData) return null;
     return { state: this.collapseData.stateA, erosionThreshold: this.solidFuelUniforms.erosionThreshold, time: this.uniforms.time };
   }
+  /** C171.4: initial wood of a full cell (uniform), for the ash of the log material. */
+  get woodLoadNode(): Node {
+    return this.solidFuelUniforms.woodLoad;
+  }
+
 
   /** Extra dispatches of one erosion/collapse tick (0 without collapse groups). */
   get dispatchesPerTick(): number {
@@ -1218,6 +1223,8 @@ export class FlameSolver {
       const solidHere = this.solidAt(this.pressure[0], c).greaterThan(0.5);
       const isWood = this.collapseData ? initWood.and(solidHere) : initWood;
       const theta = prev.y;
+      // C171.4: charred wood cools more slowly (charCooling 1: unchanged).
+      const hold = float(1).sub(float(1).sub(k.charCooling).mul(prev.w));
       const dt = this.uniforms.dt;
       const neighbourHeat = float(0).toVar();
       const faces = float(0).toVar();
@@ -1242,7 +1249,8 @@ export class FlameSolver {
       const wet = this.wetness ? wetNearest(this.wetness.map, this.wetness.wetness, p) : float(0);
       const drive = smoothstep(k.ignitionHeat, k.ignitionHeat.add(k.ignitionWidth), neighbourHeat).mul(float(1).sub(wet));
       const heated = theta.add(
-        k.heatUpRate.mul(drive).mul(float(1).sub(theta)).sub(k.coolDownRate.mul(float(1).sub(drive)).mul(theta))
+        k.heatUpRate.mul(drive).mul(float(1).sub(theta))
+          .sub(k.coolDownRate.mul(hold).mul(float(1).sub(drive)).mul(theta))
           .sub(k.wetCooling.mul(wet).mul(theta)).mul(dt),
       ).toVar();
       const h = this.uniforms.h;

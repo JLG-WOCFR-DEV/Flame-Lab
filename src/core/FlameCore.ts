@@ -165,6 +165,8 @@ export class FlameCore implements FlameEngine {
   /** C171.1: the recipe brushes after the priming envelope; undefined without priming. */
   private primedBrushes?: readonly FlameBrush[];
   private primingLevel = Number.NaN;
+  /** C171.4: fixed steps still to run before the recipe is shown (`preheat`, foyer.ts). */
+  private preheatSteps = 0;
   /** C171.3: water left on the C55 logs of a combustible recipe (development variants only). */
   private wetness?: { readonly wetness: WoodWetness; readonly map: THREE.DataTexture };
   /** C170.3: recent arcs, newest first, found again by the point a tool input carries. */
@@ -823,6 +825,8 @@ export class FlameCore implements FlameEngine {
     if (this.wetFuel) { this.wetFuel = undefined; this.solver.setWetBed(); this.syncBrushes(); }
     // C171.3: a reset dries the logs.
     if (this.wetness) { this.wetness.wetness.clear(); this.wetness.map.needsUpdate = true; }
+    // C171.4: a preheated recipe starts again already burning.
+    this.preheatSteps = preheatStepsOf(this.preset);
     this.solver.reset();
     this.pyro?.reset();
     this.trail?.clear();
@@ -1579,6 +1583,7 @@ export class FlameCore implements FlameEngine {
     this.preset = preset;
     this.primedBrushes = undefined;
     this.primingLevel = Number.NaN;
+    this.preheatSteps = preheatStepsOf(preset);
     // C52: only recipes with combustible solids get a wood box (and its passes).
     // C53: collapse groups bring their own layout, whose box includes the debris.
     const layout = prepared?.fuel ? prepared.fuel.collapse : preset.solidFuel && preset.collapse
@@ -1988,6 +1993,18 @@ export class FlameCore implements FlameEngine {
     const started = performance.now();
     const rawIntervalMs = now - this.lastTime;
     this.lastTime = now;
+    // C171.4: preheat in fixed steps, a simulated second per frame; the governor waits.
+    if (this.preheatSteps > 0 && !this.paused && !this.exportRun) {
+      const count = Math.min(this.preheatSteps, PREHEAT_STEPS_PER_FRAME);
+      for (let step = 0; step < count; step += 1) this.stepSimulation();
+      this.preheatSteps -= count;
+      this.accumulator = 0;
+      this.qualityState = resetQualityTiming(this.qualityState);
+      this.metrics.simulationTime = this.solver.simulationTime;
+      this.updateFireLight();
+      this.renderVolume();
+      return;
+    }
     if (document.hidden || rawIntervalMs > 250) {
       this.qualityState = resetQualityTiming(this.qualityState);
       this.accumulator = 0;
@@ -2324,6 +2341,57 @@ interface LogFall {
   readonly group: CollapseGroup;
 }
 
+/**
+ * C171.4: the surface of a burning C55 log, from its wood field only (no CPU
+ * work per frame). Continuous states, several at once on one log:
+ *   intact bark → browned where heat reached it (θ, or the first char) →
+ *   cracks that open and glow while it burns → matte black charcoal →
+ *   ash on the spent surface. A glowing reserve (hot charred wood, which
+ *   cools slowly with `charCooling`) outlives the flames. Nothing glows where
+ *   the wood is not both charred and hot or releasing: a cold end never turns
+ *   red, and the end rims of the model weigh little in the glow.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- TSL nodes: @types/three lacks swizzles and operators on Node.
+type ShaderNode = any;
+function logProgression(solver: FlameSolver, outer: ShaderNode, inner: ShaderNode, bark: ShaderNode, release: ShaderNode, rest: ShaderNode) {
+  const theta = outer.y.max(inner.y);
+  const char = outer.w.max(inner.w);
+  const noiseAt = (scale: number) => texture3D(solver.noise, rest.mul(scale), 0).x;
+  const scorch = smoothstep(LOG_STATES.scorch[0], LOG_STATES.scorch[1], theta).max(smoothstep(0, 0.2, char));
+  const black = smoothstep(LOG_STATES.black[0], LOG_STATES.black[1], char);
+  // Ash: the outer layer has given its wood; patchy, never on wood that has not charred.
+  // The threshold is dithered by the noise: patches with ragged edges, not one band per cell row.
+  const spent = float(1).sub(outer.x.add(inner.x).mul(0.5).div(solver.woodLoadNode.max(1e-6)).clamp(0, 1));
+  const ash = smoothstep(noiseAt(5).mul(0.5).add(0.45), noiseAt(5).mul(0.5).add(0.65), spent).mul(smoothstep(0.5, 0.9, char));
+  // Cracks: two contour networks of the noise volume, opening with the char (plates of a few cm).
+  const width = mix(float(0.006), float(0.045), black);
+  const line = (n: ShaderNode, w: ShaderNode) => float(1).sub(smoothstep(w.mul(0.4), w, n.sub(0.5).abs()));
+  const furrows = attribute('ember', 'float').clamp(0, 1).mul(0.35);
+  const cracks = line(noiseAt(8), width).max(line(noiseAt(19), width.mul(0.7)).mul(0.6)).max(furrows).mul(smoothstep(0.1, 0.5, char));
+  const charcoal = vec3(...LOG_STATES.charcoal);
+  const plates = mix(mix(bark, vec3(...LOG_STATES.browned), scorch.mul(0.85)), charcoal, black);
+  const color = mix(mix(plates, charcoal.mul(0.3), cracks.mul(black)), vec3(...LOG_STATES.ash), ash);
+  const roughness = mix(float(0.95), float(1), black);
+  // Glow: flames (release) and the reserve (hot char), in the cracks, faintly on the plates.
+  const flaming = smoothstep(0.0005, 0.012, release).mul(smoothstep(0.05, 0.5, char));
+  const reserve = smoothstep(LOG_STATES.reserve[0], LOG_STATES.reserve[1], theta).mul(smoothstep(0.3, 0.8, char));
+  const heat = flaming.max(reserve.mul(0.85));
+  const flicker = noiseAt(7).mul(1.4).sub(0.1).clamp(0, 1.2);
+  const glow = heat.mul(cracks.add(heat.mul(heat).mul(0.12))).mul(flicker).mul(float(1).sub(ash.mul(0.75)));
+  const glowColor = mix(vec3(1, 0.12, 0.02), vec3(1, 0.36, 0.07), smoothstep(0.55, 1, theta));
+  return { color, roughness, glow, glowColor };
+}
+
+/** C171.4: thresholds and colours of the log progression (θ and char are 0…1). */
+const LOG_STATES = {
+  scorch: [0.1, 0.4], black: [0.2, 0.85], reserve: [0.2, 0.7],
+  browned: [0.14, 0.065, 0.028], charcoal: [0.028, 0.025, 0.024], ash: [0.25, 0.24, 0.225],
+} as const;
+
+/** C171.4: fixed steps of preheat per displayed frame (one simulated second). */
+const PREHEAT_STEPS_PER_FRAME = 60;
+const preheatStepsOf = (preset: FlamePreset) => Math.max(0, Math.round((preset.preheat ?? 0) / SIMULATION_DT));
+
 /** C171.3b: sheen of wet bark (linear emissive): the room seen in a water film, stronger at grazing angles. */
 const WET_SHEEN = { color: [0.42, 0.5, 0.6] as [number, number, number], base: 0.02, grazing: 0.14 };
 
@@ -2380,26 +2448,24 @@ function createLogMaterial(
   const bark = modelled ? attribute('color', 'vec3') : vec3(...new THREE.Color(color).toArray());
   // C171.3: wet wood is darker and glossier; its glow and its release (pyrolysis) drop with the same value.
   const wetness = wet ? wetAt(wet.map, wet.wetness, wet.log, rest) : null;
-  const surface = mix(bark, vec3(0.03, 0.026, 0.024), charred);
+  // Embers follow the wood actually released (per open face, solidFuel.ts).
+  const release = outer.z.max(inner.z);
+  const stages = modelled ? logProgression(solver, outer, inner, bark, release, rest) : null;
+  const surface = stages ? stages.color : mix(bark, vec3(0.03, 0.026, 0.024), charred);
   // C171.3b: readable without fire light: a darker rim where the water stops
   // (the tidemark of a stain) and a cool sheen at grazing angles, the room
   // reflected by a wet film. A fixed emissive term, no light is added to the scene.
   const rim = wetness ? smoothstep(0.08, 0.3, wetness).mul(float(1).sub(smoothstep(0.45, 0.8, wetness))) : null;
   material.colorNode = wetness && rim ? surface.mul(float(1).sub(wetness.mul(0.5)).sub(rim.mul(0.3))) : surface;
-  if (wetness) material.roughnessNode = mix(float(0.95), float(0.3), wetness);
+  const dryRoughness = stages ? stages.roughness : float(0.95);
+  if (wetness) material.roughnessNode = mix(dryRoughness, float(0.3), wetness);
+  else if (stages) material.roughnessNode = dryRoughness;
   const facing = normalWorld.dot(cameraPosition.sub(positionWorld).normalize()).clamp(0, 1);
   const sheen = wetness ? vec3(...WET_SHEEN.color).mul(wetness.mul(float(WET_SHEEN.base).add(float(1).sub(facing).pow(3).mul(WET_SHEEN.grazing)))) : null;
-  // Embers follow the wood actually released (per open face, solidFuel.ts).
-  const release = outer.z.max(inner.z);
-  const cracks = modelled ? attribute('ember', 'float').clamp(0, 1)
-    : float(1).sub(smoothstep(0.015, 0.07, texture3D(solver.noise, positionWorld.mul(14), 0).x.sub(0.5).abs()));
-  // C171.2: on the C55 model the glow follows the release rate instead of saturating at
-  // the first burning cell, broken up by the noise volume (flat bright bands otherwise).
-  const glow = modelled
-    ? smoothstep(0.0005, 0.012, release).mul(charred).mul(float(0.15).add(cracks.mul(0.85)))
-      .mul(texture3D(solver.noise, rest.mul(23), 0).x.mul(1.6).sub(0.2).clamp(0, 1.2))
-    : smoothstep(0, 0.0025, release).mul(charred).mul(float(0.25).add(cracks.mul(0.75)));
-  const ember = vec3(1, 0.27, 0.04).mul(wetness ? glow.mul(float(1).sub(wetness)) : glow).mul(0.9);
+  const cracks = float(1).sub(smoothstep(0.015, 0.07, texture3D(solver.noise, positionWorld.mul(14), 0).x.sub(0.5).abs()));
+  const glow = stages ? stages.glow : smoothstep(0, 0.0025, release).mul(charred).mul(float(0.25).add(cracks.mul(0.75)));
+  const glowColor = stages ? stages.glowColor : vec3(1, 0.27, 0.04);
+  const ember = glowColor.mul(wetness ? glow.mul(float(1).sub(wetness)) : glow).mul(0.9);
   material.emissiveNode = sheen ? ember.add(sheen) : ember;
   if (!view) return material;
 

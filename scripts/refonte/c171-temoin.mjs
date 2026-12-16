@@ -9,7 +9,8 @@
 // never heats nor releases anything; the wood runs out (exhaustion); the
 // historical Bois has no wood field. Images per variant and time.
 //
-// Usage (Portly server first): node scripts/refonte/c171-temoin.mjs --port 5767 [--out dir] [--times 2,6,10,20,40] [--end 240]
+// C171.4: the end moved from 240 s to 330 s: the glowing reserve now outlives the flames.
+// Usage (Portly server first): node scripts/refonte/c171-temoin.mjs --port 5767 [--out dir] [--times 2,6,10,20,40] [--end 330]
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -22,7 +23,7 @@ const { values: args } = parseArgs({ options: {
   port: { type: 'string', default: '5767' },
   out: { type: 'string', default: 'artifacts/refonte/C171/temoin' },
   times: { type: 'string', default: '2,6,10,20,40' },
-  end: { type: 'string', default: '240' },
+  end: { type: 'string', default: '330' },
 } });
 const OUT = resolve(args.out);
 const TIMES = args.times.split(',').map(Number);

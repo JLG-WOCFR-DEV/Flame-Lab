@@ -21,6 +21,10 @@
  * C171.3: with a wetness m (woodWetness.ts, 0 without), drive ×= 1 − m in step 2,
  * θ loses wetCooling·m·θ·dt there too, and rate ×= 1 − m in step 5. Char and
  * wood never go back.
+ * C171.4: charred wood holds its heat: the cooling of step 2 is multiplied by
+ * hold(c) = 1 − (1 − charCooling)·c (1 by default: unchanged), so a glowing
+ * reserve outlives the flames. Conduction is left alone: slowed for char, it
+ * also slowed the spread of the fire along the bark (journal C171.4).
  *      Δw = min(w, rate·dt); w −= Δw; e = Δw/dt/max(F, 1); c += charRate·burning·dt.
  * Each fluid cell then gains fuelYield·Σe·dt fuel from its wood neighbours and
  * keeps at least emberHeat·smoothstep(0, emberRate, Σe) heat, so the fuel
@@ -64,6 +68,8 @@ export interface SolidFuelParams {
   debrisCooling: number;
   /** C171.3: cooling (1/s) of wood wetted at m = 1 (woodWetness.ts). */
   wetCooling: number;
+  /** C171.4: share of `coolDownRate` kept by fully charred wood (1: no change). */
+  charCooling: number;
 }
 
 export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
@@ -85,6 +91,7 @@ export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
   erosionInterval: 1,
   debrisCooling: 12,
   wetCooling: 1.5,
+  charCooling: 1,
 };
 
 export interface WoodCell {
@@ -97,14 +104,19 @@ export interface WoodCell {
 /** Steps 2–4: surface heating from the hottest fluid neighbour, conduction, quench factor. */
 export function heatWood(
   theta: number, neighbourHeat: number, laplacian: number, quench: number,
-  params: SolidFuelParams, dt: number, h: number, wet = 0,
+  params: SolidFuelParams, dt: number, h: number, wet = 0, char = 0,
 ): number {
   const drive = smoothstep(params.ignitionHeat, params.ignitionHeat + params.ignitionWidth, neighbourHeat) * (1 - wet);
-  let next = theta + (params.heatUpRate * drive * (1 - theta) - params.coolDownRate * (1 - drive) * theta
+  let next = theta + (params.heatUpRate * drive * (1 - theta) - params.coolDownRate * charHold(params, char) * (1 - drive) * theta
     - params.wetCooling * wet * theta) * dt;
   next += conductionWeight(params, dt, h) * laplacian;
   next *= quench;
   return Math.min(1, Math.max(0, next));
+}
+
+/** C171.4: share of the cooling kept by wood of char `char` (1 without charCooling). */
+export function charHold(params: SolidFuelParams, char: number): number {
+  return 1 - (1 - params.charCooling) * char;
 }
 
 /** Diffusion number of one conduction step, capped below the explicit limit. */
@@ -249,7 +261,7 @@ export function stepWoodCpu(
       if (isWood(bx + dx, by + dy, bz + dz)) laplacian += prev[(bx + dx + bd[0] * (by + dy + bd[1] * (bz + dz))) * 4 + 1] - theta;
     }
     const m = wet ? wet(gx, gy, gz) : 0;
-    const heated = heatWood(theta, neighbourHeat, laplacian, quench(gx, gy, gz), params, dt, domain.h, m);
+    const heated = heatWood(theta, neighbourHeat, laplacian, quench(gx, gy, gz), params, dt, domain.h, m, prev[i * 4 + 3]);
     const cell = pyrolyseWood(prev[i * 4], heated, prev[i * 4 + 3], fluidFaces, params, dt, m);
     domain.wood[i * 4] = cell.wood;
     domain.wood[i * 4 + 1] = cell.theta;

@@ -1,22 +1,23 @@
 // C171.1: « Foyer » development variants of Bois (src/core/foyer.ts), CPU only.
 import assert from 'node:assert/strict';
-import { FOYER_PRIMING, FOYER_WATER, foyerPreset, primingLevel } from '../src/core/foyer.ts';
+import { FOYER_PREHEAT, FOYER_PRIMING, FOYER_WATER, foyerPreset, primingLevel } from '../src/core/foyer.ts';
 import { WATER_BRUSH, createToolBrushes } from '../src/core/tools.ts';
 import { requestedFoyer } from '../src/core/engine/select.ts';
 import { getPreset, PRESETS } from '../src/core/presets.ts';
 import { createGridSpec } from '../src/core/sim/gridSpec.ts';
 import { rasterizeCombustible } from '../src/core/sim/solids.ts';
-import { DEFAULT_SOLID_FUEL, heatWood, pyrolyseWood, resetWood, stepWoodCpu, woodBoxOf } from '../src/core/sim/solidFuel.ts';
+import { DEFAULT_SOLID_FUEL, charHold, heatWood, pyrolyseWood, resetWood, stepWoodCpu, woodBoxOf } from '../src/core/sim/solidFuel.ts';
 import { WET, WET_WIDTH, WoodWetness, logFrame, texelSurface, wetCoord } from '../src/core/sim/woodWetness.ts';
 
 const checks = [];
 const bois = getPreset('bois');
 
-// 1. The query: two modes, anything else is ignored.
+// 1. The query: three modes, anything else is ignored.
 assert.equal(requestedFoyer('?foyer=temoin'), 'temoin');
+assert.equal(requestedFoyer('?foyer=temoin-chaud'), 'temoin-chaud');
 assert.equal(requestedFoyer('?foyer=temoin-froid'), 'temoin-froid');
 for (const search of ['', '?foyer=', '?foyer=on', '?foyer=TEMOIN']) assert.equal(requestedFoyer(search), null);
-checks.push('?foyer= : temoin et temoin-froid seulement');
+checks.push('?foyer= : temoin, temoin-chaud et temoin-froid seulement');
 
 // 2. Only Bois changes; the historical recipe object is untouched and the variant is stable.
 const before = JSON.stringify(bois);
@@ -36,7 +37,14 @@ assert.ok(temoin.brushes.every((brush) => !brush.id.startsWith('buche-')), 'pas 
 assert.deepEqual(temoin.brushes.map((brush) => brush.id), [FOYER_PRIMING.id]);
 assert.deepEqual(foyerPreset(bois, 'temoin-froid').brushes, []);
 assert.equal(foyerPreset(bois, 'temoin-froid').priming, undefined);
-checks.push('une bûche combustible au modèle C55 sur deux pierres ; plus de brosses de bûche ; amorce seule (aucune à froid)');
+// C171.4: the preheated variant is the witness plus a preheat; the others have none.
+const chaud = foyerPreset(bois, 'temoin-chaud');
+assert.equal(chaud.preheat, FOYER_PREHEAT);
+assert.equal(temoin.preheat, undefined);
+assert.equal(foyerPreset(bois, 'temoin-froid').preheat, undefined);
+const { preheat: _preheat, ...chaudRest } = chaud;
+assert.equal(JSON.stringify(chaudRest), JSON.stringify(temoin), 'temoin-chaud = temoin + préchauffage');
+checks.push(`une bûche combustible au modèle C55 sur deux pierres ; plus de brosses de bûche ; amorce seule (aucune à froid) ; temoin-chaud = temoin préchauffé ${FOYER_PREHEAT} s`);
 
 // 4. The priming envelope: full, linear fade, then nothing.
 const { hold, fade } = FOYER_PRIMING;
@@ -150,6 +158,39 @@ assert.equal(small.strength, full.strength);
 for (const waterQuench of [0, -1, 1.5, Number.NaN]) assert.throws(() => createToolBrushes('eau', { ...aim, waterQuench }), RangeError);
 assert.ok(FOYER_WATER.quenchScale * WATER_BRUSH.radius * bois.worldHeight < 0.065, 'refroidissement plus étroit que la bûche témoin');
 checks.push(`eau sur une bûche à trace : refroidissement à ${FOYER_WATER.quenchScale} du rayon, échelle utilisateur conservée, bornes tenues`);
+
+// 12. C171.4: charred wood keeps its heat; charCooling 1 (default) changes nothing.
+const fresh = { ...DEFAULT_SOLID_FUEL };
+for (const char of [0, 0.4, 1]) assert.equal(heatWood(0.9, 0, 0, 1, fresh, 1 / 60, 0.014, 0, char), heatWood(0.9, 0, 0, 1, fresh, 1 / 60, 0.014));
+const witness = { ...DEFAULT_SOLID_FUEL, ...temoin.solidFuel };
+assert.equal(heatWood(0.9, 0, 0, 1, witness, 1 / 60, 0.014, 0, 0), heatWood(0.9, 0, 0, 1, fresh, 1 / 60, 0.014));
+const coolFor = (char, seconds) => { let t = 0.9; for (let k = 0; k < seconds * 60; k += 1) t = heatWood(t, 0, 0, 1, witness, 1 / 60, 0.014, 0, char); return t; };
+const freshAfter = coolFor(0, 30), charAfter = coolFor(1, 30);
+assert.ok(charAfter > 0.5 && freshAfter < 0.05, `30 s sans flamme : charbon ${charAfter.toFixed(2)}, bois frais ${freshAfter.toFixed(3)}`);
+assert.ok(coolFor(1, 300) < 0.35, 'la réserve passe sous le seuil de lueur en 5 min');
+// Conduction is unchanged by the char (symmetric: the sum of θ is kept).
+assert.equal(charHold(fresh, 1), 1);
+assert.ok(Math.abs(charHold(witness, 1) - witness.charCooling) < 1e-12);
+{
+  const g = createGridSpec('S', temoin.worldHeight);
+  const occ = rasterizeCombustible(g, [0, 0, 0], temoin.solids);
+  const b = woodBoxOf(g.dims, occ);
+  const sol = new Uint8Array(g.cellCount).fill(1);
+  const insulated = { ...witness, coolDownRate: 0, heatUpRate: 0 };
+  const run = (charOf) => {
+    const d = { dims: g.dims, h: g.cellSize, solid: sol, heat: new Float32Array(g.cellCount), fuel: new Float32Array(g.cellCount), box: b, wood: resetWood(b, insulated) };
+    let k = 0;
+    for (let i = 0; i < d.wood.length; i += 4) if (d.wood[i] > 0) { d.wood[i + 1] = (k++ % 7) / 10; d.wood[i + 3] = charOf(k); }
+    const sum = () => { let t = 0; for (let i = 0; i < d.wood.length; i += 4) t += d.wood[i + 1]; return t; };
+    const before = sum();
+    for (let step = 0; step < 30; step += 1) stepWoodCpu(d, insulated, 1 / 60);
+    return { before, after: sum() };
+  };
+  // Every cell closed (no fluid face): no pyrolysis, no heating; only conduction moves θ.
+  const mixed = run((k) => (k % 3 === 0 ? 1 : 0));
+  assert.ok(Math.abs(mixed.after - mixed.before) < 1e-6 * mixed.before, `conduction conservative : ${mixed.before} → ${mixed.after}`);
+}
+checks.push(`réserve : sans flamme, le charbon garde θ = ${charAfter.toFixed(2)} après 30 s (bois frais ${freshAfter.toFixed(3)}) ; conduction inchangée et conservative ; défaut inchangé`);
 
 for (const check of checks) console.log(`✓ ${check}`);
 console.log(`[core:foyer] ${checks.length} vérifications`);

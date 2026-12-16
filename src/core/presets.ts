@@ -61,6 +61,11 @@ export interface FlamePreset {
    * variants only (foyer.ts); TSL only, outside the scene document and wasm parity.
    */
   readonly priming?: { readonly id: string; readonly hold: number; readonly fade: number };
+  /**
+   * C171.4: simulated seconds run in fixed steps before the recipe is shown and
+   * after each reset (foyer.ts `temoin-chaud`). Development variants only.
+   */
+  readonly preheat?: number;
   /** C52 wood reserve of the combustible solids; TSL only, outside wasm parity. */
   readonly solidFuel?: Partial<SolidFuelParams>;
   /** C53 groups that fall when their supports burn (tags of `solids`); needs solidFuel. */

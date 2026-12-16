@@ -15,9 +15,16 @@ import type { FlamePreset } from './presets.ts';
 import { createBrush, type Vec3 } from './sim/emitters.ts';
 import type { SolidShape } from './sim/solids.ts';
 
-export type FoyerMode = 'temoin' | 'temoin-froid';
+export type FoyerMode = 'temoin' | 'temoin-chaud' | 'temoin-froid';
 
-export const FOYER_MODES: readonly FoyerMode[] = ['temoin', 'temoin-froid'];
+export const FOYER_MODES: readonly FoyerMode[] = ['temoin', 'temoin-chaud', 'temoin-froid'];
+
+/**
+ * C171.4: `temoin-chaud` opens on a log already burning alone: the same
+ * recipe, advanced by this many simulated seconds of fixed steps before it is
+ * shown (and again after a reset). Same steps as the live clock: reproducible.
+ */
+export const FOYER_PREHEAT = 45;
 
 /** Witness log drawn with the C55 model: axis along x, resting on the stones. */
 const LOG = { a: [-0.3, 0.11, 0] as Vec3, b: [0.3, 0.11, 0] as Vec3, radius: 0.065 };
@@ -49,7 +56,7 @@ export function primingLevel(priming: { readonly hold: number; readonly fade: nu
 export function foyerPreset(base: FlamePreset, mode: FoyerMode): FlamePreset {
   if (base.id !== 'bois' || base.priming || base.solidFuel) return base;
   const drawn: SolidShape = { shape: 'capsule', ...LOG, combustible: true };
-  const primed = mode === 'temoin';
+  const primed = mode !== 'temoin-froid';
   return {
     ...base,
     description: 'Une bûche froide sur deux pierres, amorcée puis livrée à son bois. Essai de développement.',
@@ -58,6 +65,7 @@ export function foyerPreset(base: FlamePreset, mode: FoyerMode): FlamePreset {
       fuelRate: 10, heat: 0.95, flicker: 0.6,
     })] : [],
     ...(primed ? { priming: FOYER_PRIMING } : {}),
+    ...(mode === 'temoin-chaud' ? { preheat: FOYER_PREHEAT } : {}),
     // C171.1: the capsule of the drawn log, caps half a radius past the sawn ends.
     // Shortened to the ends, it left the sawn faces with no wood under them (journal).
     solids: [drawn, ...STONES],
@@ -67,6 +75,7 @@ export function foyerPreset(base: FlamePreset, mode: FoyerMode): FlamePreset {
     ],
     // Cells of 1.4 cm in M (Cabane: 2.7 cm): with the conduction of C52, the cold core
     // drains the surface faster than the flame heats it and the log never holds.
-    solidFuel: { conduction: 3e-5, heatUpRate: 0.8, pyrolysisRate: 0.008, fuelYield: 600 },
+    // C171.4: charred wood keeps 5 % of the cooling of fresh wood: a glowing reserve.
+    solidFuel: { conduction: 3e-5, heatUpRate: 0.8, pyrolysisRate: 0.008, fuelYield: 600, charCooling: 0.05 },
   };
 }

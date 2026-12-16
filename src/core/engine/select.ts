@@ -85,13 +85,13 @@ export function requestedDetailFlow(search: string): 'off' | 'on' | null {
 }
 
 /**
- * C170.3: `?jet=bec|seul|arrosoir` chooses how the water travels to the aim (A/B
- * of the spout and of the water alone; `arrosoir` = rollback to the vertical pour).
+ * C170.3: `?jet=bec|arrosoir` chooses how the water travels to the aim: the
+ * spout kept after the A/B (default) or `arrosoir`, rollback to the vertical pour.
  * Read once, when the engine is created; no interface, not saved in a scene.
  */
-export function requestedWaterJet(search: string): 'bec' | 'seul' | 'arrosoir' | null {
+export function requestedWaterJet(search: string): 'bec' | 'arrosoir' | null {
   const query = new URLSearchParams(search).get('jet');
-  return query === 'bec' || query === 'seul' || query === 'arrosoir' ? query : null;
+  return query === 'bec' || query === 'arrosoir' ? query : null;
 }
 
 /**

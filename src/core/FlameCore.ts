@@ -15,7 +15,7 @@ import {
 import { createPaddleHeat } from './render/heatedMetal.ts';
 import { createCoalBed } from './render/coalBed.ts';
 import { PaddleRunoff } from './paddleRunoff.ts';
-import { createRunoffMesh, createFireSteam, createWaterSpray, SPRAY_ROSE_HEIGHT, type WaterJetStyle } from './render/waterSpray.ts';
+import { createRunoffMesh, createFireSteam, createWaterSpray, SPRAY_ROSE_HEIGHT } from './render/waterSpray.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
@@ -156,7 +156,7 @@ export class FlameCore implements FlameEngine {
   /** C167: `?detailFlow=on`; kept across rebuilds of the volume renderer. */
   private detailFlowOn = false;
   /** C170.3: drawing of the water (`?jet=`); `arrosoir` keeps the vertical pour of C170. */
-  private waterJet: WaterJetStyle | 'arrosoir' = 'bec';
+  private waterJet: 'bec' | 'arrosoir' = 'bec';
   /** C170.3: recent arcs, newest first, found again by the point a tool input carries. */
   private pourPlans: PourPlan[] = [];
   private drawnPour?: { plan: PourPlan; lanes: PourLanes };
@@ -318,7 +318,7 @@ export class FlameCore implements FlameEngine {
     // C167: `?detailFlow=`, likewise.
     this.detailFlowOn = options.detailFlow === 'on';
     // C170.3: `?jet=`, likewise.
-    if (options.waterJet === 'seul' || options.waterJet === 'arrosoir') this.waterJet = options.waterJet;
+    if (options.waterJet === 'arrosoir') this.waterJet = options.waterJet;
     this.hazeStill = this.motionPreference.matches;
     this.qualityState = createQualityState(this.tier);
     const initialDprCap = options.maxPixelRatio ?? RENDER_PROFILES[this.renderProfileId].maxPixelRatio;
@@ -2005,7 +2005,7 @@ export class FlameCore implements FlameEngine {
         this.waterSpray = createWaterSpray();
         this.scene.add(this.waterSpray.mesh);
       }
-      if (pour) this.waterSpray.updatePour(pour.plan, pour.lanes, this.waterJet as WaterJetStyle, this.solver.simulationTime);
+      if (pour) this.waterSpray.updatePour(pour.plan, pour.lanes, this.solver.simulationTime);
       else this.waterSpray.update(drawn, this.preset.worldHeight, this.solver.simulationTime);
     }
     if (this.waterSpray) this.waterSpray.mesh.visible = Boolean(drawn);

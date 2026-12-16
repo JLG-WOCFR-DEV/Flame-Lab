@@ -1,5 +1,5 @@
-// C170.3: the path of the water in the studio, A/B. For each drawing
-// (?jet=bec, ?jet=seul, ?jet=arrosoir as rollback) on Bois, a pour held on a
+// C170.3: the path of the water in the studio. For each drawing (?jet=bec,
+// kept after the A/B of 16 December 2026, and ?jet=arrosoir as rollback) on Bois, a pour held on a
 // log: the arc drawn is the one planned for the point sent to the core, the
 // spout is on screen and away from the aim, the can of C170 only in the
 // rollback. Then the pour stops cleanly on release, on window blur and on a
@@ -87,7 +87,7 @@ async function until(page, test, limit = 240) {
 }
 
 let point = null;
-for (const style of ['bec', 'seul', 'arrosoir']) {
+for (const style of ['bec', 'arrosoir']) {
   const { context, page } = await open(style);
   point ??= await landingPoint(page);
   assert.ok(point, 'aucun point du bois où l’arc se pose');
@@ -142,18 +142,18 @@ for (const style of ['bec', 'seul', 'arrosoir']) {
 await browser.close();
 await writeFile(join(OUT, 'report.json'), JSON.stringify(report, null, 2) + '\n');
 
-for (const style of ['bec', 'seul']) {
+for (const style of ['bec']) {
   const { held, releaseFrames, blur, recipeChange } = report.styles[style];
   assert.ok(held.sprayVisible && held.plan && held.sent, `${style} : versement dessiné`);
   assert.deepEqual(held.plan.impact, held.sent, `${style} : l’arc dessiné finit au point reçu par le cœur`);
   assert.equal(held.plan.blocked, false);
   assert.equal(held.canVisible, false, `${style} : pas d’arrosoir au-dessus du point`);
-  assert.equal(held.spoutVisible, style === 'bec', `${style} : bec`);
+  assert.equal(held.spoutVisible, true, `${style} : bec`);
   const [x, y, z] = held.plan.spoutNdc, [tx, ty] = held.plan.impactNdc;
   assert.ok(Math.abs(x) <= 0.9 && Math.abs(y) <= 0.9 && z > -1 && z < 1, `${style} : départ à l’écran`);
   assert.ok(Math.hypot(x - tx, y - ty) >= 0.08, `${style} : départ hors du point visé`);
   const [ex, ey] = held.plan.tubeEndNdc;
-  if (style === 'bec') assert.ok(Math.abs(ex) > 1 || Math.abs(ey) > 1, 'bec : le tube entre par un bord du cadre');
+  assert.ok(Math.abs(ex) > 1 || Math.abs(ey) > 1, 'bec : le tube entre par un bord du cadre');
   assert.ok(held.plan.lanesEnded > held.plan.lanes * 0.8, `${style} : couloirs arrêtés au contact`);
   assert.ok(releaseFrames >= 0 && blur.active === false && blur.frames >= 0, `${style} : arrêt au relâchement et à la perte de focus`);
   assert.ok(!recipeChange.sprayVisible && !recipeChange.drawnPlan && recipeChange.plans === 0, `${style} : rien d’ancien après changement de recette`);

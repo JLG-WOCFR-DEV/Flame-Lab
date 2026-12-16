@@ -67,7 +67,7 @@ export interface FlameCoreOptions {
    * a spout entering from the side; `seul`, the water alone; `arrosoir`, the can
    * above the aim and its vertical pour of C170. Other engines ignore it.
    */
-  waterJet?: 'bec' | 'seul' | 'arrosoir';
+  waterJet?: 'bec' | 'arrosoir';
   /** F01 trial: paper thrown in the Bois fire (`?papier=on`, see engine/select.ts). Other engines ignore it. */
   paper?: 'on';
   /** Cancels initialization too; partially created resources are released. */

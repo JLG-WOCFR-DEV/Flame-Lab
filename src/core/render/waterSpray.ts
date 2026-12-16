@@ -57,11 +57,9 @@ function wateringCan() {
   }};
 }
 
-/** C170.3 A/B: `bec` draws a spout entering from the side of the frame, `seul` the water alone. */
-export type WaterJetStyle = 'bec' | 'seul';
-
 /**
- * C170.3: the spout of the A option, in metres (not scaled by the domain). Tip at
+ * C170.3: the spout entering from the side of the frame, kept after the A/B
+ * (the water alone was set aside on 16 December 2026), in metres (not scaled by the domain). Tip at
  * the origin, the tube running back along +X, rose facing -X.
  */
 function spoutTube() {
@@ -94,14 +92,12 @@ export function createWaterSpray() {
   mesh.addEventListener('dispose',()=>{can.dispose(); spout.dispose(); mesh.geometry.dispose(); mesh.material.dispose();});
   return {mesh,
   /** C170.3: drops along the planned lanes, each cut at its own first contact. */
-  updatePour(plan: PourPlan, lanes: PourLanes, style: WaterJetStyle, time: number) {
+  updatePour(plan: PourPlan, lanes: PourLanes, time: number) {
     pivot.visible = false;
-    spout.group.visible = style === 'bec';
-    if (style === 'bec') {
-      spout.group.position.set(...plan.spout);
-      back.set(...plan.edge);
-      spout.group.quaternion.setFromUnitVectors(xAxis,back);
-    }
+    spout.group.visible = true;
+    spout.group.position.set(...plan.spout);
+    back.set(...plan.edge);
+    spout.group.quaternion.setFromUnitVectors(xAxis,back);
     const perLane = Math.floor(count/lanes.ends.length);
     for(let i=0;i<count;i++){
       const lane = Math.min(lanes.ends.length-1,Math.floor(i/perLane)), k = i%perLane;

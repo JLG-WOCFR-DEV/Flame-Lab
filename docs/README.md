@@ -185,6 +185,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C168](refonte/journal/C168.md) — Équilibré lit le bruit de détail dans les treillis : marche −45 à −65 %, recettes C37 inchangées à 1/255 près.
 - [F00](refonte/journal/F00.md) — Base remise en état : Clippy 1.100.1, références C37 de Bois et Torche refaites sous Three.js r188.
 - [F01](refonte/journal/F01.md) — Essai de la feuille de papier jetée au feu (`?papier=on`), conservée par l’utilisateur après deux itérations.
+- [C169](refonte/journal/C169.md) — C169.0 : point de départ du studio figé sous horloge contrôlée ; sauts d’image de 39 px (bureau) et 67 px (mobile) à l’avis de noyade.
 - [Feuille de route C132–C165](refonte/FEUILLE_DE_ROUTE_TOUT_2026_12_02.md) — Studio natif Rust/wgpu dans GPUI et effets visuels, trois vagues.
 - [C125](refonte/journal/C125.md) — Le feu éclaire son décor : champ de lumière GPU lu par les matériaux de la scène.
 - [C124](refonte/journal/C124.md) — Spectacle en temps simulé.

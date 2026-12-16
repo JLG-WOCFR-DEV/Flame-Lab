@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getPreset } from '../src/core/presets.ts';
 import { requestedPaper } from '../src/core/engine/select.ts';
-import { MAX_FLAKES, MAX_SHEETS, PaperFire, heatAt } from '../src/core/sim/paperBurn.ts';
+import { MAX_FLAKES, MAX_PAPER_FUEL_RATE, MAX_SHEETS, PaperFire, heatAt } from '../src/core/sim/paperBurn.ts';
 
 const DT = 1 / 60, bois = getPreset('bois');
 const thrown = (center = [0, 0, 0]) => { const fire = new PaperFire(); assert.equal(fire.throw(center, 0.67, bois.solids), true); return fire; };
@@ -49,7 +49,7 @@ test('three sheets at most; brushes and flakes stay bounded and finite', () => {
   assert.equal(new PaperFire().throw([NaN, 0, 0], 0, bois.solids), false);
   for (const room of [4, 1, 0]) run(fire, 2.4, { room, each: (b) => {
     assert.ok(b.length <= room && fire.flakes.length <= MAX_FLAKES);
-    for (const x of b) assert.ok([...x.a, ...x.b, x.fuelRate, x.radius].every(Number.isFinite) && x.fuelRate >= 0 && x.fuelRate <= 17);
+    for (const x of b) assert.ok([...x.a, ...x.b, x.fuelRate, x.radius].every(Number.isFinite) && x.fuelRate >= 0 && x.fuelRate <= MAX_PAPER_FUEL_RATE);
   } });
   for (const sheet of fire.sheets) for (const u of [0, 0.3, 1]) for (const v of [0, 0.5, 1]) {
     const p = sheet.position(u, v);

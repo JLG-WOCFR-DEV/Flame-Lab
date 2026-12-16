@@ -1,10 +1,10 @@
 /**
- * F01 trial: sheets of paper thrown in the fire (CPU only, no GPU state, no readback).
- * Each sheet carries a small surface grid, independent of the 3D grid. A cell browns
- * by patches where the heat rises, catches, burns, chars and turns to grey ash; the
- * burnt sheet keeps its shape, crumples, sags, then crumbles. The same grid drives the
- * picture (one compact texture) and the flames (fuel brushes over the burning cells).
- * Motion is prepared, not simulated cloth. Every effect is visual: no real temperature.
+ * F01 trial (iteration 2): sheets of paper thrown in the fire (CPU only, no GPU state,
+ * no readback). Each sheet carries a 64 × 64 surface grid independent of the 3D grid:
+ * dry paper → patchy brown scorch → burning front with ember rim → matte grey crumpled
+ * ash that keeps a broad, intact silhouette before gently settling and crumbling.
+ * The same grid drives the sheet surface, the sharp foreground flame ribbons and the
+ * volumetric solver fuel brushes. Motion is prepared, not simulated cloth. Visual only.
  */
 import { createBrush, type FlameBrush, type Vec3 } from './emitters.ts';
 import type { SolidShape } from './solids.ts';
@@ -13,11 +13,13 @@ export const PAPER_CELLS = 64;
 export const MAX_SHEETS = 3;
 /** Brushes one sheet may hold while it burns. */
 export const SHEET_BRUSHES = 2;
-export const SHEET_WIDTH = 0.24, SHEET_HEIGHT = 0.34;
+export const SHEET_WIDTH = 0.29, SHEET_HEIGHT = 0.38;
 export const FALL_SECONDS = 0.95;
 /** Life of the ash after the last flame, then its crumbling (seconds). */
 export const ASH_SECONDS = 12, CRUMBLE_SECONDS = 5;
 export const MAX_FLAKES = 64;
+/** Maximum fuel rate emitted by a single paper brush. */
+export const MAX_PAPER_FUEL_RATE = 9.5;
 
 const COUNT = PAPER_CELLS * PAPER_CELLS;
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
@@ -49,15 +51,15 @@ export function heatAt(p: Vec3, sources: readonly FlameBrush[], fire: number): n
       x += bx * t; y += by * t; z += bz * t;
     }
     const dy = p[1] - y, side = Math.hypot(p[0] - x, p[2] - z);
-    heat += Math.exp(-((side / 0.15) ** 2)) * (dy < 0 ? Math.exp(dy / 0.08) : Math.exp(-dy / 0.5));
+    heat += Math.exp(-((side / 0.16) ** 2)) * (dy < 0 ? Math.exp(dy / 0.09) : Math.exp(-dy / 0.55));
   }
   return Math.min(1.5, heat) * Math.max(0, Math.min(1.5, fire));
 }
 
 export interface PaperFlake { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; phase: number }
 
-/** Flame strength of a cell over its burning life (0…1): quick rise, slower fall. */
-export const flameOf = (b: number) => b <= 0 || b >= 1 ? 0 : smooth(0, 0.18, b) * (1 - smooth(0.45, 1, b));
+/** Flame strength of a cell over its burning life (0…1): quick flare, sustained tongues, clean fade. */
+export const flameOf = (b: number) => b <= 0 || b >= 1 ? 0 : smooth(0, 0.14, b) * (1 - smooth(0.5, 1, b));
 
 export class PaperSheet {
   readonly seed: number;
@@ -81,8 +83,8 @@ export class PaperSheet {
   private lit = false;
   private steps = 0;
   private readonly rest: Vec3;
-  private readonly right: Vec3;
-  private readonly toward: Vec3;
+  readonly right: Vec3;
+  readonly toward: Vec3;
   private readonly solids: readonly SolidShape[];
 
   constructor(seed: number, rest: Vec3, yaw: number, solids: readonly SolidShape[]) {
@@ -91,13 +93,15 @@ export class PaperSheet {
     this.right = [Math.cos(yaw), 0, -Math.sin(yaw)];
     for (let j = 0; j < PAPER_CELLS; j += 1) for (let i = 0; i < PAPER_CELLS; i += 1) {
       const c = i + PAPER_CELLS * j, u = i / PAPER_CELLS, v = j / PAPER_CELLS;
-      // Broad blotches, then a finer grain: the sheet browns by patches, never evenly.
-      const blotch = paperNoise(u * 4.5, v * 6, seed), grain = paperNoise(u * 17, v * 23, seed + 1);
-      this.patch[c] = 0.18 + 1.5 * smooth(0.35, 0.95, blotch * 0.75 + grain * 0.25) ;
-      this.pace[c] = 0.75 + 0.6 * paperNoise(u * 9, v * 12, seed + 2);
+      // Broad scorch blotches, then finer grain: the sheet browns by patches, never evenly.
+      const blotch = paperNoise(u * 4.2, v * 5.6, seed), grain = paperNoise(u * 16, v * 22, seed + 1);
+      this.patch[c] = 0.22 + 1.45 * smooth(0.32, 0.92, blotch * 0.76 + grain * 0.24);
+      this.pace[c] = 0.78 + 0.52 * paperNoise(u * 8, v * 11, seed + 2);
+      // Keep the burnt ash sheet largely whole like the reference letter: only rare small pinholes, no shredded rim.
       const rim = Math.min(u, 1 - u, v, 1 - v);
-      const thin = paperNoise(u * 8, v * 11, seed + 3) * 0.72 + paperNoise(u * 25, v * 33, seed + 4) * 0.28 + 0.3 * (1 - smooth(0, 0.09, rim)) * paperNoise(u * 6 + 9, v * 8, seed + 6);
-      this.hole[c] = smooth(0.7, 0.8, thin);
+      const interior = smooth(0.05, 0.14, rim);
+      const thin = paperNoise(u * 9, v * 12, seed + 3) * 0.7 + paperNoise(u * 24, v * 31, seed + 4) * 0.3;
+      this.hole[c] = interior * smooth(0.84, 0.92, thin);
     }
     this.encode();
   }
@@ -107,54 +111,64 @@ export class PaperSheet {
   get crumble(): number { return this.ashAge < ASH_SECONDS ? 0 : clamp01((this.ashAge - ASH_SECONDS) / CRUMBLE_SECONDS); }
   get done(): boolean { return this.crumble >= 1; }
 
-  /** Burnt share around (u, v), bilinear; drives the local crumpling. */
+  /** Burnt share around (u, v), bilinear; drives local crumpling. */
   private burntAt(u: number, v: number): number {
     const x = clamp01(u) * (PAPER_CELLS - 1), y = clamp01(v) * (PAPER_CELLS - 1);
     const i = Math.min(PAPER_CELLS - 2, Math.floor(x)), j = Math.min(PAPER_CELLS - 2, Math.floor(y)), c = i + PAPER_CELLS * j;
     return mix(mix(this.burn[c], this.burn[c + 1], x - i), mix(this.burn[c + PAPER_CELLS], this.burn[c + PAPER_CELLS + 1], x - i), y - j);
   }
 
-  /** Curl of the burnt sheet along its normal: each corner rolls its own way, the top folds forward. */
+  /** Soft curl along the normal: gentle organic lift of the edges without spiky corners. */
   private curl(u: number, v: number): number {
-    const corner = (x: number, y: number, k: number) => (0.075 * hash(k, 1, this.seed) - 0.015) * Math.max(0, 1 - Math.hypot(u - x, v - y) / 0.55) ** 1.6;
-    return corner(0, 1, 1) + corner(1, 1, 2) + corner(0, 0, 3) + corner(1, 0, 4) + 0.085 * smooth(0.45, 1.05, v + 0.25 * (u - 0.5) * (hash(5, 1, this.seed) - 0.5)) ** 1.5;
+    const corner = (x: number, y: number, k: number) => (0.032 * hash(k, 1, this.seed) - 0.008) * Math.max(0, 1 - Math.hypot(u - x, v - y) / 0.52) ** 1.8;
+    const edgeLift = 0.022 * smooth(0.62, 1, v) + 0.014 * ((2 * u - 1) ** 2);
+    return corner(0, 1, 1) + corner(1, 1, 2) + corner(0, 0, 3) + corner(1, 0, 4) + edgeLift;
   }
 
-  /** World position of the sheet at (u, v): prepared fall, then the leaning rest pose, pushed out of the logs. */
+  /** World position of the sheet at (u, v): prepared fall, then reclined drape across the logs. */
   position(u: number, v: number, out: [number, number, number] = [0, 0, 0]): [number, number, number] {
     const { right: r, toward: d, rest, seed } = this;
     const t = clamp01(this.age / FALL_SECONDS), left = 1 - t * t * (1.6 - 0.6 * t);
     const sag = this.ashAge < 0 ? 0 : smooth(0, ASH_SECONDS, this.ashAge);
     const local = this.burntAt(u, v);
-    const tilt = 1.02 - 0.7 * sag - 0.2 * this.burnt + left * (0.9 * Math.sin(this.age * 7.5 + seed) - 1.1);
-    const roll = left * 0.55 * Math.sin(this.age * 9 + seed * 1.7);
-    const shrink = 1 - 0.14 * this.burnt - 0.06 * sag;
+    // Recline ~44° on the logs so flames rising vertically travel naturally in front of the upper face.
+    const tilt = 0.78 - 0.34 * sag - 0.1 * this.burnt + left * (0.85 * Math.sin(this.age * 7.2 + seed) - 0.95);
+    const roll = 0.11 * (hash(2, 3, seed) - 0.5) + left * 0.5 * Math.sin(this.age * 8.5 + seed * 1.7);
+    // Keep the ash sheet generous and readable (~92% of original size).
+    const shrink = 1 - 0.065 * this.burnt - 0.035 * sag;
     const s = Math.sin(tilt), k = Math.cos(tilt), cr = Math.cos(roll), sr = Math.sin(roll);
     let a = (u - 0.5) * SHEET_WIDTH * shrink;
     const x2 = (2 * u - 1) ** 2;
-    // The burnt top folds down on itself, unevenly; later the whole sheet settles.
-    const fold = smooth(0.5, 1, v) * (0.045 + 0.05 * paperNoise(u * 3.2, 1, seed + 9)) * this.burnt + smooth(0.3, 1, v) * 0.05 * sag + 0.05 * this.burnt * x2 * smooth(0.55, 1, v);
-    const b = (v - 0.5) * SHEET_HEIGHT * shrink - fold;
-    // Along the normal: a soft bow, then the curl of the burnt parts and their wrinkles.
-    let n = 0.018 * x2 + 0.03 * left * Math.sin(v * 5 + this.age * 11);
-    const w1 = paperNoise(u * 5, v * 7, seed + 7) - 0.5, w2 = paperNoise(u * 13, v * 17, seed + 8) - 0.5;
-    n += local * (0.075 * w1 + 0.03 * w2) + this.burnt * this.curl(u, v) * (1 - 1.7 * sag) + 0.006 * w1;
-    a *= 1 - 0.1 * local * x2;
-    // T: up the sheet, leaning back from the viewer; N: its face, toward the viewer and up.
+    // Gentle forward slump of the upper lip rather than collapsing half the sheet.
+    const slump = smooth(0.6, 1, v) * (0.018 + 0.018 * paperNoise(u * 3.1, 1, seed + 9)) * this.burnt + smooth(0.35, 1, v) * 0.024 * sag;
+    const b = (v - 0.5) * SHEET_HEIGHT * shrink - slump;
+    // Multi-scale crumple: pillowy ash billows + crisp paper creases + fine crinkles, plus organic edge waviness.
+    const w0 = paperNoise(u * 2.8, v * 3.6, seed + 5) - 0.5;
+    const w1 = paperNoise(u * 6.2, v * 8.0, seed + 7) - 0.5;
+    const w2 = paperNoise(u * 14, v * 18, seed + 8) - 0.5;
+    const rimU = 1 - smooth(0, 0.18, Math.min(u, 1 - u));
+    const rimV = 1 - smooth(0, 0.18, Math.min(v, 1 - v));
+    const edgePull = (paperNoise(u * 5.2, v * 6.1, seed + 13) - 0.35) * 0.022 * this.burnt;
+    a *= 1 - 0.03 * local * x2 - Math.max(0, edgePull) * rimU * 2.4;
+    const bBent = b - edgePull * rimV * 1.4;
+    const flutter = this.ashAge >= 0 ? 0.004 * Math.sin(this.age * 3.2 + u * 5 + v * 3) * smooth(0.2, 1, v) : 0;
+    let n = 0.014 * x2 + 0.028 * left * Math.sin(v * 5 + this.age * 11) + 0.008 * w0 + flutter;
+    n += local * (0.058 * w0 + 0.046 * w1 + 0.020 * w2) + this.burnt * this.curl(u, v) * (1 - 0.55 * sag);
+    // T: up the sheet, reclining back over the logs; N: its face, toward the viewer and up.
     const tx = -d[0] * k, ty = s, tz = -d[2] * k, nx = d[0] * s, ny = k, nz = d[2] * s;
-    const ar = a * cr, at = b + a * sr;
-    const lift = left * 0.62 + 0.14 * Math.sin(Math.PI * t) * left;
-    let x = rest[0] + d[0] * 0.75 * left + r[0] * (ar + 0.16 * left * Math.sin(this.age * 6 + seed)) + tx * at + nx * n;
-    let y = rest[1] + lift - 0.07 * sag + ty * at + ny * n;
-    let z = rest[2] + d[2] * 0.75 * left + r[2] * (ar + 0.16 * left * Math.sin(this.age * 6 + seed)) + tz * at + nz * n;
+    const ar = a * cr, at = bBent + a * sr;
+    const lift = left * 0.58 + 0.14 * Math.sin(Math.PI * t) * left;
+    let x = rest[0] + d[0] * 0.72 * left + r[0] * (ar + 0.15 * left * Math.sin(this.age * 6 + seed)) + tx * at + nx * n;
+    let y = rest[1] + lift - 0.045 * sag + ty * at + ny * n;
+    let z = rest[2] + d[2] * 0.72 * left + r[2] * (ar + 0.15 * left * Math.sin(this.age * 6 + seed)) + tz * at + nz * n;
     for (const solid of this.solids) {
       if (solid.shape !== 'capsule') continue;
       const bx = solid.b[0] - solid.a[0], by = solid.b[1] - solid.a[1], bz = solid.b[2] - solid.a[2];
       const q = clamp01(((x - solid.a[0]) * bx + (y - solid.a[1]) * by + (z - solid.a[2]) * bz) / Math.max(1e-9, bx * bx + by * by + bz * bz));
       const px = x - solid.a[0] - bx * q, py = y - solid.a[1] - by * q, pz = z - solid.a[2] - bz * q;
-      const distance = Math.hypot(px, py, pz), reach = solid.radius + 0.008;
-      // Smooth maximum: the sheet drapes over the log instead of creasing along it.
-      const soft = 0.024, h = clamp01(0.5 + 0.5 * (reach - distance) / soft);
+      const distance = Math.hypot(px, py, pz), reach = solid.radius * 1.18 + 0.018;
+      // Smooth maximum: clear the sculpted bark ridges of BUCHE without clipping or creasing.
+      const soft = 0.032, h = clamp01(0.5 + 0.5 * (reach - distance) / soft);
       if (h > 0 && distance > 1e-6) { const g = (mix(distance, reach, h) + soft * h * (1 - h)) / distance - 1; x += px * g; y += py * g; z += pz * g; }
     }
     out[0] = x; out[1] = Math.max(0.004, y); out[2] = z;
@@ -176,19 +190,18 @@ export class PaperSheet {
           for (let y = 0; y < 4; y += 1) for (let x = 0; x < 4; x += 1) this.heat[i + x + n * (j + y)] = value;
         }
       }
-      let burning = 0, burnt = 0, flame = 0;
+      let burning = 0, burnt = 0, flame = 0, ashSum = 0;
       for (let j = 0; j < n; j += 1) for (let i = 0; i < n; i += 1) {
         const c = i + n * j;
         if (burn[c] > 0) {
-          burn[c] = Math.min(1, burn[c] + dt / (1.5 * pace[c]));
-          if (burn[c] >= 1) ash[c] = Math.min(1, ash[c] + dt / (2.6 * pace[c]));
+          burn[c] = Math.min(1, burn[c] + dt / (1.85 * pace[c]));
+          if (burn[c] >= 1) ash[c] = Math.min(1, ash[c] + dt / (1.35 * pace[c]));
         } else if (this.ashAge < 0) {
-          let rate = 0.27 * this.heat[c] * patch[c];
-          // Burning neighbours: the flame climbs faster than it goes down.
+          let rate = 0.30 * this.heat[c] * patch[c];
+          // Burning neighbours: the flame climbs quickly and wraps across the sheet.
           const l = i > 0 ? flameOf(burn[c - 1]) : 0, m = i < n - 1 ? flameOf(burn[c + 1]) : 0;
           const below = j > 0 ? flameOf(burn[c - n]) : 0, above = j < n - 1 ? flameOf(burn[c + n]) : 0;
-          rate += (4.5 * (l + m) + 8 * below + 2.5 * above) * (0.25 + 0.9 * patch[c]);
-          // Cold paper away from any flame cools instead of browning for ever.
+          rate += (5.0 * (l + m) + 9.0 * below + 2.8 * above) * (0.28 + 0.9 * patch[c]);
           if (rate > 0) scorch[c] = Math.min(1, scorch[c] + dt * rate);
           if (scorch[c] >= 1) burn[c] = 1e-3;
         }
@@ -196,12 +209,13 @@ export class PaperSheet {
         flame += f;
         if (burn[c] > 0 && burn[c] < 1) burning += 1;
         burnt += burn[c];
+        ashSum += ash[c];
       }
       this.burning = burning; this.burnt = burnt / COUNT; this.flame = flame / COUNT;
       if (burning > 0) this.lit = true;
       // Nothing burns any more on a sheet that caught: what is left is ash.
       if (this.lit && burning === 0 && this.ashAge < 0) this.ashAge = 0;
-      if (this.ashAge < 6) this.encode();
+      if (this.ashAge < 0 || ashSum < COUNT * 0.999 || this.ashAge < 4) this.encode();
     }
   }
 
@@ -209,12 +223,12 @@ export class PaperSheet {
     const { pixels, scorch, burn, ash, hole } = this;
     for (let c = 0, k = 0; c < COUNT; c += 1, k += 4) {
       pixels[k] = 255 * scorch[c]; pixels[k + 1] = 255 * burn[c]; pixels[k + 2] = 255 * ash[c];
-      pixels[k + 3] = 255 * hole[c] * smooth(0.55, 1, burn[c]);
+      pixels[k + 3] = 255 * hole[c] * smooth(0.65, 1, burn[c]);
     }
     this.version += 1;
   }
 
-  /** Fuel over the burning cells: at most `room` capsules, lower and upper halves of the flames. */
+  /** Fuel over the burning cells: at most `room` capsules placed forward so volumetric flames surge in front. */
   brushes(id: number, room: number): FlameBrush[] {
     const count = Math.min(SHEET_BRUSHES, room);
     if (this.flame < 2e-3 || count < 1) return [];
@@ -232,13 +246,13 @@ export class PaperSheet {
       }
       if (w < 2) continue;
       const u = su / w / n, v = sv / w / n, spread = Math.sqrt(Math.max(0, uu / w - (su / w) ** 2)) / n;
-      const a = this.position(clamp01(u - spread * 1.4), v), b = this.position(clamp01(u + spread * 1.4), v);
-      // The lower flames lick the face the viewer sees; the upper ones wrap the sheet.
-      const front = half === 0 ? 0.045 : 0.02;
-      for (const p of [a, b]) { p[0] += this.toward[0] * front; p[1] += front * 0.4; p[2] += this.toward[2] * front; }
+      const a = this.position(clamp01(u - spread * 1.45), v), b = this.position(clamp01(u + spread * 1.45), v);
+      // Offset forward of the reclined sheet so the solver adds a natural volumetric surge without overexposing the scene.
+      const front = half === 0 ? 0.05 : 0.034;
+      for (const p of [a, b]) { p[0] += this.toward[0] * front; p[1] += front * 0.45; p[2] += this.toward[2] * front; }
       out.push(createBrush(`papier-${id}-${half}`, {
-        kind: 'fuel', shape: 'capsule', a, b, radius: 0.03 + 0.02 * smooth(0, 0.2, w / COUNT), softness: 0.04,
-        fuelRate: 17 * Math.sqrt(Math.min(1, w / COUNT / 0.18)), heat: 1.1, flicker: 0.5,
+        kind: 'fuel', shape: 'capsule', a, b, radius: 0.032 + 0.016 * smooth(0, 0.2, w / COUNT), softness: 0.04,
+        fuelRate: MAX_PAPER_FUEL_RATE * Math.sqrt(Math.min(1, w / COUNT / 0.18)), heat: 0.98, flicker: 0.55,
       }));
     }
     return out;
@@ -252,12 +266,12 @@ export class PaperFire {
   private flakeDebt = 0;
   private flakeCount = 0;
 
-  /** Throw a sheet so that it leans on the logs, facing `yaw` (camera azimuth). False when three are alive. */
+  /** Throw a sheet so that it drapes across the logs, facing `yaw` (camera azimuth). False when three are alive. */
   throw(center: Vec3, yaw: number, solids: readonly SolidShape[]): boolean {
     if (this.sheets.length >= MAX_SHEETS || !center.every(Number.isFinite)) return false;
     const n = this.thrown++, side = [0, 0.17, -0.16][n % 3], angle = (Number.isFinite(yaw) ? yaw : 0) + [0.06, -0.22, 0.24][n % 3];
     const d = [Math.sin(angle), Math.cos(angle)], r = [d[1], -d[0]];
-    this.sheets.push(new PaperSheet(11 + n * 17, [center[0] + d[0] * 0.1 + r[0] * side, center[1] + 0.28, center[2] + d[1] * 0.1 + r[1] * side], angle, solids));
+    this.sheets.push(new PaperSheet(11 + n * 17, [center[0] + d[0] * 0.13 + r[0] * side, center[1] + 0.24, center[2] + d[1] * 0.13 + r[1] * side], angle, solids));
     return true;
   }
 
@@ -285,7 +299,7 @@ export class PaperFire {
       f.x += f.vx * dt; f.y = Math.max(0.004, f.y + f.vy * dt); f.z += f.vz * dt;
     }
     for (const sheet of burning) {
-      this.flakeDebt += dt * 34 * Math.min(1, sheet.flame / 0.2);
+      this.flakeDebt += dt * 24 * Math.min(1, sheet.flame / 0.22);
       while (this.flakeDebt >= 1) {
         this.flakeDebt -= 1;
         if (this.flakes.length >= MAX_FLAKES) continue;
@@ -296,7 +310,7 @@ export class PaperFire {
         for (let s = 0; s < COUNT; s += 37) { const at = (start + s) % COUNT; if (sheet.burn[at] > 0.3 && sheet.burn[at] < 1) { c = at; break; } }
         if (c < 0) continue;
         const [x, y, z] = sheet.position((c % PAPER_CELLS) / PAPER_CELLS, Math.floor(c / PAPER_CELLS) / PAPER_CELLS);
-        this.flakes.push({ x, y, z, vx: 0, vy: 0.35, vz: 0, age: 0, life: 1.6 + 1.8 * hash(k, 5, 1), size: 0.003 + 0.009 * hash(k, 7, 2) ** 2, phase: 6.283 * hash(k, 9, 3) });
+        this.flakes.push({ x, y, z, vx: 0, vy: 0.35, vz: 0, age: 0, life: 1.6 + 1.8 * hash(k, 5, 1), size: 0.003 + 0.008 * hash(k, 7, 2) ** 2, phase: 6.283 * hash(k, 9, 3) });
       }
     }
   }

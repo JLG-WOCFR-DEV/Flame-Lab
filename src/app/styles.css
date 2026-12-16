@@ -540,7 +540,7 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 .action-gap { width: 6px; }
 .studio-bottom .action-spectacle { position: static; padding: 0 16px; }
 .speed-strip { display: flex; align-items: center; gap: 12px; min-height: 38px; padding: 0 14px; border-radius: 14px; color: var(--muted); }
-.speed-strip input { width: 150px; accent-color: #f4f1ec; }
+.speed-strip input { width: 150px; min-height: 24px; margin: 0; accent-color: #f4f1ec; }
 .speed-strip output { min-width: 34px; text-align: right; color: var(--text); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .export-slot { order: 99; display: contents; }
 .header-controls .export-menu { position: relative; order: 99; }
@@ -601,6 +601,8 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 .sound-volume-panel .sound-volume { width: 140px; }
 .sound-volume-panel output { min-width: 4ch; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
 @media (pointer: coarse) { .studio-audio .sound-group .sound-more { width: 44px; } }
+/* Touch targets stay 44 px wide even in the narrow header. */
+@media (pointer: coarse) { .mode-switch a { min-width: 44px; } .scene-switch button { min-height: 44px; } }
 /* Cinéma : une icône (cadre) au lieu du mot ; l'œil la remplace quand l'interface est masquée. */
 .cinema-toggle { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; }
 /* Un panneau ouvert de l'en-tête passe devant la ligne des recettes. */
@@ -662,7 +664,7 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 .workshop-icon--plaque { background: linear-gradient(90deg, #3b3d42, #ff5a1f 55%, #ffd36b); }
 canvas.is-pouring { cursor: crosshair; }
 
-.bullet-time { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; margin-left: 6px; padding: 0 10px; border-radius: 10px; background: rgb(255 255 255 / 6%); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.bullet-time { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; margin-left: 6px; padding: 0 10px; border-radius: 10px; background: rgb(255 255 255 / 6%); color: var(--text); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .bullet-time.is-on { color: #1b0d05; background: linear-gradient(135deg, #9fd4ff, #6aa8ff); box-shadow: 0 0 16px rgb(110 170 255 / 45%); }
 @media (max-width: 640px) { .bullet-time span { display: none; } }
 .cinema-look { display: grid; gap: 2px; width: 100%; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgb(255 255 255 / 5%); text-align: left; font-size: 12.5px; font-weight: 600; }

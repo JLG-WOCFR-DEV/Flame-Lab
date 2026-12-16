@@ -123,7 +123,7 @@ export function SimpleSettings({ toolSelection, toolPanel, windPanel, wireContro
     }
   }}>
     <button type="button" className="wind-trigger surface" aria-label="Réglages du vent" title="Vent et rafales"
-      aria-expanded={open && section === 'Vent'} aria-controls="simple-settings" onClick={() => { onCancel(); setSection('Vent'); setOpen(!(open && section === 'Vent')); }}>
+      aria-expanded={open && section === 'Vent'} aria-controls="panel-Vent" onClick={() => { onCancel(); setSection('Vent'); setOpen(!(open && section === 'Vent')); }}>
       <Icon name="souffle" size={20} />
     </button>
     <button ref={trigger} type="button" className="settings-trigger surface" aria-label="Inspecteur" title="Inspecteur : réglages de la recette"

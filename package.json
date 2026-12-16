@@ -22,6 +22,7 @@
     "review:core:judgment:sheet": "node scripts/refonte/judgment-sheet.mjs",
     "review:core:judgment:check": "node scripts/refonte/test-judgment.mjs",
     "test:core": "npm run core:check",
+    "c171:resolution": "node --disable-warning=ExperimentalWarning scripts/refonte/c171-resolution.mjs",
     "c141b:bellows": "node scripts/refonte/c141b-bellows.mjs",
     "c141b:images": "node scripts/refonte/c141b-images.mjs",
     "c141b:bar": "node scripts/refonte/c141b-bar.mjs --check",

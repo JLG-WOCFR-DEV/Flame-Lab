@@ -1,6 +1,7 @@
 // C171.1: « Foyer » development variants of Bois (src/core/foyer.ts), CPU only.
 import assert from 'node:assert/strict';
-import { FOYER_PRIMING, foyerPreset, primingLevel } from '../src/core/foyer.ts';
+import { FOYER_PRIMING, FOYER_WATER, foyerPreset, primingLevel } from '../src/core/foyer.ts';
+import { WATER_BRUSH, createToolBrushes } from '../src/core/tools.ts';
 import { requestedFoyer } from '../src/core/engine/select.ts';
 import { getPreset, PRESETS } from '../src/core/presets.ts';
 import { createGridSpec } from '../src/core/sim/gridSpec.ts';
@@ -136,6 +137,19 @@ for (let z = 0; z < box.dims[2]; z += 1) for (let y = 0; y < box.dims[1]; y += 1
 assert.equal(wetReleased, 0);
 assert.ok(dryReleased > 0);
 checks.push('miroir CPU : moitié mouillée d’une bûche chaude, aucune libération ; moitié sèche, libération');
+
+// 11. C171.3b: on a log with a trace, the water cools a smaller capsule; the user scale still applies; bounds hold.
+const aim = { point: [0, 0.2, 0], cameraForward: [0, -0.3, -1], domainHeight: 1.8 };
+const full = createToolBrushes('eau', aim)[0];
+const small = createToolBrushes('eau', { ...aim, waterQuench: FOYER_WATER.quenchScale })[0];
+const scaled = createToolBrushes('eau', { ...aim, waterQuench: FOYER_WATER.quenchScale, radiusScale: 2 })[0];
+assert.ok(Math.abs(full.radius - 1.8 * WATER_BRUSH.radius) < 1e-12);
+assert.ok(Math.abs(small.radius - full.radius * FOYER_WATER.quenchScale) < 1e-12 && Math.abs(small.softness - full.softness * FOYER_WATER.quenchScale) < 1e-12);
+assert.ok(Math.abs(scaled.radius - small.radius * 2) < 1e-12);
+assert.equal(small.strength, full.strength);
+for (const waterQuench of [0, -1, 1.5, Number.NaN]) assert.throws(() => createToolBrushes('eau', { ...aim, waterQuench }), RangeError);
+assert.ok(FOYER_WATER.quenchScale * WATER_BRUSH.radius * bois.worldHeight < 0.065, 'refroidissement plus étroit que la bûche témoin');
+checks.push(`eau sur une bûche à trace : refroidissement à ${FOYER_WATER.quenchScale} du rayon, échelle utilisateur conservée, bornes tenues`);
 
 for (const check of checks) console.log(`✓ ${check}`);
 console.log(`[core:foyer] ${checks.length} vérifications`);

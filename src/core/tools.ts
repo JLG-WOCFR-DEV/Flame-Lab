@@ -53,6 +53,12 @@ export const TOOLS: readonly { id: ToolId; label: string; hint: string }[] = [
 
 export interface ToolInput {
   readonly radiusScale?: number;
+  /**
+   * C171.3b: share (0 < s ≤ 1) of the radius and softness kept by the cooling
+   * of the watering can, on top of `radiusScale`. Set by the core on a log that
+   * keeps a water trace; never a user setting.
+   */
+  readonly waterQuench?: number;
   /** Aimed world point inside the domain; the watering can lands here. */
   readonly point: Vec3;
   /** Camera forward direction (world); need not be normalised. */
@@ -89,7 +95,7 @@ interface HeldEffect { aim: MutableAim; level: number }
 interface ShotEffect { tool: ShotTool; aim: MutableAim; age: number }
 
 type MutableVec3 = [number, number, number];
-interface MutableAim { radiusScale?: number; point: MutableVec3; cameraForward: MutableVec3; domainHeight: number }
+interface MutableAim { radiusScale?: number; waterQuench?: number; point: MutableVec3; cameraForward: MutableVec3; domainHeight: number }
 type MutableBrush = { -readonly [K in keyof FlameBrush]: FlameBrush[K] } & {
   a: MutableVec3; b: MutableVec3; direction: MutableVec3;
 };
@@ -117,6 +123,9 @@ function checkAim(input: ToolInput): void {
   if (input.radiusScale !== undefined && !(input.radiusScale >= 0.5 && input.radiusScale <= 2)) {
     throw new RangeError('Rayon d’action hors limites.');
   }
+  if (input.waterQuench !== undefined && !(input.waterQuench > 0 && input.waterQuench <= 1)) {
+    throw new RangeError('Refroidissement de l’eau hors limites.');
+  }
   // Leave ample arithmetic headroom for world offsets and packed Float32 rates.
   if (input.domainHeight <= 0 || !worldValue(input.domainHeight)) {
     throw new RangeError('Visée et hauteur de domaine finies et représentables requises.');
@@ -137,6 +146,7 @@ function captureAim(out: MutableAim, input: ToolInput): void {
   normaliseInto(out.cameraForward, input.cameraForward[0], input.cameraForward[1], input.cameraForward[2]);
   out.domainHeight = input.domainHeight;
   out.radiusScale = input.radiusScale;
+  out.waterQuench = input.waterQuench;
 }
 
 const AXES: readonly Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -213,7 +223,8 @@ class ToolBrushBuffer {
         b.kind = 'quench'; b.shape = 'capsule';
         copyInto(b.b,point);
         b.b[1] += h * WATER_BRUSH.rise;
-        b.radius = h * WATER_BRUSH.radius; b.softness = h * WATER_BRUSH.softness;
+        const quench = input.waterQuench ?? 1;
+        b.radius = h * WATER_BRUSH.radius * quench; b.softness = h * WATER_BRUSH.softness * quench;
         copyInto(b.direction,forward);
         b.strength = 14;
         break;

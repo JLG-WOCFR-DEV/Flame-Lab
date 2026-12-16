@@ -9,7 +9,7 @@ import type { WindGust } from './sim/windGust.ts';
  */
 import * as THREE from 'three/webgpu';
 import {
-  attribute, cos, cross, float, floor, ivec3, materialColor, mix, modelWorldMatrix, modelWorldMatrixInverse, normalWorld, positionGeometry, positionWorld,
+  attribute, cameraPosition, cos, cross, float, floor, ivec3, materialColor, mix, modelWorldMatrix, modelWorldMatrixInverse, normalWorld, positionGeometry, positionWorld,
   select, sin, smoothstep, texture3D, varying, vec3, vec4,
 } from 'three/tsl';
 import { createPaddleHeat } from './render/heatedMetal.ts';
@@ -33,7 +33,7 @@ import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createG
 import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type SteamPuff, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
-import { foyerPreset, primingLevel, type FoyerMode } from './foyer.ts';
+import { FOYER_WATER, foyerPreset, primingLevel, type FoyerMode } from './foyer.ts';
 import { WoodWetness, logFrame } from './sim/woodWetness.ts';
 import { createWetnessTexture, wetAt } from './render/woodWetnessNode.ts';
 import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
@@ -1719,7 +1719,8 @@ export class FlameCore implements FlameEngine {
     const { wetness, map } = this.wetness!;
     const water = brushes.find((b) => b.id === 'outil-eau' && b.enabled && b.strength > 0);
     const impact = water ? this.pourFor(water.a)?.plan.impact : undefined;
-    if (water && impact) wetness.deposit(wetness.logOf(impact.id), impact.point, impact.normal, water.strength, water.radius, dt);
+    // C171.3b: the trace keeps the footprint of the full brush; only its cooling shrinks.
+    if (water && impact) wetness.deposit(wetness.logOf(impact.id), impact.point, impact.normal, water.strength, water.radius / FOYER_WATER.quenchScale, dt);
     if (wetness.sync()) map.needsUpdate = true;
   }
 
@@ -1750,6 +1751,8 @@ export class FlameCore implements FlameEngine {
     const input = this.toolStepInput;
     input.tool = aim?.tool ?? 'none';
     input.radiusScale = playback ? undefined : this.toolRadiusScales?.[input.tool];
+    // C171.3b: on a log with a water trace, the water cools only around its impact.
+    input.waterQuench = this.wetness ? FOYER_WATER.quenchScale : undefined;
     input.active = aim?.active ?? false;
     input.point = aim?.point ?? IDLE_POINT;
     input.cameraForward = aim?.cameraForward ?? IDLE_FORWARD;
@@ -2321,6 +2324,9 @@ interface LogFall {
   readonly group: CollapseGroup;
 }
 
+/** C171.3b: sheen of wet bark (linear emissive): the room seen in a water film, stronger at grazing angles. */
+const WET_SHEEN = { color: [0.42, 0.5, 0.6] as [number, number, number], base: 0.02, grazing: 0.14 };
+
 /**
  * C52 log surface. Two texel loads (no filtering) just inside the surface, at
  * the rest position: the outer wood cell burns, the next one keeps the char
@@ -2375,8 +2381,14 @@ function createLogMaterial(
   // C171.3: wet wood is darker and glossier; its glow and its release (pyrolysis) drop with the same value.
   const wetness = wet ? wetAt(wet.map, wet.wetness, wet.log, rest) : null;
   const surface = mix(bark, vec3(0.03, 0.026, 0.024), charred);
-  material.colorNode = wetness ? surface.mul(float(1).sub(wetness.mul(0.45))) : surface;
-  if (wetness) material.roughnessNode = mix(float(0.95), float(0.4), wetness);
+  // C171.3b: readable without fire light: a darker rim where the water stops
+  // (the tidemark of a stain) and a cool sheen at grazing angles, the room
+  // reflected by a wet film. A fixed emissive term, no light is added to the scene.
+  const rim = wetness ? smoothstep(0.08, 0.3, wetness).mul(float(1).sub(smoothstep(0.45, 0.8, wetness))) : null;
+  material.colorNode = wetness && rim ? surface.mul(float(1).sub(wetness.mul(0.5)).sub(rim.mul(0.3))) : surface;
+  if (wetness) material.roughnessNode = mix(float(0.95), float(0.3), wetness);
+  const facing = normalWorld.dot(cameraPosition.sub(positionWorld).normalize()).clamp(0, 1);
+  const sheen = wetness ? vec3(...WET_SHEEN.color).mul(wetness.mul(float(WET_SHEEN.base).add(float(1).sub(facing).pow(3).mul(WET_SHEEN.grazing)))) : null;
   // Embers follow the wood actually released (per open face, solidFuel.ts).
   const release = outer.z.max(inner.z);
   const cracks = modelled ? attribute('ember', 'float').clamp(0, 1)
@@ -2387,7 +2399,8 @@ function createLogMaterial(
     ? smoothstep(0.0005, 0.012, release).mul(charred).mul(float(0.15).add(cracks.mul(0.85)))
       .mul(texture3D(solver.noise, rest.mul(23), 0).x.mul(1.6).sub(0.2).clamp(0, 1.2))
     : smoothstep(0, 0.0025, release).mul(charred).mul(float(0.25).add(cracks.mul(0.75)));
-  material.emissiveNode = vec3(1, 0.27, 0.04).mul(wetness ? glow.mul(float(1).sub(wetness)) : glow).mul(0.9);
+  const ember = vec3(1, 0.27, 0.04).mul(wetness ? glow.mul(float(1).sub(wetness)) : glow).mul(0.9);
+  material.emissiveNode = sheen ? ember.add(sheen) : ember;
   if (!view) return material;
 
   // Erosion: cut where the outer layer and the one behind it are spent wood.

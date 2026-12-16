@@ -5,7 +5,7 @@
 // at 20 s, through the arc of C170.3). Wood readbacks are test-only, with the
 // animation stopped, never from the product or its frame loop.
 //
-// Checks: the arc lands on the log; the trace stays on the side the water hit
+// Checks: the arc lands on the log; the rest of the log keeps burning (C171.3b); the trace stays on the side the water hit
 // (log texels facing away stay dry); in the wet zone the wood releases less and
 // is cooler than the same cells of the dry run; it never goes back (char kept);
 // the trace dries only while the simulation runs; a reset clears it. Images at
@@ -104,8 +104,12 @@ async function run(name, water, mask) {
   await page.waitForFunction(() => window.__FLAME_CORE__?.isRunning && window.__FLAME_TRACE__, null, { timeout: 180000 });
   await page.addStyleTag({ content: HIDE_UI });
   await page.evaluate(installClock, { camera: CAMERA, overrides: null, stepsPerFrame: 2 });
+  // A page error inside the frame loop would leave the clock waiting forever: fail at once.
+  const failed = new Promise((_, reject) => page.on('pageerror', reject));
+  failed.catch(() => {});
+  const advance = (s) => Promise.race([page.evaluate((t) => window.__RECIPES__.advance(t), s), failed]);
   const result = { samples: [], errors };
-  await page.evaluate((s) => window.__RECIPES__.advance(s), DOSE.start);
+  await advance(DOSE.start);
   if (water) {
     result.aim = await page.evaluate((target) => {
       const core = window.__FLAME_CORE__, v = core.camera.position.clone().set(...target).project(core.camera);
@@ -117,13 +121,13 @@ async function run(name, water, mask) {
     }, TARGET);
     console.log(name, 'visée', JSON.stringify(result.aim));
   }
-  await page.evaluate((s) => window.__RECIPES__.advance(s), DOSE.end);
+  await advance(DOSE.end);
   if (water) await page.evaluate(() => {
     const core = window.__FLAME_CORE__, forward = core.camera.getWorldDirection(core.camera.position.clone());
     core.setToolInput({ tool: 'eau', active: false, point: [0, 0, 0], cameraForward: [forward.x, forward.y, forward.z] });
   });
   for (const t of TIMES) {
-    if (t > DOSE.end) await page.evaluate((s) => window.__RECIPES__.advance(s), t);
+    if (t > DOSE.end) await advance(t);
     const sample = { at: t, ...(await fieldState(page, mask)) };
     if (water) sample.sides = await sides(page, result.aim.normal);
     result.samples.push(sample);
@@ -134,7 +138,7 @@ async function run(name, water, mask) {
   // The far side, same simulated time (the camera moves, the simulation does not).
   // The paused bench draws only while the clock runs: one more simulated step (1/60 s) draws the far side.
   await page.evaluate((camera) => { window.__FLAME_CORE__.setCameraPose(camera); }, OPPOSITE);
-  await page.evaluate((s) => window.__RECIPES__.advance(s), TIMES.at(-1) + 1 / 60);
+  await advance(TIMES.at(-1) + 1 / 60);
   await page.screenshot({ path: join(OUT, `${name}-dos.png`) });
   if (water) {
     // Paused: nothing dries. A reset clears the trace.
@@ -173,6 +177,11 @@ for (const [k, wet] of mouilleZone.samples.entries()) {
   const dry = sec.samples[k];
   assert.ok(wet.zone.released < dry.zone.released, `${wet.at} s : zone mouillée, libération ${wet.zone.released.toExponential(2)} contre ${dry.zone.released.toExponential(2)} au sec`);
   assert.ok(wet.zone.theta < dry.zone.theta, `${wet.at} s : zone mouillée plus froide`);
+}
+// C171.3b: the water cools around its impact only; the rest of the log keeps burning.
+for (const [k, wet] of mouilleZone.samples.entries()) {
+  const dry = sec.samples[k];
+  assert.ok(wet.rest.released > dry.rest.released * 0.75, `${wet.at} s : reste de la bûche ${wet.rest.released.toFixed(3)} contre ${dry.rest.released.toFixed(3)} au sec`);
 }
 assert.ok(first.zone.charred >= 0 && mouilleZone.samples.every((s, k) => k === 0 || s.zone.charred >= mouilleZone.samples[k - 1].zone.charred - 1e-6), 'charbon jamais repris');
 assert.ok(mouilleZone.samples.at(-1).total < first.total, 'la trace sèche quand la simulation tourne');

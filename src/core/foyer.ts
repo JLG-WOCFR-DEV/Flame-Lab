@@ -27,6 +27,15 @@ const STONES: readonly SolidShape[] = [
   { shape: 'box', a: [0.21, 0.0225, 0], b: [0.05, 0.0225, 0.075], radius: 0.012 },
 ];
 
+/**
+ * C171.3b: on a log that keeps a water trace (woodWetness.ts), the cooling of
+ * the water brush shrinks to this share of its radius (and softness): at full
+ * size (0.157 m around the impact, the log is 0.065 m thick) one second
+ * quenched the far side and 65 % of the fire. The trace keeps the full
+ * footprint (FlameCore `depositWater`).
+ */
+export const FOYER_WATER = { quenchScale: 0.35 } as const;
+
 /** Priming: full for `hold` simulated seconds, then gone after `fade` more. */
 export const FOYER_PRIMING = { id: 'amorce', hold: 8, fade: 3 } as const;
 

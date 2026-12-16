@@ -488,13 +488,12 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 .wet-fire-notice p { margin: 0; padding: 8px 14px; border-radius: 16px; font-size: 12px; line-height: 1.4; color: #f1e4d6; background: var(--glass-strong); border: 1px solid var(--glass-edge); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
 .wet-fire-notice strong { color: #9fd0ff; }
 .wet-fire-notice button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 14px; font-size: 12px; }
-/* C169 : sur téléphone, l'avis tient sur une ligne (titre et bouton) pour ne pas couvrir le bois ;
-   l'explication reste lue par les lecteurs d'écran. */
-@media (max-width: 640px) {
-  .wet-fire-notice { justify-content: center; }
-  .wet-fire-notice p { padding: 6px 12px; }
-  .wet-fire-body { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-}
+/* C169 : l'avis tient sur une ligne (titre et bouton) pour ne pas couvrir le bois, que le cadrage
+   d'entrée (C169.4) pose juste au-dessus de la barre ; l'explication reste lue par les lecteurs
+   d'écran et s'affiche au survol. */
+.wet-fire-notice { justify-content: center; }
+.wet-fire-notice p { padding: 6px 12px; }
+.wet-fire-body { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Field views: tiles with their palette, contrast, on-scene legend. */
 .field-views { position: relative; }

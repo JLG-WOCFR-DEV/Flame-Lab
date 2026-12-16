@@ -18,6 +18,9 @@
  *   3. θ += min(conduction·dt/h², 0.15) · Σ(θ_n − θ) over wood neighbours;
  *   4. θ ×= Π exp(−quench·w_brush·dt), clamped to [0, 1];
  *   5. burning = smoothstep(onset, onset + width, θ); rate = pyrolysisRate·burning·min(1, w/ε) if F > 0;
+ * C171.3: with a wetness m (woodWetness.ts, 0 without), drive ×= 1 − m in step 2,
+ * θ loses wetCooling·m·θ·dt there too, and rate ×= 1 − m in step 5. Char and
+ * wood never go back.
  *      Δw = min(w, rate·dt); w −= Δw; e = Δw/dt/max(F, 1); c += charRate·burning·dt.
  * Each fluid cell then gains fuelYield·Σe·dt fuel from its wood neighbours and
  * keeps at least emberHeat·smoothstep(0, emberRate, Σe) heat, so the fuel
@@ -59,6 +62,8 @@ export interface SolidFuelParams {
   erosionInterval: number;
   /** C53: cooling time (s) of the heat floor of fallen debris. */
   debrisCooling: number;
+  /** C171.3: cooling (1/s) of wood wetted at m = 1 (woodWetness.ts). */
+  wetCooling: number;
 }
 
 export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
@@ -79,6 +84,7 @@ export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
   erosionThreshold: 0.02,
   erosionInterval: 1,
   debrisCooling: 12,
+  wetCooling: 1.5,
 };
 
 export interface WoodCell {
@@ -91,10 +97,11 @@ export interface WoodCell {
 /** Steps 2–4: surface heating from the hottest fluid neighbour, conduction, quench factor. */
 export function heatWood(
   theta: number, neighbourHeat: number, laplacian: number, quench: number,
-  params: SolidFuelParams, dt: number, h: number,
+  params: SolidFuelParams, dt: number, h: number, wet = 0,
 ): number {
-  const drive = smoothstep(params.ignitionHeat, params.ignitionHeat + params.ignitionWidth, neighbourHeat);
-  let next = theta + (params.heatUpRate * drive * (1 - theta) - params.coolDownRate * (1 - drive) * theta) * dt;
+  const drive = smoothstep(params.ignitionHeat, params.ignitionHeat + params.ignitionWidth, neighbourHeat) * (1 - wet);
+  let next = theta + (params.heatUpRate * drive * (1 - theta) - params.coolDownRate * (1 - drive) * theta
+    - params.wetCooling * wet * theta) * dt;
   next += conductionWeight(params, dt, h) * laplacian;
   next *= quench;
   return Math.min(1, Math.max(0, next));
@@ -108,11 +115,11 @@ export function conductionWeight(params: SolidFuelParams, dt: number, h: number)
 /** Step 5: wood released by a heated cell with `fluidFaces` open faces. */
 export function pyrolyseWood(
   wood: number, theta: number, char: number, fluidFaces: number,
-  params: SolidFuelParams, dt: number,
+  params: SolidFuelParams, dt: number, wet = 0,
 ): WoodCell {
   const burning = smoothstep(params.pyrolysisOnset, params.pyrolysisOnset + params.pyrolysisWidth, theta);
   const taper = Math.min(1, wood / Math.max(params.depletion, 1e-6));
-  const rate = fluidFaces > 0 ? params.pyrolysisRate * burning * taper : 0;
+  const rate = fluidFaces > 0 ? params.pyrolysisRate * burning * taper * (1 - wet) : 0;
   const released = Math.min(wood, rate * dt);
   return {
     wood: wood - released,
@@ -210,6 +217,8 @@ export function stepWoodCpu(
   domain: SolidFuelDomain, params: SolidFuelParams, dt: number,
   quench: (x: number, y: number, z: number) => number = () => 1,
   collapse?: WoodCollapseContext,
+  /** C171.3: wetness 0…1 of a grid cell (woodWetness.ts); absent: dry. */
+  wet?: (x: number, y: number, z: number) => number,
 ): void {
   const [nx, ny, nz] = domain.dims;
   const { offset, dims: bd, occupancy } = domain.box;
@@ -239,8 +248,9 @@ export function stepWoodCpu(
       }
       if (isWood(bx + dx, by + dy, bz + dz)) laplacian += prev[(bx + dx + bd[0] * (by + dy + bd[1] * (bz + dz))) * 4 + 1] - theta;
     }
-    const heated = heatWood(theta, neighbourHeat, laplacian, quench(gx, gy, gz), params, dt, domain.h);
-    const cell = pyrolyseWood(prev[i * 4], heated, prev[i * 4 + 3], fluidFaces, params, dt);
+    const m = wet ? wet(gx, gy, gz) : 0;
+    const heated = heatWood(theta, neighbourHeat, laplacian, quench(gx, gy, gz), params, dt, domain.h, m);
+    const cell = pyrolyseWood(prev[i * 4], heated, prev[i * 4 + 3], fluidFaces, params, dt, m);
     domain.wood[i * 4] = cell.wood;
     domain.wood[i * 4 + 1] = cell.theta;
     domain.wood[i * 4 + 2] = cell.emission;

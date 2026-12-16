@@ -81,6 +81,8 @@ import type { MovingObstacle } from './movingObstacle.ts';
 import { NOISE_SIZE, createNoiseVolumeData } from '../noise.ts';
 import { SPONGE_TOP_SCALE, VISCOSITY_DIFFUSION_CAP } from './stabilizers.ts';
 import { CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, type SolidFuelParams, type WoodBox } from './solidFuel.ts';
+import type { WoodWetness } from './woodWetness.ts';
+import { wetNearest } from '../render/woodWetnessNode.ts';
 import { MAX_COLLAPSE_GROUPS, type CollapseGroup, type CollapseLayout } from './collapse.ts';
 
 /** TSL nodes are dynamically typed in r185; keep `any` confined to this alias. */
@@ -166,6 +168,8 @@ export interface FlameSolverOptions {
   woodBox?: WoodBox | null;
   /** C53: erosion and collapse groups (its box replaces `woodBox`). */
   collapse?: { layout: CollapseLayout; groups: readonly CollapseGroup[] } | null;
+  /** C171.3: wetness of the logs (woodWetness.ts) and its texture, read by the pyrolysis. */
+  wetness?: { readonly map: THREE.DataTexture; readonly wetness: WoodWetness } | null;
 }
 
 /** C53 views for the log material: fall flags/times per group and the erosion threshold. */
@@ -256,6 +260,7 @@ export class FlameSolver {
   private readonly solidFuelUniforms: Record<keyof SolidFuelParams, Node>;
   private readonly woodNext: THREE.Storage3DTexture | null = null;
   private readonly woodInit: THREE.Data3DTexture | null = null;
+  private readonly wetness: { readonly map: THREE.DataTexture; readonly wetness: WoodWetness } | null;
   /** CPU occupancy uploaded by setSolidMask (the solid mask itself without collapses). */
   private readonly solidSource: THREE.Data3DTexture;
   private readonly collapseData: {
@@ -396,6 +401,7 @@ export class FlameSolver {
       Object.entries(this.solidFuel).map(([key, value]) => [key, uniform(value)]),
     ) as Record<keyof SolidFuelParams, Node>;
 
+    this.wetness = options.wetness ?? null;
     const box = options.collapse?.layout.box ?? options.woodBox ?? null;
     if (box) {
       const [bx, by, bz] = box.dims;
@@ -1231,13 +1237,16 @@ export class FlameSolver {
       }
 
       // heatWood: drive toward 1 above the ignition gate, conduction, quench.
-      const drive = smoothstep(k.ignitionHeat, k.ignitionHeat.add(k.ignitionWidth), neighbourHeat);
+      // C171.3: water left on the log holds the heating back and cools (wetness m).
+      const p = this.worldOf(this.uvwOf(c, dims));
+      const wet = this.wetness ? wetNearest(this.wetness.map, this.wetness.wetness, p) : float(0);
+      const drive = smoothstep(k.ignitionHeat, k.ignitionHeat.add(k.ignitionWidth), neighbourHeat).mul(float(1).sub(wet));
       const heated = theta.add(
-        k.heatUpRate.mul(drive).mul(float(1).sub(theta)).sub(k.coolDownRate.mul(float(1).sub(drive)).mul(theta)).mul(dt),
+        k.heatUpRate.mul(drive).mul(float(1).sub(theta)).sub(k.coolDownRate.mul(float(1).sub(drive)).mul(theta))
+          .sub(k.wetCooling.mul(wet).mul(theta)).mul(dt),
       ).toVar();
       const h = this.uniforms.h;
       heated.addAssign(k.conduction.max(0).mul(dt).div(h.mul(h)).min(CONDUCTION_DIFFUSION_CAP).mul(laplacian));
-      const p = this.worldOf(this.uvwOf(c, dims));
       for (const slot of this.brushSlots) {
         const [meta, , , , rates] = slot.v;
         const isQuench = meta.z.greaterThan(0.5).and(meta.x.greaterThan(1.5)).and(meta.x.lessThan(2.5));
@@ -1250,7 +1259,7 @@ export class FlameSolver {
       const wood = prev.x;
       const burning = smoothstep(k.pyrolysisOnset, k.pyrolysisOnset.add(k.pyrolysisWidth), thetaOut);
       const taper = wood.div(k.depletion.max(1e-6)).min(1);
-      const rate = select(faces.greaterThan(0), k.pyrolysisRate.mul(burning).mul(taper), float(0));
+      const rate = select(faces.greaterThan(0), k.pyrolysisRate.mul(burning).mul(taper).mul(float(1).sub(wet)), float(0));
       const released = wood.min(rate.mul(dt));
       const emission = released.div(dt.max(1e-6)).div(faces.max(1));
       const char = prev.w.add(k.charRate.mul(burning).mul(dt)).min(1);

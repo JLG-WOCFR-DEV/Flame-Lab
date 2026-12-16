@@ -1,5 +1,8 @@
 import { useEffect, type RefObject } from 'react';
-import type { FlameEngine } from '../core/engine/FlameEngine.ts';
+import type { CameraPose, FlameEngine } from '../core/engine/FlameEngine.ts';
+import { getPreset, type PresetId } from '../core/presets.ts';
+import { entryCamera } from './entryFraming.ts';
+import { cameraPosesEqual } from './sceneCamera.ts';
 import { framingOffset } from './sceneState.ts';
 
 /**
@@ -20,20 +23,54 @@ export function framingTop(bottom: HTMLElement): number {
   return rect.height ? rect.top : Infinity;
 }
 
-export function useStudioFraming(bottomRef: RefObject<HTMLDivElement | null>, canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameEngine | null>, ready: boolean) {
+/**
+ * Lowest edge of the header controls standing over the middle of the canvas,
+ * where the hearth is drawn; on a wide screen they sit at the sides and the
+ * middle stays free up to the top.
+ */
+function headerBottom(viewport: DOMRect): number {
+  const left = viewport.left + viewport.width * 0.35, right = viewport.left + viewport.width * 0.65;
+  let bottom = viewport.top;
+  for (const control of document.querySelectorAll<HTMLElement>('.studio-header button, .studio-header a, .studio-header .surface')) {
+    const rect = control.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0 && rect.right > left && rect.left < right) bottom = Math.max(bottom, rect.bottom);
+  }
+  return bottom;
+}
+
+/**
+ * `entryPreset` names a recipe whose document still holds its default camera
+ * (no save, no link, no decor): the camera shown is then the entry framing
+ * (entryFraming.ts), recomputed on resize while the user has not moved it.
+ * The document keeps the recipe camera; the first orbit saves what is seen.
+ */
+export function useStudioFraming(bottomRef: RefObject<HTMLDivElement | null>, canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameEngine | null>, ready: boolean, entryPreset: PresetId | null = null) {
   useEffect(() => {
     const bottom = bottomRef.current;
     const canvas = canvasRef.current;
     const core = coreRef.current;
     if (!bottom || !canvas || !core || !ready) return;
+    let applied: CameraPose | null = null;
     const update = () => {
       const viewport = canvas.getBoundingClientRect();
-      core.setFramingOffset(framingOffset(viewport.height, framingTop(bottom) - viewport.top));
+      const barTop = framingTop(bottom) - viewport.top;
+      const offset = framingOffset(viewport.height, barTop);
+      core.setFramingOffset(offset);
+      if (!entryPreset) return;
+      const current = core.getCameraPose();
+      // Only the untouched recipe camera or our own last framing is replaced.
+      if (!cameraPosesEqual(current, applied ?? getPreset(entryPreset).camera)) return;
+      const top = headerBottom(viewport) - viewport.top;
+      const bottomEdge = Number.isFinite(barTop) ? Math.min(viewport.height, barTop) : viewport.height;
+      const pose = entryCamera(entryPreset, current, { width: viewport.width, height: viewport.height, top, bottom: bottomEdge, offset });
+      if (!pose) return;
+      core.setCameraPose(pose);
+      applied = core.getCameraPose();
     };
     const observer = new ResizeObserver(update);
     observer.observe(bottom);
     observer.observe(canvas);
     update();
     return () => observer.disconnect();
-  }, [bottomRef, canvasRef, coreRef, ready]);
+  }, [bottomRef, canvasRef, coreRef, ready, entryPreset]);
 }

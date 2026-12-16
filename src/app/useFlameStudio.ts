@@ -21,6 +21,7 @@ import { sceneWithWind } from './windPresets.ts';
 import { spectacleScore, startStudioPyroVj, startStudioSpectacle } from './studioSpectacle.ts';
 import { DEFAULT_FLOW } from '../core/sim/FlameSolver.ts';
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
+import { hasEntryFraming } from './entryFraming.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
 import { usePyroVj } from './audio/usePyroVj.ts';
@@ -511,7 +512,10 @@ export function useFlameStudio() {
     setTool(selected === 'palette' || selected === 'sorts' ? 'none' : selected);
     setGrimoireOpen(selected === 'sorts');
   }, [presetId, firstPerson, sceneDocument.selectedTool]);
-  useStudioFraming(bottomRef, canvasRef, coreRef, ready);
+  // C169.4: an untouched recipe camera (no save, link or decor) opens on the entry framing.
+  const entryPreset = !studioSceneRef.current && hasEntryFraming(sceneDocument.preset)
+    && cameraPosesEqual(sceneDocument.camera, getPreset(sceneDocument.preset).camera) ? sceneDocument.preset : null;
+  useStudioFraming(bottomRef, canvasRef, coreRef, ready, entryPreset);
 
   const castFromPanel = useCallback((id: SpellId) => { grimoireCast.current?.(id); }, [grimoireCast]);
   const togglePause = () => {

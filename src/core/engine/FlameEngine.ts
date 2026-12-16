@@ -7,6 +7,7 @@ import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { DomainSteps, GridSpec, GridTier } from '../sim/gridSpec.ts';
 import type { FlameBrush, Vec3 } from '../sim/emitters.ts';
 import type { FlamePreset, PresetId } from '../presets.ts';
+import type { FoyerMode } from '../foyer.ts';
 import type { ShowPosition } from '../show/session.ts';
 import type { FlameRenderParams } from '../render/flameShading.ts';
 import type { CombustionParams } from '../sim/combustion.ts';
@@ -68,6 +69,8 @@ export interface FlameCoreOptions {
    * above the aim and its vertical pour of C170. Other engines ignore it.
    */
   waterJet?: 'bec' | 'arrosoir';
+  /** C171.1: development variant of Bois (`?foyer=`, see foyer.ts). Other engines ignore it. */
+  foyer?: FoyerMode;
   /** F01 trial: paper thrown in the Bois fire (`?papier=on`, see engine/select.ts). Other engines ignore it. */
   paper?: 'on';
   /** Cancels initialization too; partially created resources are released. */

@@ -55,6 +55,12 @@ export interface FlamePreset {
    * Ultra only). Recipe data only: outside the scene document and wasm parity.
    */
   readonly heatHaze?: number;
+  /**
+   * C171.1: a recipe brush that only primes the fire, at full strength for
+   * `hold` simulated seconds, then fading to nothing over `fade`. Development
+   * variants only (foyer.ts); TSL only, outside the scene document and wasm parity.
+   */
+  readonly priming?: { readonly id: string; readonly hold: number; readonly fade: number };
   /** C52 wood reserve of the combustible solids; TSL only, outside wasm parity. */
   readonly solidFuel?: Partial<SolidFuelParams>;
   /** C53 groups that fall when their supports burn (tags of `solids`); needs solidFuel. */

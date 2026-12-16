@@ -38,7 +38,8 @@ const lightCases=[];
 const recipes=PRESETS.map(preset=>{
   const p = { ...preset, brushes: preset.brushes.map(withoutFuelProfile) };
   for(const time of [0,0.1,1,8,27.5]) for(const tools of [[],[{...p.brushes[0],a:[0.3,0.6,-0.2],b:[0.5,0.8,-0.3]}]]) {
-    const probe=new Probe();probe.preset=p;probe.toolBrushes=tools;probe.solver={simulationTime:time};probe.fireLight=new THREE.PointLight();probe.updateFireLight();
+    // C171.1: the light reads the recipe brushes after priming (none in the catalogue).
+    const probe=new Probe();probe.preset=p;probe.recipeBrushes=p.brushes;probe.toolBrushes=tools;probe.solver={simulationTime:time};probe.fireLight=new THREE.PointLight();probe.updateFireLight();
     lightCases.push({recipe:p.id,time,tools,position:probe.fireLight.position.toArray(),intensity:probe.fireLight.intensity});
   }
   return sceneRecipe(p);

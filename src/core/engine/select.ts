@@ -1,3 +1,5 @@
+import { FOYER_MODES, type FoyerMode } from '../foyer.ts';
+
 /** Query wins; the development preference is deliberately outside scene v1. */
 export type EngineId = 'tsl' | 'wasm' | 'approx';
 export const ENGINE_PREFERENCE = 'flame-core:engine';
@@ -92,6 +94,15 @@ export function requestedDetailFlow(search: string): 'off' | 'on' | null {
 export function requestedWaterJet(search: string): 'bec' | 'arrosoir' | null {
   const query = new URLSearchParams(search).get('jet');
   return query === 'bec' || query === 'arrosoir' ? query : null;
+}
+
+/**
+ * C171.1: `?foyer=temoin|temoin-froid` replaces Bois by a development variant
+ * (foyer.ts). Read once, when the engine is created; not saved in a scene.
+ */
+export function requestedFoyer(search: string): FoyerMode | null {
+  const query = new URLSearchParams(search).get('foyer');
+  return FOYER_MODES.find((mode) => mode === query) ?? null;
 }
 
 /**

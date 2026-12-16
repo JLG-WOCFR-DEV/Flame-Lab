@@ -1,0 +1,63 @@
+/**
+ * C171.1 « Foyer » development variants of the Bois recipe (`?foyer=`), read
+ * once by the studio, outside the scene document, autosave and sharing. The
+ * historical Bois stays the reference (C37) and is never rewritten.
+ *
+ * `temoin`: one log, cold, on two stones. A priming brush under its middle
+ * burns for a bounded time, then only the wood reserve of C52 (solidFuel.ts)
+ * feeds the fire: once the priming is gone, every flame comes from a burning
+ * wood cell. `temoin-froid`: the same log without priming (stays cold).
+ *
+ * Visual effects only: neither the burn speed nor the flame height claim a
+ * physical behaviour.
+ */
+import type { FlamePreset } from './presets.ts';
+import { createBrush, type Vec3 } from './sim/emitters.ts';
+import type { SolidShape } from './sim/solids.ts';
+
+export type FoyerMode = 'temoin' | 'temoin-froid';
+
+export const FOYER_MODES: readonly FoyerMode[] = ['temoin', 'temoin-froid'];
+
+/** Witness log drawn with the C55 model: axis along x, resting on the stones. */
+const LOG = { a: [-0.3, 0.11, 0] as Vec3, b: [0.3, 0.11, 0] as Vec3, radius: 0.065 };
+/** Two stones under the ends, top at the bottom of the log (y = 0.045). */
+const STONES: readonly SolidShape[] = [
+  { shape: 'box', a: [-0.21, 0.0225, 0], b: [0.05, 0.0225, 0.075], radius: 0.012 },
+  { shape: 'box', a: [0.21, 0.0225, 0], b: [0.05, 0.0225, 0.075], radius: 0.012 },
+];
+
+/** Priming: full for `hold` simulated seconds, then gone after `fade` more. */
+export const FOYER_PRIMING = { id: 'amorce', hold: 8, fade: 3 } as const;
+
+/** Strength 0…1 of a priming brush at simulated time `time` (1, then a linear fade, then 0). */
+export function primingLevel(priming: { readonly hold: number; readonly fade: number }, time: number): number {
+  if (!(time > priming.hold)) return 1;
+  return Math.max(0, 1 - (time - priming.hold) / Math.max(priming.fade, 1e-6));
+}
+
+/** The variant of `bois` for `mode`; any other recipe is returned unchanged. */
+export function foyerPreset(base: FlamePreset, mode: FoyerMode): FlamePreset {
+  if (base.id !== 'bois' || base.priming || base.solidFuel) return base;
+  const drawn: SolidShape = { shape: 'capsule', ...LOG, combustible: true };
+  const primed = mode === 'temoin';
+  return {
+    ...base,
+    description: 'Une bûche froide sur deux pierres, amorcée puis livrée à son bois. Essai de développement.',
+    brushes: primed ? [createBrush(FOYER_PRIMING.id, {
+      kind: 'fuel', shape: 'capsule', a: [-0.1, 0.03, 0], b: [0.1, 0.03, 0], radius: 0.045, softness: 0.03,
+      fuelRate: 10, heat: 0.95, flicker: 0.6,
+    })] : [],
+    ...(primed ? { priming: FOYER_PRIMING } : {}),
+    // C171.1: the capsule of the drawn log, caps half a radius past the sawn ends.
+    // Shortened to the ends, it left the sawn faces with no wood under them (journal).
+    solids: [drawn, ...STONES],
+    props: [
+      { solid: drawn, color: '#3b2a1f', model: 'buche' as const },
+      ...STONES.map((solid) => ({ solid, color: '#5d5a55' })),
+    ],
+    // Cells of 1.4 cm in M (Cabane: 2.7 cm): with the conduction of C52, the cold core
+    // drains the surface faster than the flame heats it and the log never holds.
+    solidFuel: { conduction: 3e-5, heatUpRate: 0.8, pyrolysisRate: 0.008, fuelYield: 600 },
+  };
+}

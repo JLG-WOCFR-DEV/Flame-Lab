@@ -9,7 +9,7 @@ import type { WindGust } from './sim/windGust.ts';
  */
 import * as THREE from 'three/webgpu';
 import {
-  cos, cross, float, floor, ivec3, materialColor, mix, modelWorldMatrix, modelWorldMatrixInverse, normalWorld, positionGeometry, positionWorld,
+  attribute, cos, cross, float, floor, ivec3, materialColor, mix, modelWorldMatrix, modelWorldMatrixInverse, normalWorld, positionGeometry, positionWorld,
   select, sin, smoothstep, texture3D, varying, vec3, vec4,
 } from 'three/tsl';
 import { createPaddleHeat } from './render/heatedMetal.ts';
@@ -33,6 +33,7 @@ import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createG
 import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type SteamPuff, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
+import { foyerPreset, primingLevel, type FoyerMode } from './foyer.ts';
 import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
 import { DEFAULT_DECOR_LIGHT, DEFAULT_HEAT_HAZE, getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
 import { ScenePaddle, type MetalShape, type PaddlePose } from './ScenePaddle.ts';
@@ -157,6 +158,11 @@ export class FlameCore implements FlameEngine {
   private detailFlowOn = false;
   /** C170.3: drawing of the water (`?jet=`); `arrosoir` keeps the vertical pour of C170. */
   private waterJet: 'bec' | 'arrosoir' = 'bec';
+  /** C171.1: development variant of Bois (`?foyer=`), applied at every build of Bois. */
+  private foyer: FoyerMode | null = null;
+  /** C171.1: the recipe brushes after the priming envelope; undefined without priming. */
+  private primedBrushes?: readonly FlameBrush[];
+  private primingLevel = Number.NaN;
   /** C170.3: recent arcs, newest first, found again by the point a tool input carries. */
   private pourPlans: PourPlan[] = [];
   private drawnPour?: { plan: PourPlan; lanes: PourLanes };
@@ -319,6 +325,8 @@ export class FlameCore implements FlameEngine {
     this.detailFlowOn = options.detailFlow === 'on';
     // C170.3: `?jet=`, likewise.
     if (options.waterJet === 'arrosoir') this.waterJet = options.waterJet;
+    // C171.1: `?foyer=`, likewise.
+    this.foyer = options.foyer ?? null;
     this.hazeStill = this.motionPreference.matches;
     this.qualityState = createQualityState(this.tier);
     const initialDprCap = options.maxPixelRatio ?? RENDER_PROFILES[this.renderProfileId].maxPixelRatio;
@@ -1061,7 +1069,7 @@ export class FlameCore implements FlameEngine {
       const smothered = (reactive?.state.smother ?? 0) > 0.8;
       if (this.metrics.activity.fire > 0.15 && !smothered) {
         // The recipe's own fuel lights the puddles around it (segments for logs and jets).
-        for (const b of this.preset.brushes) {
+        for (const b of this.recipeBrushes) {
           if (b.kind !== 'fuel' || !b.enabled || b.a[1] > h * 0.35) continue;
           if (b.shape === 'capsule') sources.push({ point: b.a, b: b.b, radius: b.radius + h * 0.03 });
           else sources.push({ point: b.a, radius: (b.shape === 'box' ? Math.max(b.b[0], b.b[2]) : b.radius) + h * 0.03 });
@@ -1076,7 +1084,7 @@ export class FlameCore implements FlameEngine {
     } else this.pendingIgnition.length = 0;
     if (this.paper) {
       // Water and the bell weaken the fire the sheet receives; one slot stays free for the tools.
-      const sources = this.wetFuel ? this.preset.brushes.map((b) => this.wetFuel!.effective(b)) : this.preset.brushes;
+      const sources = this.wetFuel ? this.recipeBrushes.map((b) => this.wetFuel!.effective(b)) : this.recipeBrushes;
       const fire = (1 - this.metrics.activity.soaked) * (1 - (reactive?.state.smother ?? 0));
       out.push(...this.paper.fire.update(dt, sources, fire, Math.max(0, room - out.length - 1)));
     }
@@ -1523,8 +1531,10 @@ export class FlameCore implements FlameEngine {
   // Internals
   // ---------------------------------------------------------------------------
 
-  private build(preset: FlamePreset, applyCamera = true, paddleEnabled = Boolean(this.scenePaddle) && presetSupportsPaddle(preset), paddlePose?: PaddlePose, prepared?: PreparedRecipe): void {
+  private build(requested: FlamePreset, applyCamera = true, paddleEnabled = Boolean(this.scenePaddle) && presetSupportsPaddle(requested), paddlePose?: PaddlePose, prepared?: PreparedRecipe): void {
     if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
+    // C171.1: a placed document keeps its own recipe; otherwise `?foyer=` replaces Bois.
+    const preset = this.foyer && !prepared ? foyerPreset(requested, this.foyer) : requested;
     const grid = prepared?.grid ?? createGridSpec(this.tier, preset.worldHeight * (this.domainScale ?? 1), preset.aspect, this.domainSteps);
     // C62: an invalid score throws here, before anything is released or allocated.
     const showSession = preset.show
@@ -1559,6 +1569,8 @@ export class FlameCore implements FlameEngine {
       this.scene.add(this.coalBed.mesh);
     }
     this.preset = preset;
+    this.primedBrushes = undefined;
+    this.primingLevel = Number.NaN;
     // C52: only recipes with combustible solids get a wood box (and its passes).
     // C53: collapse groups bring their own layout, whose box includes the debris.
     const layout = prepared?.fuel ? prepared.fuel.collapse : preset.solidFuel && preset.collapse
@@ -1681,7 +1693,25 @@ export class FlameCore implements FlameEngine {
     this.metrics = { ...this.metrics, carried: this.carried?.state ?? null, spells: this.spellBook.state, show: showSession?.locate(0, { step: 0, beat: 0, tableau: '', ended: false }) ?? null, preset: preset.id, tier: this.tier, dims: grid.dims, dispatchesPerStep: this.solver.dispatchesPerStep, quality: this.qualityState };
   }
 
+  /** C171.1: the recipe brushes of this step (the preset's own array without priming). */
+  private get recipeBrushes(): readonly FlameBrush[] {
+    return this.primedBrushes ?? this.preset.brushes;
+  }
+
+  /** C171.1: apply the priming envelope of this step to the recipe brushes; true when they changed. */
+  private updatePriming(): boolean {
+    const priming = this.preset.priming;
+    if (!priming) return false;
+    const level = primingLevel(priming, this.solver.simulationTime);
+    if (level === this.primingLevel) return false;
+    this.primingLevel = level;
+    this.primedBrushes = this.preset.brushes.map((b) => b.id !== priming.id ? b
+      : level > 0 ? { ...b, fuelRate: b.fuelRate * level, heat: b.heat * level } : { ...b, enabled: false });
+    return true;
+  }
+
   private advanceTools(dt: number): void {
+    const primed = this.updatePriming();
     const scriptedAim = this.playback?.sample(dt);
     // The sample may end playback. Resume manual inputs on that same step.
     const playback = this.playback;
@@ -1709,7 +1739,7 @@ export class FlameCore implements FlameEngine {
     this.sessionBrushes = brushes;
     const runoff = this.runoff;
     if (runoff && this.scenePaddle) runoff.step(this.scenePaddle.body, brushes.find(b => b.id === 'outil-eau'), dt, input.domainHeight);
-    if (!runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && fx.length === 0 && previousCount === 0) return;
+    if (!primed && !runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && fx.length === 0 && previousCount === 0) return;
     let transient = brushes;
     if (show.length > 0 || spells.length > 0 || carried.length > 0 || fx.length > 0) {
       // Light and activity read toolBrushes: the score and the spells count as transient brushes.
@@ -1729,7 +1759,7 @@ export class FlameCore implements FlameEngine {
     if (!this.wetFuel && brushes.some(b => b.kind === 'quench')) this.wetFuel = new WetFuel();
     const reachingFire = runoff?.intercepted ? NO_BRUSHES : brushes;
     const water = runoff?.impacts.length ? [...reachingFire, ...runoff.impacts] : reachingFire;
-    for (const source of this.preset.brushes) {
+    for (const source of this.recipeBrushes) {
       combined[count++] = this.wetFuel?.apply(source, water, this.preset.worldHeight, dt, this.solver.simulationTime) ?? source;
     }
     for (const brush of transient) {
@@ -1831,7 +1861,7 @@ export class FlameCore implements FlameEngine {
   }
 
   private syncBrushes(): void {
-    this.solver.setBrushes([...this.preset.brushes.map(b => b.id === 'nappe' ? b : this.wetFuel?.effective(b) ?? b), ...this.toolBrushes]);
+    this.solver.setBrushes([...this.recipeBrushes.map(b => b.id === 'nappe' ? b : this.wetFuel?.effective(b) ?? b), ...this.toolBrushes]);
   }
 
   private clearProps(): void {
@@ -1853,17 +1883,19 @@ export class FlameCore implements FlameEngine {
     const view = this.solver.collapseView;
     const groups = preset.collapse ?? [];
     const materials = new Map<string, THREE.MeshStandardNodeMaterial>();
-    const logMaterial = (color: string, fall?: LogFall) => {
-      const key = fall ? `${fall.kind}:${fall.index}` : 'log';
+    // C171.2: a C55 log keeps its model (vertex colours, veins) under its own variant.
+    const logMaterial = (color: string, fall?: LogFall, modelled = false) => {
+      const key = `${fall ? `${fall.kind}:${fall.index}` : 'log'}${modelled ? ':c55' : ''}`;
       let material = materials.get(key);
-      if (!material) { material = createLogMaterial(this.solver, field!, color, view, fall); materials.set(key, material); }
+      if (!material) { material = createLogMaterial(this.solver, field!, color, view, fall, modelled); materials.set(key, material); }
       return material;
     };
     for (const prop of preset.props) {
       if (field && prop.solid.combustible) {
         const index = view ? groups.findIndex((group) => prop.solid.tag !== undefined && group.members.includes(prop.solid.tag)) : -1;
         const fall = index >= 0 ? { kind: 'member' as const, index, group: groups[index] } : undefined;
-        this.propGroup.add(createPropMesh(prop.solid, prop.color, 0, undefined, logMaterial(prop.color, fall)));
+        const model = propModel(prop.model);
+        this.propGroup.add(createPropMesh(prop.solid, prop.color, 0, model, logMaterial(prop.color, fall, Boolean(model))));
       } else this.propGroup.add(createPropMesh(prop.solid, prop.color, prop.emissiveHeat ?? 0, propModel(prop.model)));
     }
     if (field && view) {
@@ -2033,9 +2065,11 @@ export class FlameCore implements FlameEngine {
 
   private activity(): void {
     let rest = 0, tools = 0;
-    for (let i = 0; i < this.preset.brushes.length; i += 1) rest += estimateBrushPower(this.preset.brushes[i]);
+    // C171.1: after the priming of a development variant, the wood burns on the GPU only and
+    // is not counted here (no readback): the gauge then reads the tools alone.
+    for (let i = 0; i < this.recipeBrushes.length; i += 1) rest += estimateBrushPower(this.recipeBrushes[i]);
     for (let i = 0; i < this.toolBrushes.length; i += 1) tools += estimateBrushPower(this.toolBrushes[i]);
-    const burning = this.wetFuel ? this.preset.brushes.reduce((sum, b) =>
+    const burning = this.wetFuel ? this.recipeBrushes.reduce((sum, b) =>
       sum + estimateBrushPower(this.wetFuel!.effective(b)), 0) : rest;
     const fire = rest > 0 ? Math.min(2, (burning + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0);
     const held = (this.toolInput?.active === true && (this.toolInput.tool === 'lance' || this.toolInput.tool === 'gaz'))
@@ -2137,7 +2171,7 @@ export class FlameCore implements FlameEngine {
     const presetCount = this.preset.brushes.length;
     const jet = this.carried?.jet;
     for (let i = 0; i < presetCount + this.toolBrushes.length; i += 1) {
-      const brush = i < presetCount ? (this.wetFuel?.effective(this.preset.brushes[i]) ?? this.preset.brushes[i]) : this.toolBrushes[i - presetCount];
+      const brush = i < presetCount ? (this.wetFuel?.effective(this.recipeBrushes[i]) ?? this.recipeBrushes[i]) : this.toolBrushes[i - presetCount];
       const p = estimateBrushPower(brush);
       if (p <= 0) continue;
       power += p;
@@ -2173,7 +2207,7 @@ export class FlameCore implements FlameEngine {
 }
 
 function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number, model?: PropModel, shared?: THREE.MeshStandardNodeMaterial): THREE.Mesh {
-  // C52: a shared log material is never combined with an authored model (C55).
+  // C52: a shared log material is built for its geometry (C171.2: createLogMaterial `modelled`).
   const material = shared ?? new THREE.MeshStandardNodeMaterial({
     color: new THREE.Color(color),
     roughness: 0.85,
@@ -2187,7 +2221,7 @@ function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number, 
     // C55: unit log (radius 1, half-length 1 on +Y); its sawn ends stay inside the capsule caps.
     // C170: the aim (surfacePick) places its copy with the same function.
     placeCapsuleProp(mesh, solid, Boolean(model));
-    if (model) {
+    if (model && !shared) {
       // Vertex colours carry the albedo; a roll derived from the endpoints varies the three instances.
       material.color.set(0xffffff);
       material.roughness = 0.95;
@@ -2262,9 +2296,9 @@ interface LogFall {
  * debris appears at the end of the fall. No CPU work per frame.
  */
 function createLogMaterial(
-  solver: FlameSolver, field: WoodField, color: string, view: CollapseView | null, fall?: LogFall,
+  solver: FlameSolver, field: WoodField, color: string, view: CollapseView | null, fall?: LogFall, modelled = false,
 ): THREE.MeshStandardNodeMaterial {
-  const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
+  const material = new THREE.MeshStandardNodeMaterial({ roughness: modelled ? 0.95 : 0.9, metalness: 0 });
   const h = solver.grid.cellSize;
   const { min } = solver.bounds;
   const last = vec3(...field.dims.map((d) => d - 1) as [number, number, number]);
@@ -2277,15 +2311,42 @@ function createLogMaterial(
   };
   const outerCell = cellAt(0.35);
   const innerCell = cellAt(1.1);
-  const outer = texture3D(field.texture).load(outerCell).level(float(0));
-  const inner = texture3D(field.texture).load(innerCell).level(float(0));
+  /**
+   * C171.2: under the C55 model, the field is read between cells (trilinear over the
+   * wood cells only, normalised by their weights): one value per 1.4 cm cell drew
+   * bright bands along the log. Two depths: the bumpy bark misses the shallow one (C171.0).
+   */
+  const smoothAt = (depth: number) => {
+    const u = rest.sub(normalWorld.mul(h * depth)).sub(vec3(min.x, min.y, min.z)).div(h).sub(vec3(...field.offset)).sub(0.5);
+    const base = floor(u);
+    const f = u.sub(base);
+    const corners = ([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]] as const).map(([dx, dy, dz]) => {
+      const v = texture3D(field.texture).load(ivec3(base.add(vec3(dx, dy, dz)).clamp(vec3(0), last))).level(float(0));
+      const w = (dx ? f.x : f.x.oneMinus()).mul(dy ? f.y : f.y.oneMinus()).mul(dz ? f.z : f.z.oneMinus())
+        .mul(select(v.x.add(v.w).greaterThan(1e-6), float(1), float(0)));
+      return { vw: v.mul(w), w };
+    });
+    const sum = corners.slice(1).reduce((total, corner) => total.add(corner.vw), corners[0].vw);
+    const weight = corners.slice(1).reduce((total, corner) => total.add(corner.w), corners[0].w);
+    return vec4(sum.div(weight.max(1e-4)));
+  };
+  const outer = modelled ? smoothAt(0.6) : texture3D(field.texture).load(outerCell).level(float(0));
+  const inner = modelled ? smoothAt(1.6) : texture3D(field.texture).load(innerCell).level(float(0));
   const charred = smoothstep(0, 0.8, outer.w.max(inner.w));
-  material.colorNode = mix(vec3(...new THREE.Color(color).toArray()), vec3(0.03, 0.026, 0.024), charred);
+  // C171.2: the C55 model brings its bark colours (vertex colours) and its furrows
+  // (`ember` attribute); they only shape the glow, which needs released wood.
+  const bark = modelled ? attribute('color', 'vec3') : vec3(...new THREE.Color(color).toArray());
+  material.colorNode = mix(bark, vec3(0.03, 0.026, 0.024), charred);
   // Embers follow the wood actually released (per open face, solidFuel.ts).
   const release = outer.z.max(inner.z);
-  const vein = texture3D(solver.noise, positionWorld.mul(14), 0).x.sub(0.5).abs();
-  const cracks = float(1).sub(smoothstep(0.015, 0.07, vein));
-  const glow = smoothstep(0, 0.0025, release).mul(charred).mul(float(0.25).add(cracks.mul(0.75)));
+  const cracks = modelled ? attribute('ember', 'float').clamp(0, 1)
+    : float(1).sub(smoothstep(0.015, 0.07, texture3D(solver.noise, positionWorld.mul(14), 0).x.sub(0.5).abs()));
+  // C171.2: on the C55 model the glow follows the release rate instead of saturating at
+  // the first burning cell, broken up by the noise volume (flat bright bands otherwise).
+  const glow = modelled
+    ? smoothstep(0.0005, 0.012, release).mul(charred).mul(float(0.15).add(cracks.mul(0.85)))
+      .mul(texture3D(solver.noise, rest.mul(23), 0).x.mul(1.6).sub(0.2).clamp(0, 1.2))
+    : smoothstep(0, 0.0025, release).mul(charred).mul(float(0.25).add(cracks.mul(0.75)));
   material.emissiveNode = vec3(1, 0.27, 0.04).mul(glow).mul(0.9);
   if (!view) return material;
 

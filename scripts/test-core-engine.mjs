@@ -14,7 +14,7 @@ import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS, frozenRenderParams } from '../src
 import { createSceneDocument } from '../src/core/persistence/sceneDocument.ts';
 import { snapshotProps } from '../src/core/wasm/props.ts';
 import { BUCHE } from '../src/core/props/buche.ts';
-import { EngineRecipeError, TSL_ONLY_PRESETS, assertWasmRecipe, requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedHeatHaze, selectEngine } from '../src/core/engine/select.ts';
+import { EngineRecipeError, TSL_ONLY_PRESETS, assertWasmRecipe, requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedHeatHaze, requestedSmokeLook, selectEngine } from '../src/core/engine/select.ts';
 import { ApproxFlameEngine, approxFlameRgb, nextApproxRandom } from '../src/core/approx/ApproxFlameEngine.ts';
 import { RENDER_PROFILES, RENDER_PROFILE_IDS, lowerRenderProfile, resolveProfileRenderPatch } from '../src/core/renderProfiles.ts';
 import { PRESETS } from '../src/core/presets.ts';
@@ -27,6 +27,9 @@ for (const other of ['?fireLight=', '?fireLight=Point', '?fireLight=soleil', '?f
 assert.equal(requestedHeatHaze(''), null); assert.equal(requestedHeatHaze('?preset=bois&fireLight=point'), null);
 assert.equal(requestedHeatHaze('?heatHaze=off'), 'off'); assert.equal(requestedHeatHaze('?scene=piece&heatHaze=on&tier=M'), 'on');
 for (const other of ['?heatHaze=', '?heatHaze=On', '?heatHaze=1', '?heathaze=on', '?heatHaze=on%20', '?heatHaze=true']) assert.equal(requestedHeatHaze(other), null, other);
+// C178: `?fumee=off|on` sculpts the smoke; anything else keeps the image of before.
+assert.equal(requestedSmokeLook(''), null); assert.equal(requestedSmokeLook('?preset=bois&fumee=on'), 'on'); assert.equal(requestedSmokeLook('?fumee=off'), 'off');
+for (const other of ['?fumee=', '?fumee=On', '?fumee=1', '?Fumee=on']) assert.equal(requestedSmokeLook(other), null, other);
 // C167: `?detailFlow=off|on` carries the detail noise along the local flow; anything else keeps the march of before.
 assert.equal(requestedDetailFlow(''), null); assert.equal(requestedDetailFlow('?detailNoise=volume'), null);
 assert.equal(requestedDetailFlow('?detailFlow=on'), 'on'); assert.equal(requestedDetailFlow('?preset=bois&detailFlow=off&tier=M'), 'off');

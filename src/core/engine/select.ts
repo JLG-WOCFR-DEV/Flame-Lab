@@ -87,6 +87,16 @@ export function requestedDetailFlow(search: string): 'off' | 'on' | null {
 }
 
 /**
+ * C178 trial: `?fumee=on` sculpts the smoke (cold rim light, occluded ambient, torn edges,
+ * render/smokeLook.ts); `?fumee=off` or no parameter keeps the image of before. Read once,
+ * when the engine is created; not saved in a scene.
+ */
+export function requestedSmokeLook(search: string): 'off' | 'on' | null {
+  const query = new URLSearchParams(search).get('fumee');
+  return query === 'off' || query === 'on' ? query : null;
+}
+
+/**
  * C170.3: `?jet=bec|arrosoir` chooses how the water travels to the aim: the
  * spout kept after the A/B (default) or `arrosoir`, rollback to the vertical pour.
  * Read once, when the engine is created; no interface, not saved in a scene.

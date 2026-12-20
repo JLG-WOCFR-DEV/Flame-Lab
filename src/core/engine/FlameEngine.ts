@@ -63,6 +63,8 @@ export interface FlameCoreOptions {
    * Absent or 'off': the uniform rise of before. Other engines ignore it.
    */
   detailFlow?: 'off' | 'on';
+  /** C178: sculpted smoke (`?fumee=`, see engine/select.ts). Absent or 'off': the image of before. Other engines ignore it. */
+  smokeLook?: 'off' | 'on';
   /**
    * C170.3: how the water is drawn (`?jet=`, see engine/select.ts). Absent: `bec`,
    * a spout entering from the side; `seul`, the water alone; `arrosoir`, the can
@@ -292,6 +294,9 @@ export interface FlameEngine {
   /** C167 (TSL engine): whether the detail noise follows the local flow, and the hot switch. */
   readonly detailFlow?: boolean;
   setDetailFlow?(on: boolean): void;
+  /** C178 (TSL engine): whether the smoke is sculpted (render/smokeLook.ts), and the hot switch. */
+  readonly smokeLook?: boolean;
+  setSmokeLook?(on: boolean): void;
   /** F01 trial (TSL engine): sheets alive, or null when the trial is off or the recipe has no logs. */
   readonly paperSheets?: number | null;
   /** F01 trial: throw a sheet on the logs; false when refused (off, three alive, not ready). */

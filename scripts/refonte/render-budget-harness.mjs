@@ -49,7 +49,9 @@ export async function installPageHarness(bloomScale, inject) {
     // C127: where the raymarch reads its detail noise (variants vol*, lat*: forced; otherwise the profile's choice).
     detailNoise: core.detailNoise ?? 'volume',
     // C167: whether the detail noise follows the local flow (variant flowOn); false on checkouts without it.
-    detailFlow: core.detailFlow ?? false };
+    detailFlow: core.detailFlow ?? false,
+    // C178: whether the smoke is sculpted (variant fumee).
+    smokeLook: core.smokeLook ?? false };
   };
   const oldFrame = core.frame;
   // mode: 'idle' (free running, before the first window), 'hold' (no frame runs: nothing
@@ -100,6 +102,8 @@ export async function installPageHarness(bloomScale, inject) {
     if (typeof core.setDetailNoise === 'function') core.setDetailNoise(v.detailNoise ?? null);
     // C167: likewise for the flowmap detail (off unless the variant asks for it).
     if (typeof core.setDetailFlow === 'function') core.setDetailFlow(v.detailFlow === true);
+    // C178: likewise for the sculpted smoke.
+    if (typeof core.setSmokeLook === 'function') core.setSmokeLook(v.smokeLook === true);
     core.solver.maccormack = withSolver ? v.solver?.maccormack ?? original.maccormack : original.maccormack;
     core.solver.pressureCycles = withSolver ? v.solver?.pressureCycles ?? original.pressureCycles : original.pressureCycles;
     Object.assign(held, { raySteps: core.volume.params.raySteps, renderScale: core.volume.params.renderScale,

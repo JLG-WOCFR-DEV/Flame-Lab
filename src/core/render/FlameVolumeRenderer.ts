@@ -36,8 +36,11 @@
  *    march (C83). A second march material, built with the lattices when asked for and released when
  *    the march returns to the volume: off, the default, the mesh keeps the material of before, whose
  *    shader is untouched, and nothing else is allocated.
+ *  - C178 sculpted smoke (trial): after setSmokeLook(true), a third march material and a small light
+ *    volume of its own (cold rim light, share of the ambient). Off, the default: neither exists, the
+ *    march and the light pass are those of before.
  *
- * CPU mirrors: flameShading.ts, temporalBlend.ts, decorLight.ts, heatHaze.ts, noise.ts (lattices, kernel in detailLattice.ts). No readback, no React state.
+ * CPU mirrors: smokeLook.ts, flameShading.ts, temporalBlend.ts, decorLight.ts, heatHaze.ts, noise.ts (lattices, kernel in detailLattice.ts). No readback, no React state.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -90,6 +93,10 @@ import {
 } from './flameShading.ts';
 import { unpadRows } from '../persistence/flipbook.ts';
 import { createDetailLattices, latticeDetailNode, type DetailLattices } from './detailLattice.ts';
+import {
+  OPENNESS_PATHS, OPENNESS_REACH, OPENNESS_SAMPLES, RIM_ANISOTROPY, RIM_STEPS, SHOULDER_KNEE, SMOKE_LOOK, SMOKE_LOOK_OFF, SMOKE_SOLID_EXTINCTION,
+  TEAR_CELLS, TEAR_FINE, TEAR_FREQUENCY, TEAR_NOISE, rimColour, rimDirection, tearPhase, type SmokeLookParams,
+} from './smokeLook.ts';
 import { DETAIL_FLOW_MAX_SPEED, detailFlowPhases } from './detailFlow.ts';
 import type { ExportView } from '../persistence/sheetFraming.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
@@ -179,6 +186,15 @@ export class FlameVolumeRenderer {
   private detailLatticeAsked = false;
   /** C167: flowmap detail last asked for (setDetailFlow); like the lattices, an export keeps its own until endExport(). */
   private detailFlowAsked = false;
+  /** C178: sculpted smoke last asked for (setSmokeLook); an export keeps its own until endExport(). */
+  private smokeLookAsked = false;
+  /** C178: the light volume of the smoke look (R rim transmittance, G openness) and its pass; null while off. */
+  private smokeLight: { texture: THREE.Storage3DTexture; pass: Node } | null = null;
+  private smokeLookParams: SmokeLookParams = { ...SMOKE_LOOK };
+  private readonly smokeUniforms = {
+    rimDirection: uniform(new THREE.Vector3(0, 1, 0)), rimColour: uniform(new THREE.Vector3()),
+    openness: uniform(0), tears: uniform(0), tone: uniform(0), shoulder: uniform(0), tearPhase: uniform(new THREE.Vector3()),
+  } as Record<'tearPhase' | 'rimDirection' | 'rimColour' | 'openness' | 'tears' | 'tone' | 'shoulder', Node>;
   /**
    * C125: light of the fire on the decor, read by FireFieldLight. Allocated with
    * the renderer (a few hundred kilobytes), computed only after setDecorLight(true).
@@ -236,7 +252,7 @@ export class FlameVolumeRenderer {
    * with the lattices, when the march is asked to read them, released when it returns to the
    * volume. Null in a renderer whose profile reads the volume.
    */
-  private readonly marchMaterials: { readonly volume: THREE.MeshBasicNodeMaterial; lattice: THREE.MeshBasicNodeMaterial | null };
+  private readonly marchMaterials: { readonly volume: THREE.MeshBasicNodeMaterial; lattice: THREE.MeshBasicNodeMaterial | null; smoke: THREE.MeshBasicNodeMaterial | null };
   // Owned: RenderPipeline.dispose() frees only its quad material, not passes.
   private readonly scenePass: THREE.PassNode;
   private readonly volumePass: Node;
@@ -358,7 +374,7 @@ export class FlameVolumeRenderer {
     this.occupancyPass = this.buildOccupancyPass();
     this.dilationPass = this.buildDilationPass();
     this.lightPass = this.buildLightPass();
-    this.marchMaterials = { volume: this.buildMaterial(false), lattice: null };
+    this.marchMaterials = { volume: this.buildMaterial(false), lattice: null, smoke: null };
 
     const box = new THREE.BoxGeometry(bounds.size.x, bounds.size.y, bounds.size.z);
     this.mesh = new THREE.Mesh(box, this.marchMaterials.volume);
@@ -508,6 +524,9 @@ export class FlameVolumeRenderer {
   private applyDetailLattice(): void {
     const on = this.detailLatticeAsked;
     if (this.disposed || this.detailLattice === on) return;
+    // C178: the smoke material reads the noise where the march did: rebuilt below for the new source.
+    const smoke = this.marchMaterials.smoke !== null;
+    this.releaseSmokeMaterial();
     if (on) {
       this.detailLattices = createDetailLattices();
       this.marchMaterials.lattice = this.buildMaterial(true);
@@ -516,6 +535,7 @@ export class FlameVolumeRenderer {
       this.mesh.material = this.marchMaterials.volume;
       this.releaseDetailLattice();
     }
+    if (smoke) this.useSmokeMaterial();
     this.temporalPass.resetHistory();
   }
 
@@ -544,11 +564,60 @@ export class FlameVolumeRenderer {
     this.temporalPass.resetHistory();
   }
 
+  /**
+   * C178: sculpted smoke (smokeLook.ts): cold rim light, occluded ambient, torn edges, sooty then
+   * clean scattering, highlights that keep their hue. Off by default. The first request builds the
+   * smoke light volume, its pass and a march material; a return to off releases the three. Same
+   * rule as the lattices during an export: the planche keeps what it began with.
+   */
+  setSmokeLook(on: boolean, params?: Partial<SmokeLookParams>): void {
+    if (this.disposed) return;
+    this.smokeLookAsked = on;
+    if (params) this.smokeLookParams = { ...this.smokeLookParams, ...params };
+    if (!this.exportTarget) this.applySmokeLook();
+  }
+
+  private applySmokeLook(): void {
+    const on = this.smokeLookAsked;
+    if (this.disposed) return;
+    const p = on ? this.smokeLookParams : SMOKE_LOOK_OFF, u = this.smokeUniforms;
+    u.openness.value = p.openness; u.tears.value = p.tears; u.tone.value = p.tone; u.shoulder.value = p.shoulder;
+    if (on) this.temporalPass.resetHistory();
+    if (this.smokeLook === on) return;
+    if (on) {
+      this.smokeLight = this.buildSmokeLight();
+      this.useSmokeMaterial();
+      this.lightDirty = true;
+    } else {
+      this.mesh.material = this.marchMaterials.lattice ?? this.marchMaterials.volume;
+      this.releaseSmokeMaterial();
+      this.smokeLight?.pass.dispose?.();
+      this.smokeLight?.texture.dispose();
+      this.smokeLight = null;
+    }
+    this.temporalPass.resetHistory();
+  }
+
+  private useSmokeMaterial(): void {
+    this.marchMaterials.smoke = this.buildMaterial(this.marchMaterials.lattice !== null, this.smokeLight!.texture);
+    this.mesh.material = this.marchMaterials.smoke;
+  }
+
+  private releaseSmokeMaterial(): void {
+    this.marchMaterials.smoke?.dispose();
+    this.marchMaterials.smoke = null;
+  }
+
+  /** C178: whether the sculpted smoke is drawn at present (an export keeps its own). */
+  get smokeLook(): boolean { return this.smokeLight !== null; }
+  /** C178: the light pass of the smoke look, for pipeline warm-up; null while off. */
+  get smokeComputePass(): Node | null { return this.smokeLight?.pass ?? null; }
+
   /** C167: whether the detail noise follows the local flow at present (an export keeps its own). */
   get detailFlow(): boolean { return this.u.detailFlow.value === 1; }
 
   /** C127: whether the raymarch reads the detail noise in the lattices at present (an export keeps its own). */
-  get detailLattice(): boolean { return this.marchMaterials.lattice !== null && this.mesh.material === this.marchMaterials.lattice; }
+  get detailLattice(): boolean { return this.marchMaterials.lattice !== null && this.mesh.material !== this.marchMaterials.volume; }
 
   /** C126: gain in force; 0 when the haze is neither computed nor read. */
   get heatHazeGain(): number { return this.hazeGain.value as number; }
@@ -650,6 +719,12 @@ export class FlameVolumeRenderer {
     const detailReach = p.detailOctaves === 0 ? 0 : p.detailOctaves >= 2 ? p.detailAmplitude * (1 + DETAIL_OCTAVE2_WEIGHT) : p.detailAmplitude;
     this.u.emptySpaceSkip.value = p.emptySpaceSkip === 1 && skipSupportsDetail(detailReach) && this.debugField.value < 4.5 ? 1 : 0;
     this.camera.getWorldDirection(this.u.cameraForward.value);
+    if (this.smokeLight) {
+      const e = this.camera.matrixWorld.elements;
+      this.smokeUniforms.rimDirection.value.set(...rimDirection([e[0], e[1], e[2]]));
+      this.smokeUniforms.tearPhase.value.set(...tearPhase(time, p.detailScale, p.detailRise, wind ?? [0, 0, 0]));
+      this.smokeUniforms.rimColour.value.set(...rimColour(p.lightColor, this.smokeLookParams.rim));
+    }
   }
 
   private computeFields(forceLight = true): void {
@@ -663,6 +738,7 @@ export class FlameVolumeRenderer {
     if (shouldComputeLight) {
       this.lightDirty = false;
       this.renderer.compute(this.lightPass);
+      if (this.smokeLight) this.renderer.compute(this.smokeLight.pass);
     }
   }
 
@@ -771,7 +847,7 @@ export class FlameVolumeRenderer {
    */
   endExport(dropRequest = false): void {
     if (!this.exportTarget) return;
-    if (dropRequest) { this.detailLatticeAsked = this.detailLattice; this.detailFlowAsked = this.detailFlow; }
+    if (dropRequest) { this.detailLatticeAsked = this.detailLattice; this.detailFlowAsked = this.detailFlow; this.smokeLookAsked = this.smokeLook; }
     this.exportTarget.dispose();
     this.exportTarget = null;
     this.exportParams = null;
@@ -789,6 +865,8 @@ export class FlameVolumeRenderer {
     this.applyDetailLattice();
     // C167: likewise for the flowmap detail.
     this.applyDetailFlow();
+    // C178: likewise for the sculpted smoke.
+    if (this.smokeLookAsked !== this.smokeLook) this.applySmokeLook();
   }
 
   dispose(): void {
@@ -798,12 +876,17 @@ export class FlameVolumeRenderer {
     for (const entry of this.exportSized) entry.ordinary = null;
     // No material is built for a renderer that is being released: a request made during an export is dropped.
     this.detailLatticeAsked = this.detailLattice;
+    this.smokeLookAsked = this.smokeLook;
     this.endExport();
     this.disposed = true;
     this.volumeScene.remove(this.mesh);
     this.mesh.geometry.dispose();
     this.marchMaterials.volume.dispose();
     this.releaseDetailLattice();
+    this.releaseSmokeMaterial();
+    this.smokeLight?.pass.dispose?.();
+    this.smokeLight?.texture.dispose();
+    this.smokeLight = null;
     this.bloomPass.dispose?.();
     this.temporalPass.dispose();
     this.volumePass.dispose?.();
@@ -1009,6 +1092,46 @@ export class FlameVolumeRenderer {
     })().compute(dims[0] * dims[1] * dims[2]).setName('core/light-volume');
   }
 
+  /**
+   * C178: light of the smoke look at the resolution of the light volume (mirror: smokeLook.ts).
+   * R: transmittance toward the rim light; G: mean transmittance of five short paths toward the
+   * sky. RGBA8: both are shares in [0, 1], and the format is a core storage format.
+   */
+  private buildSmokeLight(): { texture: THREE.Storage3DTexture; pass: Node } {
+    const dims = this.lightDims, solver = this.solver, s = this.smokeUniforms;
+    const target = new THREE.Storage3DTexture(...dims);
+    target.name = 'core/smoke-light';
+    target.format = THREE.RGBAFormat;
+    target.type = THREE.UnsignedByteType;
+    target.minFilter = target.magFilter = THREE.LinearFilter;
+    target.wrapS = target.wrapT = target.wrapR = THREE.ClampToEdgeWrapping;
+    const pass = Fn(() => {
+      const index = instanceIndex;
+      const c = ivec3(int(index.mod(dims[0])), int(index.div(dims[0]).mod(dims[1])), int(index.div(dims[0] * dims[1])));
+      const origin = this.u.boxMin.add(vec3(c).add(0.5).div(vec3(dims[0], dims[1], dims[2])).mul(this.u.boxSize));
+      // Extinction per metre at a world position, faded like the raymarch; nothing outside the box.
+      const extinction = (position: Node): Node => {
+        const uvw: Node = position.sub(this.u.boxMin).div(this.u.boxSize).toVar();
+        const inside = min(uvw.x, min(uvw.y, uvw.z)).greaterThanEqual(0).and(max(uvw.x, max(uvw.y, uvw.z)).lessThanEqual(1));
+        const soot = texture3D(solver.scalars, uvw, 0).z.max(0).toVar();
+        If(this.u.edgeFade.greaterThan(0.5), () => { soot.mulAssign(this.edgeFadeAt(uvw)); });
+        return select(inside, soot.mul(this.u.sootExtinction).add(texture3D(solver.solidMask, uvw, 0).r.mul(SMOKE_SOLID_EXTINCTION)), float(0));
+      };
+      const ds = this.exitDistance(origin, s.rimDirection).div(RIM_STEPS);
+      const depth = float(0).toVar();
+      for (let i = 0; i < RIM_STEPS; i += 1) depth.addAssign(extinction(origin.add(s.rimDirection.mul(ds.mul(i + 0.5)))).mul(ds));
+      const reach = this.u.boxSize.y.mul(OPENNESS_REACH);
+      const open = float(0).toVar();
+      for (const path of OPENNESS_PATHS) {
+        const along = float(0).toVar();
+        for (const sample of OPENNESS_SAMPLES) along.addAssign(extinction(origin.add(vec3(...path.direction).mul(reach.mul(sample.at)))).mul(reach.mul(sample.span)));
+        open.addAssign(exp(along.negate()).mul(path.weight));
+      }
+      textureStore(target, c, vec4(exp(depth.negate()), open, 0, 1)).toWriteOnly();
+    })().compute(dims[0] * dims[1] * dims[2]).setName('core/smoke-light');
+    return { texture: target, pass };
+  }
+
   /** Max over 4³ fine cells; one output storage texture, sampled inputs.
    * The solid mask participates to preserve the ray's obstacle early exit. */
   private buildOccupancyPass(): Node {
@@ -1054,12 +1177,13 @@ export class FlameVolumeRenderer {
     return this.stableDetailPhase === 'all' || (lattice && this.stableDetailPhase === 'lattice');
   }
 
-  /** `lattice` (C127): the detail noise read in its lattices instead of the 64³ volume; nothing else differs. */
-  private buildMaterial(lattice: boolean): THREE.MeshBasicNodeMaterial {
+  /** `lattice` (C127): the detail noise read in its lattices instead of the 64³ volume; nothing else differs.
+   * `smokeLight` (C178): the sculpted smoke, read in that volume; without it the shader is the one of before. */
+  private buildMaterial(lattice: boolean, smokeLight: THREE.Storage3DTexture | null = null): THREE.MeshBasicNodeMaterial {
     const solver = this.solver;
     const u = this.u;
     const material = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, transparent: true, depthWrite: false, depthTest: false });
-    material.name = lattice ? 'core/flame-volume-lattice' : 'core/flame-volume';
+    material.name = smokeLight ? 'core/flame-volume-smoke' : lattice ? 'core/flame-volume-lattice' : 'core/flame-volume';
     material.blending = THREE.CustomBlending;
     material.blendEquation = THREE.AddEquation;
     material.blendSrc = THREE.OneFactor;
@@ -1099,11 +1223,16 @@ export class FlameVolumeRenderer {
       const backPhase = float(1).sub(gBack.mul(gBack)).div(pow(float(1).add(gBack.mul(gBack)).sub(gBack.mul(2).mul(cosTheta)), 1.5).mul(4 * Math.PI));
       const dualPhase = mix(phase, backPhase, MULTI_SCATTER_BACK_WEIGHT);
       const cellUvw = vec3(solver.grid.cellSize).div(u.boxSize);
+      // C178: phase of the rim light, constant along the ray.
+      const smoke = this.smokeUniforms;
+      const rimPhase: Node = smokeLight && float((1 - RIM_ANISOTROPY ** 2) / (4 * Math.PI))
+        .div(pow(float(1 + RIM_ANISOTROPY ** 2).sub(dot(direction, smoke.rimDirection).mul(2 * RIM_ANISOTROPY)), 1.5)).toVar();
 
       const shadeStep = () => {
         const position = origin.add(direction.mul(t));
         const uvw = position.sub(u.boxMin).div(u.boxSize);
         const warped = uvw.toVar();
+        const tear: Node = smokeLight && float(-1).toVar();
         If(u.detailOctaves.greaterThan(0.5), () => {
           // C127: the lattice material reads the same noise in its lattices, a few kilobytes that stay
           // in the texture cache; the other keeps the reads of before in the 64³ volume (the recipes' image).
@@ -1154,6 +1283,7 @@ export class FlameVolumeRenderer {
             });
           });
           warped.assign(uvw.add(detail.mul(cellUvw).mul(u.detailAmplitude)));
+          if (tear) tear.assign(read(position.mul(vec3(...TEAR_FREQUENCY).mul(u.detailScale)).add(smoke.tearPhase)).y.add(detail.x.mul(TEAR_FINE)));
         });
         const s = texture3D(solver.scalars, warped, 0);
         const heat = s.y.toVar();
@@ -1169,6 +1299,12 @@ export class FlameVolumeRenderer {
           heat.assign(sharpen(heat, low.b));
           soot.assign(sharpen(soot, low.a));
         });
+        // C178 (mirror: smokeCoolness, tearFactor): thin cool smoke carved by the detail noise.
+        const coolness: Node = smokeLight && float(1).sub(smoothstep(u.heatFloor.mul(0.5), u.heatFloor.add(0.35), heat)).toVar();
+        if (tear) {
+          const thin = exp(u.sootExtinction.mul(soot).mul(solver.grid.cellSize * TEAR_CELLS).negate());
+          soot.mulAssign(float(1).sub(smoke.tears.mul(thin).mul(coolness).mul(smoothstep(TEAR_NOISE[0], TEAR_NOISE[1], tear))));
+        }
         const reaction = s.w.max(0);
         // Inside an obstacle: stop marching; the opaque prop behind is shaded by the scene pass.
         If(texture3D(solver.solidMask, uvw, 0).r.greaterThan(0.5), () => {
@@ -1190,13 +1326,23 @@ export class FlameVolumeRenderer {
           const octaveT = pow(lightT.max(0), MULTI_SCATTER_OCTAVE_EXP);
           scatterWeight.addAssign(u.multiScatter.mul(MULTI_SCATTER_OCTAVE_GAIN).mul(octaveT).mul(dualPhase));
         });
-        const scatter = u.lightColor.mul(scatterWeight).add(u.ambientColor).mul(sigmaT.mul(u.smokeAlbedo));
+        // C178 (mirror: scatterAlbedo, skyOpenness): the scattering terms alone change; the emission keeps the recipe's albedo.
+        let albedo: Node = u.smokeAlbedo, ambient: Node = u.ambientColor, rim: Node = null;
+        if (smokeLight) {
+          const clean = mix(u.smokeAlbedo, float(1), smoke.tone.mul(0.6)), sooty = u.smokeAlbedo.mul(float(1).sub(smoke.tone.mul(0.55)));
+          albedo = mix(clean, sooty, smoothstep(u.heatFloor.mul(0.05), u.heatFloor, heat)).toVar();
+          const own = texture3D(smokeLight, uvw, 0).toVar();
+          ambient = u.ambientColor.mul(mix(float(1), own.g, smoke.openness));
+          rim = smoke.rimColour.mul(own.r.mul(rimPhase).mul(coolness));
+        }
+        const incoming = u.lightColor.mul(scatterWeight).add(ambient);
+        const scatter = (rim ? incoming.add(rim) : incoming).mul(sigmaT.mul(albedo));
         const source = chroma.mul(intensity).add(blue).add(scatter).toVar();
         // C75: fire glow scattered by cool smoke, not by the emitting flame body (mirror: fireGlowSource).
         // Gain 0 leaves the source untouched.
         If(u.fireGlow.greaterThan(0), () => {
           const cool = float(1).sub(smoothstep(u.heatFloor, u.heatFloor.add(FIRE_GLOW_COOL_BAND), heat));
-          source.addAssign(u.fireGlowTint.mul(u.fireGlow.mul(light.g).mul(sigmaT).mul(u.smokeAlbedo).mul(cool)));
+          source.addAssign(u.fireGlowTint.mul(u.fireGlow.mul(light.g).mul(sigmaT).mul(albedo).mul(cool)));
         });
         If(this.debugField.greaterThan(0), () => {
           const mode = this.debugField;
@@ -1280,6 +1426,14 @@ export class FlameVolumeRenderer {
         });
       });
 
+      if (smokeLight) {
+        // C178 (mirror: shoulderColour): highlights roll off at constant hue, before the temporal filter and the halo.
+        const peak = max(radiance.r, max(radiance.g, radiance.b)).toVar();
+        If(peak.greaterThan(SHOULDER_KNEE), () => {
+          const over = peak.sub(SHOULDER_KNEE);
+          radiance.mulAssign(over.div(smoke.shoulder.mul(over).add(1)).add(SHOULDER_KNEE).div(peak));
+        });
+      }
       return vec4(radiance, float(1).sub(transmittance));
     })();
     // Keep the material unaffected by scene fog/tone mapping in its own pass.

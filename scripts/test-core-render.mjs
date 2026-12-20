@@ -16,6 +16,7 @@ import { CORRUPTIONS as DETAIL_NOISE_CORRUPTIONS } from './refonte/c127-detail-n
 import { compareFingerprints } from './refonte/c127-recipes-identity.mjs';
 import { sameMarch } from './refonte/c127-march-shader.mjs';
 import { uniform } from 'three/tsl';
+import { OPENNESS_PATHS, OPENNESS_SAMPLES, SHOULDER_KNEE, SMOKE_LOOK, TEAR_FREQUENCY, rimColour, rimDirection, scatterAlbedo, shoulderColour, skyOpenness, smokeCoolness, tearFactor, tearPhase } from '../src/core/render/smokeLook.ts';
 import { DETAIL_FLOW_MAX_SPEED, DETAIL_FLOW_PERIOD, blendFlowDetail, flowDetailWithFineOctave, clampFlowVelocity, detailFlowCoordinate, detailFlowOffset, detailFlowPhases } from '../src/core/render/detailFlow.ts';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
   blackbodyLutCoordinate, combineDetailOctaves, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint,
@@ -2163,4 +2164,77 @@ test('C167: the march gates the flowmap behind its uniform and the renderer foll
   assert.match(source, /const phaseRead = \(age: Node, offset: Node\): Node => read\(/);
   assert.match(source, /setDetailFlow\(on: boolean\): void \{[\s\S]*?if \(!this\.exportTarget\) this\.applyDetailFlow\(\);/);
   assert.match(source, /this\.applyDetailLattice\(\);\s*\/\/ C167[^\n]*\n\s*this\.applyDetailFlow\(\);/);
+});
+
+test('C178: the rim light stands behind the plume from every side, and follows the recipe light', () => {
+  for (const azimuth of [0, 1, 2.5, 4, 6]) {
+    const right = [Math.cos(azimuth), 0, -Math.sin(azimuth)], d = rimDirection(right);
+    // Camera at `right` × up looks along (right.z, 0, −right.x): the light is ahead of it, above, off axis.
+    assert.ok(Math.abs(Math.hypot(...d) - 1) < 1e-12);
+    assert.ok(d[0] * right[2] + d[2] * -right[0] > 0.5); assert.ok(d[1] > 0.3); assert.ok(d[0] * right[0] + d[2] * right[2] > 0.3);
+  }
+  assert.ok(rimDirection([0, 0, 0]).every(Number.isFinite));
+  assert.deepEqual(rimColour([0, 0, 0], 3), [0, 0, 0]); assert.deepEqual(rimColour([1, 1, 1], 0), [0, 0, 0]);
+  const night = rimColour([0.05, 0.05, 0.06], 2), day = rimColour([0.9, 0.85, 0.8], 2);
+  assert.ok(night[2] < day[2] / 10); assert.ok(day[2] > day[0], 'cold');
+});
+
+test('C178: tears only remove density, leave the flame and the thick smoke, and are off at 0', () => {
+  for (const noise of [-0.5, -0.05, 0, 0.1, 0.5]) for (const sigma of [0, 0.5, 8, 80]) for (const cool of [0, 0.4, 1]) {
+    const f = tearFactor(noise, sigma, 0.02, cool, SMOKE_LOOK.tears);
+    assert.ok(f >= 0 && f <= 1); assert.equal(tearFactor(noise, sigma, 0.02, cool, 0), 1);
+    if (cool === 0) assert.equal(f, 1);
+  }
+  assert.ok(tearFactor(0.5, 0.5, 0.02, 1, 1) < 0.1, 'a thin edge tears'); assert.ok(tearFactor(0.5, 80, 0.02, 1, 1) > 0.99, 'the body stays');
+  assert.equal(smokeCoolness(0, 0.55), 1); assert.equal(smokeCoolness(1, 0.55), 0);
+  // The phase stays on the period whatever the session length, and a period of it changes nothing.
+  for (const t of [0, 12.5, 1e5]) assert.ok(tearPhase(t, 5.5, 0.9, [1, 0, -2]).every((x) => x >= 0 && x < 1));
+  const period = 1 / (5.5 * 0.9 * TEAR_FREQUENCY[1]);
+  assert.ok(Math.abs(tearPhase(0.3, 5.5, 0.9, [0, 0, 0])[1] - tearPhase(0.3 + period, 5.5, 0.9, [0, 0, 0])[1]) < 1e-9);
+});
+
+test('C178: openness, scattering tone and shoulder: bounds, neutral values, constant hue', () => {
+  assert.ok(Math.abs(OPENNESS_PATHS.reduce((sum, p) => sum + p.weight, 0) - 1) < 1e-12);
+  assert.ok(Math.abs(OPENNESS_SAMPLES.reduce((sum, p) => sum + p.span, 0) - 1) < 1e-12);
+  for (const path of OPENNESS_PATHS) assert.ok(Math.abs(Math.hypot(...path.direction) - 1) < 1e-12);
+  assert.ok(Math.abs(skyOpenness(() => 0, 1) - 1) < 1e-12); assert.ok(Math.abs(skyOpenness(() => 2, 0.5) - Math.exp(-1)) < 1e-12);
+  assert.ok(skyOpenness((p) => (p === 0 ? 1e3 : 0), 1) > 0.7, 'one blocked path is not night');
+  for (const heat of [0, 0.3, 2]) assert.ok(Math.abs(scatterAlbedo(heat, 0.55, 0.65, 0) - 0.65) < 1e-12);
+  assert.ok(scatterAlbedo(0, 0.55, 0.65, 1) > 0.65 && scatterAlbedo(0, 0.55, 0.65, 1) <= 1); assert.ok(scatterAlbedo(1, 0.55, 0.65, 1) < 0.65);
+  assert.deepEqual(shoulderColour([9, 4, 1], 0), [9, 4, 1]); assert.deepEqual(shoulderColour([SHOULDER_KNEE, 0.5, 0.1], 1), [SHOULDER_KNEE, 0.5, 0.1]);
+  let last = 0;
+  for (const k of [1, 1.2, 2, 5, 50]) {
+    const [r, g, b] = shoulderColour([k, k * 0.5, k * 0.1], SMOKE_LOOK.shoulder);
+    assert.ok(r > last && r <= k); last = r; assert.ok(Math.abs(g / r - 0.5) < 1e-12 && Math.abs(b / r - 0.1) < 1e-12);
+  }
+});
+
+test('C178: off allocates nothing; on owns a light volume, its pass and a material, all released with it', () => {
+  const volume = c127Volume();
+  const before = volume.mesh.material, output = volume.pipeline.outputNode;
+  volume.setSmokeLook(false);
+  assert.equal(volume.smokeLook, false); assert.equal(volume.smokeLight, null); assert.equal(volume.smokeComputePass, null); assert.equal(volume.marchMaterials.smoke, null);
+  volume.setSmokeLook(true);
+  const first = volume.marchMaterials.smoke, light = volume.smokeLight;
+  assert.equal(volume.mesh.material, first); assert.equal(first.name, 'core/flame-volume-smoke'); assert.equal(volume.detailLattice, false);
+  assert.deepEqual([light.texture.image.width, light.texture.image.height, light.texture.image.depth], volume.lightDims);
+  let released = 0;
+  first.addEventListener('dispose', () => { released += 1; });
+  // The noise source changes under the look: a new smoke material, the same light volume.
+  volume.setDetailLattice(true);
+  assert.equal(released, 1); assert.equal(volume.detailLattice, true); assert.equal(volume.mesh.material, volume.marchMaterials.smoke); assert.equal(volume.smokeLight, light);
+  volume.setDetailLattice(false);
+  assert.equal(volume.detailLattice, false); assert.equal(volume.mesh.material, volume.marchMaterials.smoke); assert.equal(volume.marchMaterials.lattice, null);
+  const second = volume.marchMaterials.smoke;
+  second.addEventListener('dispose', () => { released += 1; }); light.texture.addEventListener('dispose', () => { released += 1; });
+  volume.setSmokeLook(false);
+  assert.equal(released, 3); assert.equal(volume.mesh.material, before); assert.equal(volume.smokeLight, null); assert.equal(volume.smokeUniforms.shoulder.value, 0);
+  assert.equal(volume.pipeline.outputNode, output, 'the composition graph does not change');
+  // On with the lattices then off: back to the lattice march.
+  volume.setDetailLattice(true); volume.setSmokeLook(true); volume.setSmokeLook(false); assert.equal(volume.mesh.material, volume.marchMaterials.lattice);
+  volume.setSmokeLook(true);
+  const owned = [volume.marchMaterials.smoke, volume.smokeLight.texture]; let gone = 0;
+  for (const o of owned) o.addEventListener('dispose', () => { gone += 1; });
+  volume.dispose(); volume.dispose(); assert.equal(gone, 2); assert.equal(volume.smokeLight, null);
+  volume.setSmokeLook(true); assert.equal(volume.smokeLight, null);
 });

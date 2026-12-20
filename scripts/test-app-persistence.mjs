@@ -170,6 +170,12 @@ test('C126: a shared link drops the comparison-only heatHaze query too', () => {
   assert.equal(new URL(createShareUrl(document, `${base}??flag=a%20b`)).search, '??flag=a%20b');
 });
 
+test('C178: a shared link drops the trial smoke query too', () => {
+  const document = createSceneDocument('bois', 'M');
+  const shared = new URL(createShareUrl(document, `${base}?preset=bois&fumee=on&tier=M`));
+  assert.equal(shared.searchParams.has('fumee'), false); assert.equal(shared.searchParams.get('tier'), 'M');
+});
+
 test('C167: a shared link drops the comparison-only detailFlow query too', () => {
   const document = createSceneDocument('bois', 'M');
   const shared = new URL(createShareUrl(document, `${base}?preset=bois&detailFlow=on&tier=M`));

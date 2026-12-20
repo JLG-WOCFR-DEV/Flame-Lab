@@ -32,9 +32,12 @@ Le document est un plan de travail. Aucune case ci-dessous ne certifie une réal
 | C175 · Extension aux autres cibles | C173, contrat des gestes stabilisé | À chiffrer par cible | Bougie, Brasier et bureau natif évalués séparément |
 | C176 · Allumer et nourrir | C171, F01 | À chiffrer après F01 | Partir d’un foyer froid, allumer, ajouter du bois, raviver |
 | C177 · Feu au repos et maîtrise du temps | C172, F00.3 | À chiffrer après C172 | Regarder le feu plusieurs minutes sans rien toucher |
+| C178 · Fumée sculptée | Aucune (rendu seul) | Essai livré le 20 décembre | La fumée a un volume, un liseré froid et des bords effilochés ; le feu reste le sujet |
+| C179 · Fumée qui vieillit | Verdict C178 | À chiffrer | Dense à la source, filandreuse plus haut, sans bord de boîte |
+| C180 · Planches pour moteurs de jeu | C79 | À chiffrer | Une planche de feu fluide dans Unreal avec moitié moins d’images |
 | P01–P03 · Essai Particles facultatif | C172 et source Particles reproductible | 2–4 j maximum | Gerbe importée puis jouée hors ligne dans Flame Lab |
 
-**Ordre d’exécution.** F00 → F01 → verdict de l’utilisateur → C169.0 et nettoyage léger → C170 → C171 → C172 → C169 complet → C173. C176 vient après C171, C177 après C172 ; les deux peuvent précéder C173 si le verdict les favorise. C174, C175 et P01–P04 attendent le verdict sur le bois. Les numéros désignent les lots, pas leur ordre.
+**Ordre d’exécution.** F00 → F01 → verdict de l’utilisateur → C169.0 et nettoyage léger → C170 → C171 → C172 → C169 complet → C173. C176 vient après C171, C177 après C172 ; les deux peuvent précéder C173 si le verdict les favorise. C178 ne touche que le rendu et peut s’intercaler ; C179 attend son verdict. C174, C175 et P01–P04 attendent le verdict sur le bois. Les numéros désignent les lots, pas leur ordre.
 
 **Nettoyage léger.** Avant C170, se limiter à replier l’inspecteur à la sélection d’un outil, retirer les textes permanents et stabiliser le cadre (C169.4). Dessiner l’interface complète autour de gestes qui ont fait leurs preuves.
 
@@ -258,6 +261,19 @@ Ne pas déduire les performances du bureau d’un test navigateur. Préserver le
 **C177.5 — Mode cheminée.** Plein écran, sans interface, son actif, caméra presque immobile. Toute entrée rend la main. Respecter la réduction des animations et suspendre le rendu quand la page est cachée. Dépend de F00.3. Essai d’endurance de deux heures sans dérive visible, fuite ni baisse de cadence.
 
 **Sortie.** Trente secondes puis dix minutes sans toucher à rien, avec le verdict de l’utilisateur sur l’envie de continuer à regarder.
+
+<a id="openember"></a>
+### C178 à C180 · Ce que l’on garde d’OpenEmber
+
+Lecture du 20 décembre 2026 de [OpenEmber](https://github.com/opencodepers/openember) (v0.23.0, licence MIT) : shaders, solveur et images de démonstration, sans lancer l’application. Ses flammes sont en dessous des nôtres et son solveur plus simple. Son éclairage de la fumée, lui, corrige un vrai défaut de Flame Lab. On reprend des idées, pas de code.
+
+**C178 — Fumée sculptée (essai).** Cinq éléments, derrière `?fumee=on` et un bouton du panneau Ambiance, éteints par défaut : contre-jour froid, ambiante occultée (la nôtre atteignait le cœur du panache sans perte, d’où un bloc gris), bords effilochés, suie sombre près du feu puis fumée claire, hautes lumières qui gardent leur teinte. Mesures et preuves dans le [journal C178](journal/C178.md). Le verdict décide : l’étendre à toutes les recettes, la régler par recette, ou la retirer.
+
+**C179 — Fumée qui vieillit.** Transporter un âge avec la fumée, puis s’en servir pour l’effilocher et l’éclaircir avec le temps plutôt qu’avec la seule densité. Le quatrième canal de la vitesse ne porte aujourd’hui que le déficit d’oxygène C81, éteint partout : vérifier qu’il peut servir avant d’ajouter une texture. Change un noyau : miroir CPU et tests de `test-core-sim.mjs` obligatoires.
+
+**C180 — Planches pour moteurs de jeu.** Compléter la [planche C79](journal/C79.md) par une seconde image de vecteurs de mouvement (vitesse projetée à l’écran, moyennée selon l’opacité), pour interpoler entre deux cases. Lecture GPU pendant l’export seulement. Preuve : reconstruire une case manquante et comparer à la vraie, puis l’ouvrir dans Unreal. Une planche éclairée selon six directions vient ensuite, si l’usage existe.
+
+**Écarté.** Sous-pas adaptatifs (ils relisent le GPU à chaque image), graphe de nœuds, grilles séparées plus grossières, occlusion ambiante par tirs de rayons à chaque échantillon.
 
 <a id="validation"></a>
 ## 4. Recette de validation pour Neon

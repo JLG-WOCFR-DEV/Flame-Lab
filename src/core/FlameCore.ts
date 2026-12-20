@@ -159,8 +159,8 @@ export class FlameCore implements FlameEngine {
   private detailNoiseOverride: DetailNoiseSource | null = null;
   /** C167: `?detailFlow=on`; kept across rebuilds of the volume renderer. */
   private detailFlowOn = false;
-  /** C178: sculpted smoke (`?fumee=on`, or its button); kept across rebuilds of the volume renderer. */
-  private smokeLookOn = false;
+  /** C178: sculpted smoke asked for (`?fumee=`, or its button); null: what the recipe says. Kept across rebuilds of the volume renderer. */
+  private smokeLookChoice: boolean | null = null;
   /** C170.3: drawing of the water (`?jet=`); `arrosoir` keeps the vertical pour of C170. */
   private waterJet: 'bec' | 'arrosoir' = 'bec';
   /** C171.1: development variant of Bois (`?foyer=`), applied at every build of Bois. */
@@ -333,7 +333,7 @@ export class FlameCore implements FlameEngine {
     // C167: `?detailFlow=`, likewise.
     this.detailFlowOn = options.detailFlow === 'on';
     // C178: `?fumee=`, likewise.
-    this.smokeLookOn = options.smokeLook === 'on';
+    this.smokeLookChoice = options.smokeLook ? options.smokeLook === 'on' : null;
     // C170.3: `?jet=`, likewise.
     if (options.waterJet === 'arrosoir') this.waterJet = options.waterJet;
     // C171.1: `?foyer=`, likewise.
@@ -775,10 +775,13 @@ export class FlameCore implements FlameEngine {
   /** C178: whether the sculpted smoke is drawn at present. */
   get smokeLook(): boolean { return this.volume.smokeLook ?? false; }
 
-  /** C178: hot switch of the sculpted smoke (render/smokeLook.ts); off is the image of before. Same rules as setDetailNoise. */
-  setSmokeLook(on: boolean, params?: Partial<SmokeLookParams>): void {
-    if (typeof on !== 'boolean') throw new RangeError(`Bascule de la fumée sculptée invalide : ${String(on)}`);
-    this.smokeLookOn = on;
+  private wantedSmokeLook(): boolean { return this.smokeLookChoice ?? this.preset.smokeLook ?? false; }
+
+  /** C178: hot switch of the sculpted smoke (render/smokeLook.ts); off is the image of before, null follows the recipe. Same rules as setDetailNoise. */
+  setSmokeLook(choice: boolean | null, params?: Partial<SmokeLookParams>): void {
+    if (choice !== null && typeof choice !== 'boolean') throw new RangeError(`Bascule de la fumée sculptée invalide : ${String(choice)}`);
+    this.smokeLookChoice = choice;
+    const on = this.wantedSmokeLook();
     if (this.disposed || this.deviceLost) return;
     const before = this.volume.smokeLook;
     this.volume.setSmokeLook(on, params);
@@ -1676,7 +1679,7 @@ export class FlameCore implements FlameEngine {
     this.applyFireLightModel();
     this.applyHeatHaze();
     this.applyDetailNoise();
-    if (this.smokeLookOn && !this.deviceLost) this.volume.setSmokeLook(true);
+    if (this.wantedSmokeLook() && !this.deviceLost) this.volume.setSmokeLook(true);
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
       pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1, detailOctaves: this.volume.params.detailOctaves,

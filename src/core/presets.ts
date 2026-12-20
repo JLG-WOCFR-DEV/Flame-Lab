@@ -80,6 +80,8 @@ export interface FlamePreset {
   readonly firstPerson?: FirstPersonParams;
   /** C77 embers; absent or rate 0 adds no pass. Recipe data only: outside the scene document and wasm parity. */
   readonly embers?: Partial<EmberParams>;
+  /** C178 sculpted smoke (render/smokeLook.ts) drawn by default on this recipe. Recipe data only, like `embers`. */
+  readonly smokeLook?: boolean;
   /** C66 scene light intensities; default hemisphere 0.25 and key 0.35. */
   readonly sceneLight?: { readonly hemisphere: number; readonly key: number };
 }
@@ -345,6 +347,7 @@ export const PRESETS: readonly FlamePreset[] = [
   {
     id: 'fumee',
     label: 'Fumée',
+    smokeLook: true,
     description: 'Feu couvant, panache épais.',
     worldHeight: 2.8,
     boundary: OPEN,
@@ -514,6 +517,7 @@ export const PRESETS: readonly FlamePreset[] = [
   {
     id: 'explosion',
     label: 'Explosion',
+    smokeLook: true,
     description: 'Une mèche qui couve : appuyez sur Détoner (X) pour la boule de feu.',
     worldHeight: 4,
     aspect: [1.6, 1.6, 1.6],

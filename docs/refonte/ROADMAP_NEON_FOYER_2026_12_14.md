@@ -32,7 +32,7 @@ Le document est un plan de travail. Aucune case ci-dessous ne certifie une réal
 | C175 · Extension aux autres cibles | C173, contrat des gestes stabilisé | À chiffrer par cible | Bougie, Brasier et bureau natif évalués séparément |
 | C176 · Allumer et nourrir | C171, F01 | À chiffrer après F01 | Partir d’un foyer froid, allumer, ajouter du bois, raviver |
 | C177 · Feu au repos et maîtrise du temps | C172, F00.3 | À chiffrer après C172 | Regarder le feu plusieurs minutes sans rien toucher |
-| C178 · Fumée sculptée | Aucune (rendu seul) | Essai livré le 20 décembre | La fumée a un volume, un liseré froid et des bords effilochés ; le feu reste le sujet |
+| C178 · Fumée sculptée | Aucune (rendu seul) | Livré le 20 décembre | La fumée a un volume, un liseré froid et des bords effilochés ; le feu reste le sujet |
 | C179 · Fumée qui vieillit | Verdict C178 | À chiffrer | Dense à la source, filandreuse plus haut, sans bord de boîte |
 | C180 · Planches pour moteurs de jeu | C79 | À chiffrer | Une planche de feu fluide dans Unreal avec moitié moins d’images |
 | P01–P03 · Essai Particles facultatif | C172 et source Particles reproductible | 2–4 j maximum | Gerbe importée puis jouée hors ligne dans Flame Lab |
@@ -267,7 +267,7 @@ Ne pas déduire les performances du bureau d’un test navigateur. Préserver le
 
 Lecture du 20 décembre 2026 de [OpenEmber](https://github.com/opencodepers/openember) (v0.23.0, licence MIT) : shaders, solveur et images de démonstration, sans lancer l’application. Ses flammes sont en dessous des nôtres et son solveur plus simple. Son éclairage de la fumée, lui, corrige un vrai défaut de Flame Lab. On reprend des idées, pas de code.
 
-**C178 — Fumée sculptée (essai).** Cinq éléments, derrière `?fumee=on` et un bouton du panneau Ambiance, éteints par défaut : contre-jour froid, ambiante occultée (la nôtre atteignait le cœur du panache sans perte, d’où un bloc gris), bords effilochés, suie sombre près du feu puis fumée claire, hautes lumières qui gardent leur teinte. Mesures et preuves dans le [journal C178](journal/C178.md). Le verdict décide : l’étendre à toutes les recettes, la régler par recette, ou la retirer.
+**C178 — Fumée sculptée.** Cinq éléments, par défaut sur Fumée et Explosion depuis le 20 décembre, ailleurs derrière `?fumee=on` et un bouton du panneau Ambiance : contre-jour froid, ambiante occultée (la nôtre atteignait le cœur du panache sans perte, d’où un bloc gris), bords effilochés, suie sombre près du feu puis fumée claire, hautes lumières qui gardent leur teinte. Mesures et preuves dans le [journal C178](journal/C178.md). L’étendre au Bois demande d’abord d’alléger la lecture de bruit en Détaillé (+8 à +12 ms mesurées).
 
 **C179 — Fumée qui vieillit.** Transporter un âge avec la fumée, puis s’en servir pour l’effilocher et l’éclaircir avec le temps plutôt qu’avec la seule densité. Le quatrième canal de la vitesse ne porte aujourd’hui que le déficit d’oxygène C81, éteint partout : vérifier qu’il peut servir avant d’ajouter une texture. Change un noyau : miroir CPU et tests de `test-core-sim.mjs` obligatoires.
 

@@ -47,14 +47,15 @@ export function AppShell() {
   const [ambience, setAmbience] = useState<AmbienceId>('studio');
   const [weather, setWeather] = useState<WeatherId>('aucune');
   const [cinemaLook, setCinemaLook] = useState(false);
-  // C178: `?fumee=on` starts with the sculpted smoke; the button then rules.
-  const [smokeLook, setSmokeLook] = useState(() => requestedSmokeLook(location.search) === 'on');
+  // C178: the recipe decides (Fumée, Explosion) until `?fumee=` or the button does, then for every recipe.
+  const [smokeChoice, setSmokeChoice] = useState(() => { const query = requestedSmokeLook(location.search); return query ? query === 'on' : null; });
+  const smokeLook = smokeChoice ?? preset.smokeLook ?? false;
   const [fieldScale, setFieldScale] = useState(1);
   const firstPerson = preset.firstPerson !== undefined;
   const detonate = () => { if (ready) coreRef.current?.detonate?.(); };
   const core = coreRef.current;
   // A rebuilt engine starts on the studio décor: replay the chosen ambience and weather.
-  useEffect(() => { if (ready) { core?.setAmbience?.(ambience); core?.setWeather?.(weather); core?.setCinemaLook?.(cinemaLook); core?.setSmokeLook?.(smokeLook); } }, [core, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (ready) { core?.setAmbience?.(ambience); core?.setWeather?.(weather); core?.setCinemaLook?.(cinemaLook); core?.setSmokeLook?.(smokeChoice); } }, [core, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useDetonateKey(ready && shortcutsEnabled && Boolean(core?.detonate) && !firstPerson, detonate);
   useEffect(() => { if (ready) core?.setDebugField?.(field, fieldScale); }, [core, ready, field, fieldScale]);
   const effectiveWind = core?.effectiveWind ?? core?.flow.wind;
@@ -122,7 +123,7 @@ export function AppShell() {
         {core?.setAmbience && <AmbiencePanel ambience={ambience} weather={weather} disabled={!ready}
           onAmbience={id => { setAmbience(id); core.setAmbience?.(id); }} onWeather={id => { setWeather(id); core.setWeather?.(id); }}
           cinema={core.setCinemaLook ? { on: cinemaLook, onToggle: () => { const next = !cinemaLook; setCinemaLook(next); core.setCinemaLook?.(next); } } : null}
-          smoke={core.setSmokeLook ? { on: smokeLook, onToggle: () => { const next = !smokeLook; setSmokeLook(next); core.setSmokeLook?.(next); } } : null} />}
+          smoke={core.setSmokeLook ? { on: smokeLook, onToggle: () => { const next = !smokeLook; setSmokeChoice(next); core.setSmokeLook?.(next); } } : null} />}
       </div>
       <div className="header-controls">
         <nav className="mode-switch surface" aria-label="Mode">

@@ -87,8 +87,9 @@ export function requestedDetailFlow(search: string): 'off' | 'on' | null {
 }
 
 /**
- * C178 trial: `?fumee=on` sculpts the smoke (cold rim light, occluded ambient, torn edges,
- * render/smokeLook.ts); `?fumee=off` or no parameter keeps the image of before. Read once,
+ * C178: `?fumee=on` sculpts the smoke (cold rim light, occluded ambient, torn edges,
+ * render/smokeLook.ts); `?fumee=off` keeps the image of before; without it, the recipe decides
+ * (Fumée and Explosion sculpt their smoke). Read once,
  * when the engine is created; not saved in a scene.
  */
 export function requestedSmokeLook(search: string): 'off' | 'on' | null {

@@ -49,7 +49,7 @@ export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabl
         <span>Rendu cinéma</span><small>Hautes lumières douces (AgX), halo pellicule, exposition qui suit le feu</small>
       </button>}
       {smoke && <button type="button" className={`cinema-look${smoke.on ? ' is-on' : ''}`} aria-pressed={smoke.on} disabled={disabled} onClick={smoke.onToggle}>
-        <span>Fumée sculptée</span><small>Essai : contre-jour froid, volume et bords effilochés</small>
+        <span>Fumée sculptée</span><small>Contre-jour froid, volume et bords effilochés</small>
       </button>}
       <p className="field-note">La pluie et la neige s’éclairent près du feu et font monter de la vapeur ; elles n’éteignent pas le foyer.</p>
     </section>

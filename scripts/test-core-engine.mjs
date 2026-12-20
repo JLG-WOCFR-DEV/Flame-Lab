@@ -30,6 +30,8 @@ for (const other of ['?heatHaze=', '?heatHaze=On', '?heatHaze=1', '?heathaze=on'
 // C178: `?fumee=off|on` sculpts the smoke; anything else keeps the image of before.
 assert.equal(requestedSmokeLook(''), null); assert.equal(requestedSmokeLook('?preset=bois&fumee=on'), 'on'); assert.equal(requestedSmokeLook('?fumee=off'), 'off');
 for (const other of ['?fumee=', '?fumee=On', '?fumee=1', '?Fumee=on']) assert.equal(requestedSmokeLook(other), null, other);
+// C178: without the query the recipe decides; only these two sculpt their smoke.
+assert.deepEqual(PRESETS.filter((preset) => preset.smokeLook).map((preset) => preset.id), ['fumee', 'explosion']);
 // C167: `?detailFlow=off|on` carries the detail noise along the local flow; anything else keeps the march of before.
 assert.equal(requestedDetailFlow(''), null); assert.equal(requestedDetailFlow('?detailNoise=volume'), null);
 assert.equal(requestedDetailFlow('?detailFlow=on'), 'on'); assert.equal(requestedDetailFlow('?preset=bois&detailFlow=off&tier=M'), 'off');

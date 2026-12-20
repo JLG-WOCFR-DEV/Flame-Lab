@@ -77,6 +77,16 @@ try {
   assert.equal(report.startup.devices.created, 1); assert.equal(report.startup.devices.peak, 1);
   report.targets = await targets('.tool-dock button, .action-bar button, .recipes-trigger, .settings-trigger, .tier-control select');
   report.geometry = await noOverflow(); assert.equal(report.geometry.touchAction, 'none');
+  // The header keeps two rows on a phone, and none of its buttons covers another.
+  report.header = await page.evaluate(() => {
+    const boxes = [...document.querySelectorAll('.studio-header a, .studio-header button, .studio-header summary, .recipes-trigger, .cinema-toggle')]
+      .filter((node) => node.checkVisibility() && !node.closest('.sound-volume-panel'))
+      .map((node) => ({ label: (node.getAttribute('aria-label') ?? node.textContent).trim(), r: node.getBoundingClientRect() }));
+    const overlaps = boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1
+      && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1).map((b) => `${a.label} × ${b.label}`));
+    return { count: boxes.length, bottom: Math.max(...boxes.map((b) => b.r.bottom)), overlaps };
+  });
+  assert.deepEqual(report.header.overlaps, []); assert.ok(report.header.bottom <= 126, JSON.stringify(report.header));
   await capture('mobile-startup-S-390x844.png');
   report.checks.push('Fresh mobile visit starts in S before the sole device is created; targets ≥44×44, no page overflow.');
 

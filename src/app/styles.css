@@ -609,6 +609,21 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 @media (pointer: coarse) { .studio-audio .sound-group .sound-more { width: 44px; } }
 /* Touch targets stay 44 px wide even in the narrow header. */
 @media (pointer: coarse) { .mode-switch a { min-width: 44px; } .scene-switch button { min-height: 44px; } }
+/* Téléphone : le son rejoint la ligne des recettes ; seul l'autre mode (2D) reste proposé. */
+@media (max-width: 640px) {
+  .studio-audio { top: 54px; }
+  .mode-switch { right: 96px; padding: 0; min-height: 44px; }
+  .mode-switch a[aria-current="page"] { display: none; }
+  .mode-switch a { min-width: 44px; min-height: 44px; }
+  .help-trigger { right: 146px; }
+}
+@media (max-width: 480px) {
+  .help-trigger { display: none; }
+  /* Un nom long s'abrège au lieu de passer sous les boutons voisins. */
+  .recipes-corner .recipes-trigger { max-width: calc(100vw - 242px); gap: 7px; padding-right: 8px; }
+  .recipes-trigger .recipes-caret { display: none; }
+  .recipes-trigger .recipes-current { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 /* Cinéma : une icône (cadre) au lieu du mot ; l'œil la remplace quand l'interface est masquée. */
 .cinema-toggle { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; }
 /* Un panneau ouvert de l'en-tête passe devant la ligne des recettes. */

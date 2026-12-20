@@ -123,7 +123,8 @@ export function AppShell() {
         {core?.setAmbience && <AmbiencePanel ambience={ambience} weather={weather} disabled={!ready}
           onAmbience={id => { setAmbience(id); core.setAmbience?.(id); }} onWeather={id => { setWeather(id); core.setWeather?.(id); }}
           cinema={core.setCinemaLook ? { on: cinemaLook, onToggle: () => { const next = !cinemaLook; setCinemaLook(next); core.setCinemaLook?.(next); } } : null}
-          smoke={core.setSmokeLook ? { on: smokeLook, onToggle: () => { const next = !smokeLook; setSmokeChoice(next); core.setSmokeLook?.(next); } } : null} />}
+          smoke={core.setSmokeLook ? { on: smokeLook, onToggle: () => { const next = !smokeLook; setSmokeChoice(next); core.setSmokeLook?.(next); } } : null}
+          logs={core.setFoyer && preset.id === 'bois' && !core.paddle ? { on: Boolean(core.foyerMode), onToggle: () => { core.setFoyer?.(core.foyerMode ? null : 'buches'); void rebuild(presetId, tier); } } : null} />}
       </div>
       <div className="header-controls">
         <nav className="mode-switch surface" aria-label="Mode">

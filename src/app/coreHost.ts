@@ -33,7 +33,7 @@ export async function createStudioEngine(options: FlameCoreOptions, document?: i
     ...(detailNoise ? { detailNoise } : {}), ...(detailFlow ? { detailFlow } : {}),
     // C170.3: `?jet=bec|arrosoir`, likewise.
     ...(requestedWaterJet(location.search) ? { waterJet: requestedWaterJet(location.search)! } : {}),
-    // C171.1: `?foyer=temoin|temoin-froid`, likewise.
+    // C171.1: `?foyer=` (foyer.ts), likewise.
     ...(requestedFoyer(location.search) ? { foyer: requestedFoyer(location.search)! } : {}),
     // C178: `?fumee=on|off`, likewise.
     ...(requestedSmokeLook(location.search) ? { smokeLook: requestedSmokeLook(location.search)! } : {}),

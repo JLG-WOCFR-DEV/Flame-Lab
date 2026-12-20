@@ -1,6 +1,6 @@
 // C171.1: « Foyer » development variants of Bois (src/core/foyer.ts), CPU only.
 import assert from 'node:assert/strict';
-import { FOYER_PREHEAT, FOYER_PRIMING, FOYER_WATER, foyerPreset, primingLevel } from '../src/core/foyer.ts';
+import { FOYER_PREHEAT, FOYER_PRIMING, FOYER_WATER, LOGS_BURN_CURVE, burnLevel, foyerPreset, primingLevel } from '../src/core/foyer.ts';
 import { WATER_BRUSH, createToolBrushes } from '../src/core/tools.ts';
 import { requestedFoyer } from '../src/core/engine/select.ts';
 import { getPreset, PRESETS } from '../src/core/presets.ts';
@@ -12,7 +12,7 @@ import { WET, WET_WIDTH, WoodWetness, logFrame, texelSurface, wetCoord } from '.
 const checks = [];
 const bois = getPreset('bois');
 
-// 1. The query: three modes, anything else is ignored.
+// 1. The query: known modes, anything else is ignored.
 assert.equal(requestedFoyer('?foyer=temoin'), 'temoin');
 assert.equal(requestedFoyer('?foyer=temoin-chaud'), 'temoin-chaud');
 assert.equal(requestedFoyer('?foyer=temoin-froid'), 'temoin-froid');
@@ -191,6 +191,30 @@ assert.ok(Math.abs(charHold(witness, 1) - witness.charCooling) < 1e-12);
   assert.ok(Math.abs(mixed.after - mixed.before) < 1e-6 * mixed.before, `conduction conservative : ${mixed.before} → ${mixed.after}`);
 }
 checks.push(`réserve : sans flamme, le charbon garde θ = ${charAfter.toFixed(2)} après 30 s (bois frais ${freshAfter.toFixed(3)}) ; conduction inchangée et conservative ; défaut inchangé`);
+
+// 13. C171.5: the three logs of Bois on their own wood, same places; the log brushes are gone.
+const buches = foyerPreset(bois, 'buches');
+assert.equal(requestedFoyer('?foyer=buches'), 'buches'); assert.equal(requestedFoyer('?foyer=buches-chaud'), 'buches-chaud');
+assert.deepEqual(buches.solids.map(({ combustible, ...solid }) => { assert.equal(combustible, true); return solid; }), bois.solids, 'places et tailles des bûches inchangées');
+assert.ok(buches.props.length === 3 && buches.props.every((prop) => prop.model === 'buche' && prop.solid.combustible && !prop.emissiveHeat));
+assert.deepEqual(buches.brushes.map((brush) => brush.id), [FOYER_PRIMING.id], 'pas de double alimentation');
+assert.equal(buches.preheat, undefined); assert.equal(foyerPreset(bois, 'buches-chaud').preheat, FOYER_PREHEAT);
+assert.equal(JSON.stringify(bois), before, 'Bois historique inchangé');
+// Water at the crossing, where logs 0 and 1 share cells: only the aimed log keeps the trace.
+const three = new WoodWetness(buches.solids.map((solid, piece) => ({ piece, frame: logFrame(solid) })));
+for (const log of [0, 1, 2]) {
+  three.clear();
+  const { point, normal } = texelSurface(three.frames[log], WET.rings + (WET.segments >> 1), 4);
+  three.deposit(three.logOf(`piece-${log}`), point, normal, 1, 0.157, 1 / 60);
+  const wetted = [0, 1, 2].map((k) => { let sum = 0; for (let i = 0; i < three.values.length; i += 1) if (Math.floor(i % three.width / WET_WIDTH) === k) sum += three.values[i]; return sum; });
+  assert.ok(wetted.every((sum, k) => (k === log ? sum > 0 : sum === 0)), `eau sur la bûche ${log} : ${wetted}`);
+}
+// The estimated strength (sound, gauges): continuous, held at both ends, 0 once burnt out.
+assert.equal(buches.burnCurve, LOGS_BURN_CURVE); assert.equal(temoin.burnCurve, undefined); assert.equal(bois.burnCurve, undefined);
+for (const [time, level] of LOGS_BURN_CURVE) assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, time) - level) < 1e-12);
+assert.equal(burnLevel(LOGS_BURN_CURVE, -1), LOGS_BURN_CURVE[0][1]); assert.equal(burnLevel(LOGS_BURN_CURVE, 1e6), 0);
+assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, 150) - (0.82 + 0.23) / 2) < 1e-12);
+checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée par la seule bûche visée, même au croisement');
 
 for (const check of checks) console.log(`✓ ${check}`);
 console.log(`[core:foyer] ${checks.length} vérifications`);

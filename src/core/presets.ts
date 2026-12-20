@@ -80,6 +80,11 @@ export interface FlamePreset {
   readonly firstPerson?: FirstPersonParams;
   /** C77 embers; absent or rate 0 adds no pass. Recipe data only: outside the scene document and wasm parity. */
   readonly embers?: Partial<EmberParams>;
+  /**
+   * C171.5: estimated strength of a fire that burns its own wood, [simulated s, 0…1] in order.
+   * Measured once in the browser; it drives the sound and the gauges (no GPU readback), never the image.
+   */
+  readonly burnCurve?: readonly (readonly [number, number])[];
   /** C178 sculpted smoke (render/smokeLook.ts) drawn by default on this recipe. Recipe data only, like `embers`. */
   readonly smokeLook?: boolean;
   /** C66 scene light intensities; default hemisphere 0.25 and key 0.35. */

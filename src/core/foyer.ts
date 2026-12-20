@@ -8,6 +8,9 @@
  * feeds the fire: once the priming is gone, every flame comes from a burning
  * wood cell. `temoin-froid`: the same log without priming (stays cold).
  *
+ * `buches` (C171.5): the three logs of Bois, lit under their crossing, burning on
+ * their own wood for about three minutes, then down to embers. `buches-chaud`: the same, preheated.
+ *
  * Visual effects only: neither the burn speed nor the flame height claim a
  * physical behaviour.
  */
@@ -15,9 +18,9 @@ import type { FlamePreset } from './presets.ts';
 import { createBrush, type Vec3 } from './sim/emitters.ts';
 import type { SolidShape } from './sim/solids.ts';
 
-export type FoyerMode = 'temoin' | 'temoin-chaud' | 'temoin-froid';
+export type FoyerMode = 'temoin' | 'temoin-chaud' | 'temoin-froid' | 'buches' | 'buches-chaud';
 
-export const FOYER_MODES: readonly FoyerMode[] = ['temoin', 'temoin-chaud', 'temoin-froid'];
+export const FOYER_MODES: readonly FoyerMode[] = ['temoin', 'temoin-chaud', 'temoin-froid', 'buches', 'buches-chaud'];
 
 /**
  * C171.4: `temoin-chaud` opens on a log already burning alone: the same
@@ -46,6 +49,20 @@ export const FOYER_WATER = { quenchScale: 0.35 } as const;
 /** Priming: full for `hold` simulated seconds, then gone after `fade` more. */
 export const FOYER_PRIMING = { id: 'amorce', hold: 8, fade: 3 } as const;
 
+/** C171.5: release of the three logs over their peak (journal C171), grid M: 20, 45, 60, 120, 180, 240 and 300 s were measured. */
+export const LOGS_BURN_CURVE = [[0, 0.9], [11, 0.7], [20, 0.75], [45, 0.92], [60, 1], [120, 0.82], [180, 0.23], [240, 0.06], [300, 0]] as const;
+
+/** Linear reading of a burn curve at simulated time `time` (held before its first and after its last point). */
+export function burnLevel(curve: readonly (readonly [number, number])[], time: number): number {
+  let previous = curve[0];
+  for (const point of curve) {
+    if (time <= point[0]) return point === previous ? point[1]
+      : previous[1] + (point[1] - previous[1]) * (time - previous[0]) / (point[0] - previous[0]);
+    previous = point;
+  }
+  return previous[1];
+}
+
 /** Strength 0…1 of a priming brush at simulated time `time` (1, then a linear fade, then 0). */
 export function primingLevel(priming: { readonly hold: number; readonly fade: number }, time: number): number {
   if (!(time > priming.hold)) return 1;
@@ -55,6 +72,7 @@ export function primingLevel(priming: { readonly hold: number; readonly fade: nu
 /** The variant of `bois` for `mode`; any other recipe is returned unchanged. */
 export function foyerPreset(base: FlamePreset, mode: FoyerMode): FlamePreset {
   if (base.id !== 'bois' || base.priming || base.solidFuel) return base;
+  if (mode === 'buches' || mode === 'buches-chaud') return threeLogs(base, mode === 'buches-chaud');
   const drawn: SolidShape = { shape: 'capsule', ...LOG, combustible: true };
   const primed = mode !== 'temoin-froid';
   return {
@@ -77,5 +95,27 @@ export function foyerPreset(base: FlamePreset, mode: FoyerMode): FlamePreset {
     // drains the surface faster than the flame heats it and the log never holds.
     // C171.4: charred wood keeps 5 % of the cooling of fresh wood: a glowing reserve.
     solidFuel: { conduction: 3e-5, heatUpRate: 0.8, pyrolysisRate: 0.008, fuelYield: 600, charCooling: 0.05 },
+  };
+}
+
+/**
+ * C171.5: the three logs of the historical Bois, same places, same C55 model, now
+ * burning on their own reserve. A priming brush under the crossing lights them.
+ */
+function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
+  const solids = base.solids.map((solid) => ({ ...solid, combustible: true }));
+  return {
+    ...base,
+    description: 'Les trois bûches amorcées sous leur croisement, puis livrées à leur bois. Essai de développement.',
+    brushes: [createBrush(FOYER_PRIMING.id, {
+      kind: 'fuel', shape: 'capsule', a: [-0.12, 0.05, 0.01], b: [0.12, 0.05, 0.01], radius: 0.1, softness: 0.05,
+      fuelRate: 8, heat: 0.95, flicker: 0.6,
+    })],
+    priming: FOYER_PRIMING,
+    burnCurve: LOGS_BURN_CURVE,
+    ...(preheated ? { preheat: FOYER_PREHEAT } : {}),
+    solids,
+    props: solids.map((solid) => ({ solid, color: '#3b2a1f', model: 'buche' as const })),
+    solidFuel: { conduction: 3e-5, heatUpRate: 0.8, pyrolysisRate: 0.008, fuelYield: 1000, charCooling: 0.05 },
   };
 }

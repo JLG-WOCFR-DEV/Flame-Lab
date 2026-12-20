@@ -3,12 +3,14 @@ import { AMBIENCES, WEATHERS, type AmbienceId, type WeatherId } from '../core/re
 import { Icon } from './Icon.tsx';
 
 /** Header popover: the décor around the fire and the weather. Visual only. */
-export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabled, cinema = null, smoke = null }: {
+export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabled, cinema = null, smoke = null, logs = null }: {
   ambience: AmbienceId; weather: WeatherId; onAmbience: (id: AmbienceId) => void; onWeather: (id: WeatherId) => void; disabled: boolean;
   /** Cinema look toggle (null when the engine has none). */
   cinema?: { on: boolean; onToggle: () => void } | null;
   /** C178: sculpted smoke toggle (null when the engine has none). */
   smoke?: { on: boolean; onToggle: () => void } | null;
+  /** C171.5: logs that burn out, Bois only (null elsewhere). */
+  logs?: { on: boolean; onToggle: () => void } | null;
 }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -50,6 +52,9 @@ export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabl
       </button>}
       {smoke && <button type="button" className={`cinema-look${smoke.on ? ' is-on' : ''}`} aria-pressed={smoke.on} disabled={disabled} onClick={smoke.onToggle}>
         <span>Fumée sculptée</span><small>Contre-jour froid, volume et bords effilochés</small>
+      </button>}
+      {logs && <button type="button" className={`cinema-look${logs.on ? ' is-on' : ''}`} aria-pressed={logs.on} disabled={disabled} onClick={logs.onToggle}>
+        <span>Bûches qui se consument</span><small>Essai : le feu part du cœur, gagne les bouts, puis laisse des braises (4 min)</small>
       </button>}
       <p className="field-note">La pluie et la neige s’éclairent près du feu et font monter de la vapeur ; elles n’éteignent pas le foyer.</p>
     </section>

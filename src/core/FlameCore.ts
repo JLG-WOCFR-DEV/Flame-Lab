@@ -34,7 +34,7 @@ import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createG
 import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type SteamPuff, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
-import { FOYER_WATER, foyerPreset, primingLevel, type FoyerMode } from './foyer.ts';
+import { FOYER_WATER, burnLevel, foyerPreset, primingLevel, type FoyerMode } from './foyer.ts';
 import { WoodWetness, logFrame } from './sim/woodWetness.ts';
 import { createWetnessTexture, wetAt } from './render/woodWetnessNode.ts';
 import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
@@ -805,6 +805,12 @@ export class FlameCore implements FlameEngine {
 
   get paddle(): FlameEngine['paddle'] { return this.scenePaddle; }
 
+  /** C171.5: the variant of Bois on screen, null on the historical recipe. */
+  get foyerMode(): FoyerMode | null { return this.preset.priming ? this.foyer : null; }
+
+  /** C171.5: variant of Bois used from the next build on (setPreset, configurePaddle); nothing changes before. */
+  setFoyer(mode: FoyerMode | null): void { this.foyer = mode; }
+
   setMetalShape(shape: MetalShape) {
     const paddle = this.scenePaddle;
     if (!paddle || paddle.shape === shape || this.warming || this.disposed) return;
@@ -1568,7 +1574,8 @@ export class FlameCore implements FlameEngine {
   private build(requested: FlamePreset, applyCamera = true, paddleEnabled = Boolean(this.scenePaddle) && presetSupportsPaddle(requested), paddlePose?: PaddlePose, prepared?: PreparedRecipe): void {
     if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
     // C171.1: a placed document keeps its own recipe; otherwise `?foyer=` replaces Bois.
-    const preset = this.foyer && !prepared ? foyerPreset(requested, this.foyer) : requested;
+    // C171.5: so does a scene with the paddle (not combined with burning wood).
+    const preset = this.foyer && !prepared && !paddleEnabled ? foyerPreset(requested, this.foyer) : requested;
     const grid = prepared?.grid ?? createGridSpec(this.tier, preset.worldHeight * (this.domainScale ?? 1), preset.aspect, this.domainSteps);
     // C62: an invalid score throws here, before anything is released or allocated.
     const showSession = preset.show
@@ -2143,13 +2150,14 @@ export class FlameCore implements FlameEngine {
 
   private activity(): void {
     let rest = 0, tools = 0;
-    // C171.1: after the priming of a development variant, the wood burns on the GPU only and
-    // is not counted here (no readback): the gauge then reads the tools alone.
+    // C171.1: after the priming of a development variant, the wood burns on the GPU only and is
+    // not counted here (no readback): the gauge reads the tools alone, or the recipe's `burnCurve`.
     for (let i = 0; i < this.recipeBrushes.length; i += 1) rest += estimateBrushPower(this.recipeBrushes[i]);
     for (let i = 0; i < this.toolBrushes.length; i += 1) tools += estimateBrushPower(this.toolBrushes[i]);
     const burning = this.wetFuel ? this.recipeBrushes.reduce((sum, b) =>
       sum + estimateBrushPower(this.wetFuel!.effective(b)), 0) : rest;
-    const fire = rest > 0 ? Math.min(2, (burning + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0);
+    const curve = this.preset.burnCurve;
+    const fire = curve ? Math.min(2, burnLevel(curve, this.solver.simulationTime) + (tools > 0 ? 1 : 0)) : rest > 0 ? Math.min(2, (burning + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0);
     const held = (this.toolInput?.active === true && (this.toolInput.tool === 'lance' || this.toolInput.tool === 'gaz'))
       || this.carried?.state.firing === true;
     this.metrics.activity.fire = Number.isFinite(fire) ? fire : 0;
@@ -2390,7 +2398,7 @@ function logProgression(solver: FlameSolver, outer: ShaderNode, inner: ShaderNod
   const width = mix(float(0.006), float(0.045), black);
   const line = (n: ShaderNode, w: ShaderNode) => float(1).sub(smoothstep(w.mul(0.4), w, n.sub(0.5).abs()));
   const furrows = attribute('ember', 'float').clamp(0, 1).mul(0.35);
-  const cracks = line(noiseAt(8), width).max(line(noiseAt(19), width.mul(0.7)).mul(0.6)).max(furrows).mul(smoothstep(0.1, 0.5, char));
+  const cracks = line(noiseAt(8), width).max(line(noiseAt(19), width.mul(0.7)).mul(0.35)).max(furrows).mul(smoothstep(0.1, 0.5, char));
   const charcoal = vec3(...LOG_STATES.charcoal);
   const plates = mix(mix(bark, vec3(...LOG_STATES.browned), scorch.mul(0.85)), charcoal, black);
   const color = mix(mix(plates, charcoal.mul(0.3), cracks.mul(black)), vec3(...LOG_STATES.ash), ash);
@@ -2399,8 +2407,9 @@ function logProgression(solver: FlameSolver, outer: ShaderNode, inner: ShaderNod
   const flaming = smoothstep(0.0005, 0.012, release).mul(smoothstep(0.05, 0.5, char));
   const reserve = smoothstep(LOG_STATES.reserve[0], LOG_STATES.reserve[1], theta).mul(smoothstep(0.3, 0.8, char));
   const heat = flaming.max(reserve.mul(0.85));
-  const flicker = noiseAt(7).mul(1.4).sub(0.1).clamp(0, 1.2);
-  const glow = heat.mul(cracks.add(heat.mul(heat).mul(0.12))).mul(flicker).mul(float(1).sub(ash.mul(0.75)));
+  // C171.5: coals glow in patches a few cm wide, black in between; one even net of lines read as marble.
+  const patch = smoothstep(0.47, 0.6, noiseAt(2.6).mul(0.65).add(noiseAt(6).mul(0.35)));
+  const glow = heat.mul(cracks.mul(float(0.04).add(patch.mul(0.7))).add(heat.mul(heat).mul(patch).mul(0.2))).mul(float(1).sub(ash.mul(0.75)));
   const glowColor = mix(vec3(1, 0.12, 0.02), vec3(1, 0.36, 0.07), smoothstep(0.55, 1, theta));
   return { color, roughness, glow, glowColor };
 }

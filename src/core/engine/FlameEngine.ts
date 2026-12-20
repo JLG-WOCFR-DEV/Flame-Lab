@@ -294,6 +294,9 @@ export interface FlameEngine {
   /** C167 (TSL engine): whether the detail noise follows the local flow, and the hot switch. */
   readonly detailFlow?: boolean;
   setDetailFlow?(on: boolean): void;
+  /** C171.5 (TSL engine): the variant of Bois on screen, and the one to use from the next build on. */
+  readonly foyerMode?: FoyerMode | null;
+  setFoyer?(mode: FoyerMode | null): void;
   /** C178 (TSL engine): whether the smoke is sculpted (render/smokeLook.ts), and the hot switch. */
   readonly smokeLook?: boolean;
   setSmokeLook?(choice: boolean | null): void;

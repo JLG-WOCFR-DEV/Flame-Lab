@@ -26,6 +26,8 @@
     "c171:temoin:browser": "node scripts/refonte/c171-temoin.mjs",
     "c171:trace:browser": "node scripts/refonte/c171-trace.mjs",
     "c171:progression:browser": "node scripts/refonte/c171-progression.mjs",
+    "c171:buches:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c171-buches.mjs",
+    "c171:studio:browser": "node scripts/refonte/c171-studio.mjs",
     "c171:resolution": "node --disable-warning=ExperimentalWarning scripts/refonte/c171-resolution.mjs",
     "c141b:bellows": "node scripts/refonte/c141b-bellows.mjs",
     "c141b:images": "node scripts/refonte/c141b-images.mjs",

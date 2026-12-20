@@ -4,6 +4,11 @@ import type { FlameEngine, ToolAim } from '../core/engine/FlameEngine.ts';
 import type { ToolId } from '../core/tools.ts';
 import { createWaterAimMarker } from './waterAimMarker.ts';
 
+/** C170.2: a finger on the watering can shows where the water will land for this long before it pours. */
+export const TOUCH_AIM_MS = 220;
+/** A tap shorter than that still pours, for this long, where the finger was lifted. */
+export const TAP_POUR_MS = 260;
+
 /**
  * Pointer ownership + keyboard aiming. The core alone advances tool sessions. C66: first-person recipes use useFirstPersonInput.
  * C68: `enabled` false while the grimoire owns the pointer (useGrimoireInput).
@@ -20,6 +25,16 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
     let lastAim: ToolAim | null = null;
     let ndc = { x: 0, y: 0 };
     const forward = new Vector3();
+    // C170.2: timers of the touch pour (shown, not pouring yet; short tap being poured).
+    let arming: ReturnType<typeof setTimeout> | null = null;
+    let tapPour: ReturnType<typeof setTimeout> | null = null;
+    const pouring = () => keyHeld || (pointer !== null && arming === null);
+    const disarm = () => { const armed = arming !== null; if (arming !== null) clearTimeout(arming); arming = null; return armed; };
+    const endTap = () => {
+      if (tapPour === null) return;
+      clearTimeout(tapPour); tapPour = null;
+      if (lastAim && !pouring()) core.setToolInput({ ...lastAim, active: false });
+    };
     core.setToolInput(null);
     core.controls.enabled = true;
     if (tool === 'none') core.controls.listenToKeyEvents(canvas);
@@ -76,7 +91,7 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       if (lastAim && !shotPending) core.setToolInput({ ...lastAim, active: false });
       if (captured !== null && canvas.hasPointerCapture(captured)) canvas.releasePointerCapture(captured);
     };
-    const release = () => { cancelShotWatch(); releasePointer(); };
+    const release = () => { cancelShotWatch(); disarm(); endTap(); releasePointer(); };
     const position = (event: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
       ndc = { x: (event.clientX - rect.left) / rect.width * 2 - 1, y: 1 - (event.clientY - rect.top) / rect.height * 2 };
@@ -84,12 +99,23 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
     const down = (event: PointerEvent) => {
       if (tool === 'none' || event.button !== 0) return;
       event.stopImmediatePropagation();
-      if (pointer !== null || !event.isPrimary) return;
+      if (pointer !== null || !event.isPrimary) {
+        // A second finger before the water starts means « not here »: nothing is poured.
+        if (event.pointerType === 'touch' && arming !== null) { release(); water?.hide(); }
+        return;
+      }
       event.preventDefault();
+      endTap();
       canvas.focus({ preventScroll: true });
       pointer = event.pointerId;
       canvas.setPointerCapture(pointer);
       position(event);
+      // The finger hides the spot and never hovers: show the footprint first, let it slide, then pour.
+      if (event.pointerType === 'touch' && onSurfaces()) {
+        preview();
+        arming = setTimeout(() => { arming = null; aim(true); }, TOUCH_AIM_MS);
+        return;
+      }
       aim(true);
       // A short finger tap may start AND end between two frames. Keep its
       // press edge until one simulated step consumes it. Metrics are CPU
@@ -104,12 +130,21 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       if (event.pointerId !== pointer) return;
       if (event.pointerType === 'touch') event.preventDefault();
       position(event);
-      aim(true);
+      if (arming !== null) preview(); else aim(true);
     };
-    const up = (event: PointerEvent) => { if (event.pointerId === pointer) releasePointer(); };
+    const up = (event: PointerEvent) => {
+      if (event.pointerId !== pointer) return;
+      const tapped = disarm();
+      releasePointer();
+      if (event.pointerType !== 'touch') return;
+      if (tapped) {
+        aim(true);
+        tapPour = setTimeout(() => { endTap(); if (!pouring()) water?.hide(); }, TAP_POUR_MS);
+      } else water?.hide();
+    };
     const leave = (event: PointerEvent) => { if (pointer === null && event.pointerType !== 'touch') water?.hide(); };
     // Zoom, pan or orbit moves the footprint with the scene; a held pour follows it.
-    const cameraMoved = () => { if (water?.visible()) { if (pointer !== null || keyHeld) aim(true); else preview(); } };
+    const cameraMoved = () => { if (water?.visible()) { if (pouring()) aim(true); else preview(); } };
     const cancel = (event: PointerEvent) => { if (event.pointerId === pointer) release(); };
     const contextMenu = (event: Event) => event.preventDefault();
     const keydown = (event: KeyboardEvent) => {
@@ -138,7 +173,7 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
         event.preventDefault();
         ndc = { x: Math.max(-1, Math.min(1, ndc.x + (event.key === 'ArrowLeft' ? -0.05 : event.key === 'ArrowRight' ? 0.05 : 0))),
           y: Math.max(-1, Math.min(1, ndc.y + (event.key === 'ArrowDown' ? -0.05 : event.key === 'ArrowUp' ? 0.05 : 0))) };
-        aim(keyHeld || pointer !== null);
+        aim(pouring());
         // The indicator is a DOM sibling; no GPU state or readback.
         const indicator = canvas.parentElement?.querySelector<HTMLElement>('.keyboard-aim');
         indicator?.style.setProperty('left', `${(ndc.x + 1) * 50}%`);

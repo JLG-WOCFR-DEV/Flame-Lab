@@ -112,8 +112,39 @@ try {
     const v = core.camera.position.clone().set(...a.map((q, i) => q + (b[i] - q) * t)).project(core.camera);
     return [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];
   }, t);
-  await touch('touchStart', [[1, ...await along(0.3)]]);
+  // C170.2: the footprint shows first, the water starts later; a second finger in between cancels.
+  // Presses are sent back to back: the delay is timed in the page, not by this script.
+  await page.evaluate(() => {
+    const core = window.__FLAME_CORE__, setInput = core.setToolInput.bind(core);
+    c20.touchPour = { down: 0, ringBefore: false, poured: null, stopped: null };
+    addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary) return;
+      c20.touchPour = { down: performance.now(), ringBefore: false, poured: null, stopped: null };
+      setTimeout(() => { c20.touchPour.ringBefore = document.querySelector('.water-aim')?.dataset.state === 'contact' && c20.touchPour.poured === null; });
+    }, true);
+    core.setToolInput = (input) => {
+      const pour = c20.touchPour;
+      if (input?.active) pour.poured ??= performance.now() - pour.down;
+      else if (pour.poured !== null) pour.stopped ??= performance.now() - pour.down;
+      setInput(input);
+    };
+  });
+  const first = await along(0.3), second = await along(0.6);
+  await Promise.all([touch('touchStart', [[1, ...first]]), touch('touchStart', [[1, ...first], [2, ...second]])]);
+  await page.waitForTimeout(600);
+  const cancelled = await page.evaluate(() => c20.touchPour);
+  await touch('touchEnd', []);
+  assert.equal(cancelled.poured, null, 'a second finger before the water starts cancels the pour');
+  await Promise.all([touch('touchStart', [[1, ...first]]), touch('touchEnd', [])]);
+  await page.waitForFunction(() => c20.touchPour.stopped !== null);
+  const tap = await page.evaluate(() => c20.touchPour);
+  assert.ok(tap.stopped - tap.poured >= 200, JSON.stringify(tap));
+  await touch('touchStart', [[1, ...first]]);
   await page.waitForFunction(() => c20.inputs.at(-1)?.tool === 'eau' && c20.inputs.at(-1).active);
+  const held = await page.evaluate(() => c20.touchPour);
+  assert.ok(held.ringBefore && held.poured >= 200, JSON.stringify(held));
+  report.touchPour = { cancelled, tap, held };
+  report.checks.push('Watering by touch: footprint first, water at least 200 ms later; a second finger cancels, a tap pours briefly and stops.');
   const aim = await page.evaluate(() => c20.inputs.at(-1).point);
   await touch('touchMove', [[1, ...await along(0.7)]]);
   assert.notDeepEqual(await page.evaluate(() => c20.inputs.at(-1).point), aim);

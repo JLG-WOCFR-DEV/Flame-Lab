@@ -76,6 +76,10 @@ export interface SolidFuelParams {
   bellowsMinTheta: number;
   /** C176.3: fractional pyrolysis boost under full bellows stoke (0: off). */
   bellowsPyrolysisGain: number;
+  /** C188: spread (m, standard deviation) of the released gas around the wood; 0: the one-cell layer of before. Read when the solver is built. */
+  vapourSpread: number;
+  /** C188: slow variation of the spread gas in space and time, as the flicker of a brush (0: none). */
+  vapourFlicker: number;
 }
 
 export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
@@ -101,6 +105,8 @@ export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
   bellowsBoost: 0,
   bellowsMinTheta: 0.28,
   bellowsPyrolysisGain: 0,
+  vapourSpread: 0,
+  vapourFlicker: 0,
 };
 
 export interface WoodBellows {
@@ -183,6 +189,66 @@ export function woodInjection(emissionSum: number, params: SolidFuelParams, dt: 
     fuel: params.fuelYield * emissionSum * dt,
     emberHeat: params.emberHeat * smoothstep(0, params.emberRate, emissionSum),
   };
+}
+
+// --- C188: vapour spread ---------------------------------------------------------
+// The wood releases its gas in the single layer of fluid cells that touches it.
+// Heat, expansion and buoyancy confined to one cell excite the odd-even modes a
+// collocated projection cannot see: the flames came out mottled at the scale of
+// the grid. The gas is spread over a few cells first, by a separable Gaussian
+// kernel, and each source is divided by the share of its kernel that falls in
+// the fluid: the total never changes (Σ_i F_i Σ_j w_ij S_j / N_j = Σ_j S_j).
+
+/** Reach of the kernel in cells, on each side. */
+export const VAPOUR_REACH = 3;
+/** Smallest share of fluid used as a divisor (a source always touches its own cell). */
+export const VAPOUR_MIN_SHARE = 0.02;
+
+/** Weights w0…w3 of the symmetric kernel, Σ = 1; the spread is held between 1 and 1.8 cells. */
+export function vapourWeights(spread: number, h: number): number[] {
+  const sigma = Math.min(1.8, Math.max(1, spread / h));
+  const raw = Array.from({ length: VAPOUR_REACH + 1 }, (_, k) => Math.exp(-(k * k) / (2 * sigma * sigma)));
+  const sum = raw[0] + 2 * raw.slice(1).reduce((total, w) => total + w, 0);
+  return raw.map((w) => w / sum);
+}
+
+/** Box of the spread gas: the wood box and the reach of the kernel around it, inside the grid. */
+export function vapourBox(box: { readonly offset: readonly number[]; readonly dims: readonly number[] }, grid: readonly number[]): { offset: [number, number, number]; dims: [number, number, number] } {
+  const margin = VAPOUR_REACH + 1;
+  const low = [0, 1, 2].map((a) => Math.max(0, box.offset[a] - margin)), high = [0, 1, 2].map((a) => Math.min(grid[a], box.offset[a] + box.dims[a] + margin));
+  return { offset: low as [number, number, number], dims: [0, 1, 2].map((a) => high[a] - low[a]) as [number, number, number] };
+}
+
+function blur(values: Float64Array, dims: readonly number[], weights: readonly number[]): Float64Array {
+  let from = values;
+  const stride = [1, dims[0], dims[0] * dims[1]];
+  for (const axis of [0, 1, 2]) {
+    const to = new Float64Array(from.length);
+    for (let i = 0; i < from.length; i += 1) {
+      const at = Math.floor(i / stride[axis]) % dims[axis];
+      let sum = weights[0] * from[i];
+      for (let k = 1; k < weights.length; k += 1) {
+        if (at - k >= 0) sum += weights[k] * from[i - k * stride[axis]];
+        if (at + k < dims[axis]) sum += weights[k] * from[i + k * stride[axis]];
+      }
+      to[i] = sum;
+    }
+    from = to;
+  }
+  return from;
+}
+
+/**
+ * Mirror of the `core/vapour-*` passes: Σe of each fluid cell (`source`), spread
+ * over the fluid around it. The GPU divides by the shares of the step before
+ * (`previous`); they only move when a log lands or erodes.
+ */
+export function spreadVapourCpu(source: ArrayLike<number>, fluid: ArrayLike<number>, dims: readonly number[], weights: readonly number[], previous?: ArrayLike<number>): { gas: Float64Array; share: Float64Array } {
+  const share = blur(Float64Array.from(fluid), dims, weights), divisor = previous ?? share;
+  const scaled = Float64Array.from(source, (s, i) => (fluid[i] ? s / (divisor[i] > VAPOUR_MIN_SHARE ? divisor[i] : 1) : 0));
+  const gas = blur(scaled, dims, weights);
+  for (let i = 0; i < gas.length; i += 1) if (!fluid[i]) gas[i] = 0;
+  return { gas, share };
 }
 
 // --- Combustible bounding box ----------------------------------------------------

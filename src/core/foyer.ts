@@ -59,8 +59,8 @@ export const RESERVE_LOGS: readonly SolidShape[] = [
   { shape: 'capsule', a: [0.224, 0.069, -0.273], b: [0.032, 0.329, 0.113], radius: 0.052, combustible: true },
 ];
 
-/** C171.5: release of the three logs over their peak (journal C171), grid M, every point from 20 s on measured (readback fixed in C176.2). */
-export const LOGS_BURN_CURVE = [[0, 0.9], [11, 0.7], [20, 0.75], [45, 0.93], [60, 1], [90, 0.94], [120, 0.83], [150, 0.36], [180, 0.23], [240, 0.06], [300, 0]] as const;
+/** C171.5: release of the three logs over their peak, grid M, every point from 20 s on measured again with the spread vapour (journal C188). */
+export const LOGS_BURN_CURVE = [[0, 0.9], [11, 0.6], [20, 0.63], [45, 0.81], [60, 0.89], [90, 1], [120, 0.91], [150, 0.8], [180, 0.37], [240, 0.04], [300, 0]] as const;
 
 /** Linear reading of a burn curve at simulated time `time` (held before its first and after its last point). */
 export function burnLevel(curve: readonly (readonly [number, number])[], time: number): number {
@@ -128,6 +128,9 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     solids,
     reserveLogs: RESERVE_LOGS,
     props: solids.map((solid) => ({ solid, color: '#3b2a1f', model: 'buche' as const })),
-    solidFuel: { conduction: 3e-5, heatUpRate: 0.8, pyrolysisRate: 0.008, fuelYield: 1000, charCooling: 0.05, bellowsBoost: 1.4, bellowsMinTheta: 0.28, bellowsPyrolysisGain: 0.8 },
+    // C188: the gas leaves the wood over 2 cm instead of one layer of cells (the grain of the flames was
+    // born there). It bathes the logs more, so the wood takes later and slower than on the single log:
+    // with its settings the three logs caught as one block in 20 s (journal C188).
+    solidFuel: { conduction: 3e-5, heatUpRate: 0.5, ignitionHeat: 0.75, pyrolysisRate: 0.006, fuelYield: 2100, charCooling: 0.05, bellowsBoost: 1.4, bellowsMinTheta: 0.28, bellowsPyrolysisGain: 0.8, vapourSpread: 0.022, vapourFlicker: 0.6 },
   };
 }

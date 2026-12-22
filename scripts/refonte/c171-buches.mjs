@@ -22,6 +22,7 @@ import { HIDE_UI, QUALITY, benchUrl } from '../recipes/config.mjs';
 const { values: args } = parseArgs({ options: {
   port: { type: 'string', default: '5767' }, out: { type: 'string', default: 'artifacts/refonte/C171/buches' },
   times: { type: 'string', default: '8,20,60,120,180,240' }, only: { type: 'string', default: '' }, water: { type: 'string', default: '' },
+  solid: { type: 'string', default: '' }, // C188: wood parameters to try, JSON, from the first step
 } });
 const OUT = resolve(args.out), TIMES = args.times.split(',').map(Number);
 await mkdir(OUT, { recursive: true });
@@ -60,6 +61,7 @@ async function run(variant) {
   await page.waitForFunction(() => window.__FLAME_CORE__?.isRunning && window.__FLAME_TRACE__);
   await page.addStyleTag({ content: HIDE_UI });
   await page.evaluate(installClock, { camera: CAMERA, overrides: null, stepsPerFrame: 2 });
+  if (args.solid && variant !== 'historique') await page.evaluate((solid) => window.__FLAME_CORE__.solverForTools.setSolidFuel(solid), JSON.parse(args.solid));
   const samples = [];
   for (const t of TIMES) {
     await page.evaluate((s) => window.__RECIPES__.advance(s), t);

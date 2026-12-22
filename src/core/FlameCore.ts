@@ -1650,7 +1650,7 @@ export class FlameCore implements FlameEngine {
     const collapse = layout && preset.collapse ? { layout, groups: preset.collapse } : null;
     // C171.3: one wetness grid per C55 log of a combustible recipe (none in the catalogue).
     const wetness = this.foyerSession?.configureForBuild(preset, Boolean(woodBox));
-    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, collapse, movingObstacle: paddleEnabled, wetness,
+    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, woodVapour: preset.solidFuel?.vapourSpread, collapse, movingObstacle: paddleEnabled, wetness,
       emptyPressureDomain: preset.id === 'brasier' && this.tier === 'M' });
     this.solver.setEmptyPressureEnabled(this.renderProfileId === 'detailed' || this.renderProfileId === 'ultra');
     if (paddleEnabled) {

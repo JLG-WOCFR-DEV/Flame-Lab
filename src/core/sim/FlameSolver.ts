@@ -66,6 +66,7 @@ import {
   textureStore,
   uint,
   uniform,
+  vec2,
   vec3,
   vec4,
 } from 'three/tsl';
@@ -80,7 +81,7 @@ import { MovingObstacleNodes } from './movingObstacleNodes.ts';
 import type { MovingObstacle } from './movingObstacle.ts';
 import { NOISE_SIZE, createNoiseVolumeData } from '../noise.ts';
 import { SPONGE_TOP_SCALE, VISCOSITY_DIFFUSION_CAP } from './stabilizers.ts';
-import { CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, type SolidFuelParams, type WoodBox } from './solidFuel.ts';
+import { CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, VAPOUR_MIN_SHARE, vapourBox, vapourWeights, type SolidFuelParams, type WoodBox } from './solidFuel.ts';
 import type { WoodWetness } from './woodWetness.ts';
 import { wetNearest } from '../render/woodWetnessNode.ts';
 import { MAX_COLLAPSE_GROUPS, type CollapseGroup, type CollapseLayout } from './collapse.ts';
@@ -166,6 +167,8 @@ export interface FlameSolverOptions {
   maccormack?: boolean;
   /** C52: combustible bounding box (solidFuel.ts woodBoxOf). Null or absent: no wood passes. */
   woodBox?: WoodBox | null;
+  /** C188: spread (m) of the gas released by the wood (solidFuel.ts vapourSpread); 0 or absent: the historic graph. */
+  woodVapour?: number;
   /** C53: erosion and collapse groups (its box replaces `woodBox`). */
   collapse?: { layout: CollapseLayout; groups: readonly CollapseGroup[] } | null;
   /** C171.3: wetness of the logs (woodWetness.ts) and its texture, read by the pyrolysis. */
@@ -263,6 +266,9 @@ export class FlameSolver {
   private readonly bellowsState = uniform(new THREE.Vector4(0, 0, 0, 0));
   private readonly woodNext: THREE.Storage3DTexture | null = null;
   private readonly woodInit: THREE.Data3DTexture | null = null;
+  /** C188: gas spread around the wood, (Σe, share of fluid) over its own box; null: the historic injection. */
+  private readonly vapour: { readonly a: THREE.Storage3DTexture; readonly b: THREE.Storage3DTexture; readonly offset: [number, number, number]; readonly dims: [number, number, number]; readonly weights: number[] } | null = null;
+  private readonly vapourPasses: Node[] = [];
   /** C176.2: cells of the logs that may be added, their place selector and their pass; null without a reserve. */
   private readonly woodReserve: { readonly map: THREE.Data3DTexture; readonly base: Uint8Array; readonly slot: Node; readonly wetLogs: Node } | null = null;
   private woodAddPass: Node = null;
@@ -425,6 +431,10 @@ export class FlameSolver {
       this.woodInit.unpackAlignment = 1;
       this.woodInit.needsUpdate = true;
       this.owned.push(this.woodInit);
+      if ((options.woodVapour ?? 0) > 0) {
+        const { offset, dims } = vapourBox(box, this.grid.dims);
+        this.vapour = { a: this.storage('core/vapour-a', dims, 'vector'), b: this.storage('core/vapour-b', dims, 'vector'), offset, dims, weights: vapourWeights(options.woodVapour!, this.grid.cellSize) };
+      }
       if (box.reserve) {
         if (box.reserve.length !== bx * by * bz * 4) throw new RangeError('Réserve de bûches incohérente.');
         const map = new THREE.Data3DTexture(box.reserve.slice(), bx, by, bz);
@@ -464,6 +474,7 @@ export class FlameSolver {
 
     if (this.woodReserve) this.woodAddPass = this.woodReservePass();
     this.woodPasses = this.woodField ? { pyrolysis: this.pyrolysisPass(), copy: this.woodCopyPass() } : null;
+    if (this.vapour) this.vapourPasses.push(this.vapourSourcePass(), this.vapourBlurPass(0), this.vapourBlurPass(1), this.vapourBlurPass(2));
     this.passes = this.buildPasses();
     if (this.collapseData) {
       this.collapsePasses = {
@@ -635,7 +646,7 @@ export class FlameSolver {
     return [
       ...p.clear, ...p.solid, ...(this.collapsePasses?.tick.slice(0, 3) ?? []),
       ...(this.woodAddPass ? [this.woodAddPass] : []),
-      ...(this.woodPasses ? [this.woodPasses.pyrolysis, this.woodPasses.copy] : []), p.curl, p.advectScalars, p.maccormack,
+      ...(this.woodPasses ? [this.woodPasses.pyrolysis, this.woodPasses.copy] : []), ...this.vapourPasses, p.curl, p.advectScalars, p.maccormack,
       p.reactFromB, p.reactFromC, p.advectVelocity, p.divergence, ...p.vCycle, p.project,
       ...(o ? [o.advectScalars, o.maccormack, o.reactFromB, o.reactFromC, o.advectVelocity, o.project] : []),
       ...(profile ? [profile.reactFromB, profile.reactFromC] : []),
@@ -669,7 +680,7 @@ export class FlameSolver {
 
   /** Number of compute dispatches one step encodes with current options. */
   get dispatchesPerStep(): number {
-    return 6 + (this.maccormack ? 1 : 0) + (this.woodPasses ? 2 : 0) + this.pressureCycles * this.passes.vCycle.length;
+    return 6 + (this.maccormack ? 1 : 0) + (this.woodPasses ? 2 : 0) + this.vapourPasses.length + this.pressureCycles * this.passes.vCycle.length;
   }
 
   /** Encode one fixed simulation step. */
@@ -700,6 +711,7 @@ export class FlameSolver {
       }
       batch[count++] = this.woodPasses.pyrolysis;
       batch[count++] = this.woodPasses.copy;
+      for (let i = 0; i < this.vapourPasses.length; i += 1) batch[count++] = this.vapourPasses[i];
     }
     // C81: oxygen variants while oxygenDemand > 0, the historic passes otherwise.
     const oxygen = oxygenModelActive(this.combustion);
@@ -815,6 +827,7 @@ export class FlameSolver {
 
     const clear = this.clearPasses();
     if (this.woodField) clear.push(this.woodResetPass());
+    if (this.vapour) clear.push(this.vapourResetPass());
     return {
       clear,
       solid: [
@@ -1181,7 +1194,20 @@ export class FlameSolver {
       }
 
       // C52 (solidFuel.ts woodInjection): wood released by the solid neighbours.
-      if (this.woodField) {
+      if (this.vapour) {
+        // C188 (spreadVapourCpu): the same gas, spread over a few cells around the wood.
+        const { a, offset, dims: vd } = this.vapour;
+        const s = this.solidFuelUniforms;
+        const local: Node = c.sub(ivec3(offset[0], offset[1], offset[2]));
+        const inBox = local.x.greaterThanEqual(int(0)).and(local.x.lessThan(int(vd[0])))
+          .and(local.y.greaterThanEqual(int(0))).and(local.y.lessThan(int(vd[1])))
+          .and(local.z.greaterThanEqual(int(0))).and(local.z.lessThan(int(vd[2])));
+        If(inBox, () => {
+          const released = this.load(a, local).x;
+          fuel.addAssign(s.fuelYield.mul(released).mul(float(1).add(flickerNoise.mul(s.vapourFlicker)).max(0)).mul(dt));
+          heat.assign(max(heat, s.emberHeat.mul(smoothstep(0, s.emberRate, released))));
+        });
+      } else if (this.woodField) {
         const { offset, dims: bd, texture } = this.woodField;
         const s = this.solidFuelUniforms;
         const released = float(0).toVar();
@@ -1374,6 +1400,59 @@ export class FlameSolver {
       }
       textureStore(this.woodNext!, cb, out).toWriteOnly();
     })().compute(bd[0] * bd[1] * bd[2]).setName('core/pyrolysis');
+  }
+
+  // --- C188 vapour passes (solidFuel.ts spreadVapourCpu) ---------------------------
+
+  private vapourResetPass(): Node {
+    const { a, b, dims } = this.vapour!;
+    return Fn(() => {
+      const c = this.cell(dims);
+      textureStore(a, c, vec4(0)).toWriteOnly();
+      textureStore(b, c, vec4(0)).toWriteOnly();
+    })().compute(dims[0] * dims[1] * dims[2]).setName('core/vapour-reset');
+  }
+
+  /** (Σe of the wood neighbours / share of the step before, fluid) of each cell, a → b. */
+  private vapourSourcePass(): Node {
+    const { a, b, offset, dims } = this.vapour!;
+    const { texture, offset: wo, dims: bd } = this.woodField!;
+    return Fn(() => {
+      const cv = this.cell(dims);
+      const c: Node = cv.add(ivec3(offset[0], offset[1], offset[2]));
+      const fluid = float(1).sub(this.solidAt(this.pressure[0], c));
+      const sum = float(0).toVar();
+      for (const axis of [0, 1, 2] as const) for (const dir of [1, -1] as const) {
+        const n = this.neighbour(c, axis, dir, this.grid.dims);
+        const local: Node = n.coord.sub(ivec3(wo[0], wo[1], wo[2]));
+        const inBox = n.outside.not()
+          .and(local.x.greaterThanEqual(int(0))).and(local.x.lessThan(int(bd[0])))
+          .and(local.y.greaterThanEqual(int(0))).and(local.y.lessThan(int(bd[1])))
+          .and(local.z.greaterThanEqual(int(0))).and(local.z.lessThan(int(bd[2])));
+        const clamped = local.clamp(ivec3(0), ivec3(bd[0] - 1, bd[1] - 1, bd[2] - 1));
+        sum.addAssign(select(inBox, this.load(texture, clamped).z, float(0)));
+      }
+      const share = this.load(a, cv).y;
+      textureStore(b, cv, vec4(sum.mul(fluid).div(select(share.greaterThan(VAPOUR_MIN_SHARE), share, float(1))), fluid, 0, 0)).toWriteOnly();
+    })().compute(dims[0] * dims[1] * dims[2]).setName('core/vapour-source');
+  }
+
+  /** One axis of the kernel: x b → a, y a → b, z b → a. Outside the box: nothing. */
+  private vapourBlurPass(axis: 0 | 1 | 2): Node {
+    const { a, b, dims, weights } = this.vapour!;
+    const from = axis === 1 ? a : b, to = axis === 1 ? b : a;
+    return Fn(() => {
+      const c = this.cell(dims);
+      const at: Node = [c.x, c.y, c.z][axis];
+      const sum = this.load(from, c).xy.mul(weights[0]).toVar();
+      for (let k = 1; k < weights.length; k += 1) for (const dir of [1, -1] as const) {
+        const step = ivec3(axis === 0 ? k * dir : 0, axis === 1 ? k * dir : 0, axis === 2 ? k * dir : 0);
+        const inside = dir > 0 ? at.add(int(k)).lessThan(int(dims[axis])) : at.greaterThanEqual(int(k));
+        const coord = c.add(step).clamp(ivec3(0), ivec3(dims[0] - 1, dims[1] - 1, dims[2] - 1));
+        sum.addAssign(select(inside, this.load(from, coord).xy.mul(weights[k]), vec2(0)));
+      }
+      textureStore(to, c, vec4(sum, 0, 0)).toWriteOnly();
+    })().compute(dims[0] * dims[1] * dims[2]).setName(`core/vapour-${['x', 'y', 'z'][axis]}`);
   }
 
   // --- C53 collapse passes (collapse.ts mirrors) ----------------------------------

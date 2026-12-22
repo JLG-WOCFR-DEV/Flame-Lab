@@ -8,7 +8,7 @@ import { requestedFoyer } from '../src/core/engine/select.ts';
 import { getPreset, PRESETS } from '../src/core/presets.ts';
 import { createGridSpec } from '../src/core/sim/gridSpec.ts';
 import { rasterizeCombustible, rasterizeSolids } from '../src/core/sim/solids.ts';
-import { DEFAULT_SOLID_FUEL, MAX_RESERVE_LOGS, addReserveLog, charHold, heatWood, pyrolyseWood, resetWood, stepWoodCpu, woodBoxOf } from '../src/core/sim/solidFuel.ts';
+import { DEFAULT_SOLID_FUEL, MAX_RESERVE_LOGS, VAPOUR_REACH, addReserveLog, charHold, heatWood, pyrolyseWood, resetWood, spreadVapourCpu, stepWoodCpu, vapourBox, vapourWeights, woodBoxOf } from '../src/core/sim/solidFuel.ts';
 import { WET, WET_WIDTH, WoodWetness, logFrame, texelSurface, wetCoord } from '../src/core/sim/woodWetness.ts';
 
 const checks = [];
@@ -215,7 +215,7 @@ for (const log of [0, 1, 2]) {
 assert.equal(buches.burnCurve, LOGS_BURN_CURVE); assert.equal(temoin.burnCurve, undefined); assert.equal(bois.burnCurve, undefined);
 for (const [time, level] of LOGS_BURN_CURVE) assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, time) - level) < 1e-12);
 assert.equal(burnLevel(LOGS_BURN_CURVE, -1), LOGS_BURN_CURVE[0][1]); assert.equal(burnLevel(LOGS_BURN_CURVE, 1e6), 0);
-assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, 165) - (0.36 + 0.23) / 2) < 1e-12);
+assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, 165) - (0.8 + 0.37) / 2) < 1e-12);
 checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée par la seule bûche visée, même au croisement');
 
 // 14. C185a characterization: FoyerSession lifecycle, priming timeline, crossing water isolation, reset, scene switch & idempotent dispose.
@@ -389,10 +389,38 @@ checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée
   assert.deepEqual([180, 240].map((time) => session.canLight(buches, time)), [true, false], 'prend à 180 s, plus à 240 s (mesuré)');
   land(240); assert.equal(level(285), burnLevel(LOGS_BURN_CURVE, 285), 'une bûche froide ne compte pas');
   session.reset(buches); assert.equal(session.feed.count, 0);
-  land(180); assert.ok(Math.abs(level(225) - burnLevel(LOGS_BURN_CURVE, 225) - 0.29) < 1e-12);
+  land(180); assert.ok(Math.abs(level(225) - burnLevel(LOGS_BURN_CURVE, 225) - 0.24) < 1e-12);
   assert.equal(session.canLight(buches, 260), true, 'la bûche ajoutée entretient le foyer');
   assert.equal(session.canLight(bois, 0), false);
   checks.push(`ajout d’une bûche : ${RESERVE_LOGS.length} places au contact, ${added} cellules neuves et froides, toutes les autres intactes ; une en l’air à la fois, la plus ancienne remplacée`);
+}
+
+// C188: the released gas is spread over a few cells of fluid, without losing any.
+{
+  assert.deepEqual([DEFAULT_SOLID_FUEL.vapourSpread, DEFAULT_SOLID_FUEL.vapourFlicker], [0, 0], 'éteint par défaut');
+  assert.deepEqual([temoin.solidFuel.vapourSpread, temoin.solidFuel.vapourFlicker], [undefined, undefined], 'témoin inchangé');
+  assert.ok(buches.solidFuel.vapourSpread > 0 && buches.solidFuel.vapourFlicker > 0);
+  for (const [spread, h] of [[0.022, 0.014], [0.022, 0.028], [0.022, 0.007], [1e-9, 0.014]]) {
+    const w = vapourWeights(spread, h);
+    assert.equal(w.length, VAPOUR_REACH + 1); assert.ok(Math.abs(w[0] + 2 * (w[1] + w[2] + w[3]) - 1) < 1e-12);
+    for (let k = 1; k < w.length; k += 1) assert.ok(w[k] > 0 && w[k] < w[k - 1]);
+  }
+  assert.deepEqual(vapourBox({ offset: [2, 0, 10], dims: [5, 6, 7] }, [32, 9, 32]), { offset: [0, 0, 6], dims: [11, 9, 15] });
+  // A slab of wood in a corner, gas in the layer that touches it, one hole without gas (the pattern a single layer keeps).
+  const dims = [14, 12, 10], n = dims[0] * dims[1] * dims[2], at = (x, y, z) => x + dims[0] * (y + dims[1] * z);
+  const fluid = new Float64Array(n).fill(1), source = new Float64Array(n);
+  for (let z = 0; z < 10; z += 1) for (let x = 0; x < 14; x += 1) for (let y = 0; y < 4; y += 1) fluid[at(x, y, z)] = 0;
+  for (let z = 0; z < 10; z += 1) for (let x = 0; x < 14; x += 1) source[at(x, 4, z)] = (x + z) % 2 ? 1 : 0;
+  const { gas, share } = spreadVapourCpu(source, fluid, dims, vapourWeights(0.022, 0.0138));
+  const total = (field) => field.reduce((sum, v) => sum + v, 0);
+  assert.ok(Math.abs(total(gas) - total(source)) < 1e-9, 'aucun gaz perdu ni créé, même contre le bois et le bord');
+  assert.ok(gas.every((v, i) => v >= 0 && (fluid[i] || v === 0)), 'jamais de gaz dans le bois');
+  assert.ok(gas[at(6, 5, 5)] > 0 && gas[at(6, 6, 5)] > 0 && gas[at(6, 4 + VAPOUR_REACH + 1, 5)] === 0);
+  const [even, odd] = [gas[at(6, 4, 4)], gas[at(7, 4, 4)]];
+  assert.ok(Math.abs(even - odd) / (even + odd) < 0.02, 'le damier d’une cellule sur deux disparaît');
+  const again = spreadVapourCpu(source, fluid, dims, vapourWeights(0.022, 0.0138), share);
+  assert.deepEqual(again.gas, gas, 'parts du pas précédent : même résultat tant que le bois ne bouge pas');
+  checks.push('gaz du bois étalé (C188) : rien de perdu, rien dans le bois, damier effacé ; défaut et témoin inchangés');
 }
 
 for (const check of checks) console.log(`✓ ${check}`);

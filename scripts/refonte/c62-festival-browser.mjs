@@ -57,7 +57,7 @@ const readShow = (page) => page.evaluate(() => new Promise((resolve) => {
 
 const readScalars = (page) => page.evaluate(async () => {
   const core = window.__FLAME_CORE__, solver = core.solverForTools;
-  const [nx, ny, nz] = solver.grid.dims, stride = Math.ceil(nx * 8 / 256) * 256 / 2;
+  const [nx, ny, nz] = solver.grid.dims, stride = nx * 4;
   const half = (n) => (n & 0x8000 ? -1 : 1) * ((n >> 10 & 31) === 0 ? (n & 1023) * 2 ** -24
     : (n >> 10 & 31) === 31 ? (n & 1023 ? NaN : Infinity) : (1 + (n & 1023) / 1024) * 2 ** ((n >> 10 & 31) - 15));
   let peakFuel = 0, peakHeat = 0, burning = 0, finite = true;

@@ -71,7 +71,7 @@ async function clock(page) {
 /** Wood cell states (see the header), the two sawn ends, and the whole field (hashed). */
 const states = (page) => page.evaluate(async (endX) => {
   const core = window.__FLAME_CORE__, solver = core.solverForTools, field = solver.woodField;
-  const [bx, by, bz] = field.dims, stride = Math.ceil(bx * 16 / 256) * 256 / 4;
+  const [bx, by, bz] = field.dims, stride = bx * 4;
   const load = solver.solidFuel.woodLoad, h = solver.grid.cellSize, { min } = solver.bounds, [ox] = field.offset;
   const count = { intact: 0, bruni: 0, braise: 0, noir: 0, cendre: 0 };
   let burning = 0, reserve = 0, cells = 0, released = 0;

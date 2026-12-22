@@ -444,7 +444,7 @@ async function browserChecks() {
     const raw = await core.renderer.backend.copyTextureToBuffer(solver.scalars, 0, 0, nx, ny, z);
     const half = (n) => (n & 0x8000 ? -1 : 1) * ((n >> 10 & 31) === 0 ? (n & 1023) * 2 ** -24
       : (n >> 10 & 31) === 31 ? (n & 1023 ? NaN : Infinity) : (1 + (n & 1023) / 1024) * 2 ** ((n >> 10 & 31) - 15));
-    const stride = Math.ceil(nx * 8 / 256) * 256 / 2;
+    const stride = nx * 4;
     const regions = [['hood', 0.68, 0.98], ['flueBelowCeiling', 1.05, 1.30], ['flueAboveCeiling', 1.44, 1.75]];
     return { tier: grid.tier, dims: grid.dims, zMetres: (z + 0.5) * h - grid.worldSize[2] / 2,
       regions: regions.map(([name, y0, y1]) => {

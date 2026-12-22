@@ -102,7 +102,7 @@ const cast = (page, id, aim) => page.evaluate(({ id, aim }) => {
 const readScalars = (page) => page.evaluate(async () => {
   const core = window.__FLAME_CORE__, solver = core.solverForTools;
   const [nx, ny, nz] = solver.grid.dims, h = solver.grid.cellSize, min = solver.bounds.min;
-  const stride = Math.ceil(nx * 8 / 256) * 256 / 2;
+  const stride = nx * 4;
   const half = (n) => (n & 0x8000 ? -1 : 1) * ((n >> 10 & 31) === 0 ? (n & 1023) * 2 ** -24
     : (n >> 10 & 31) === 31 ? (n & 1023 ? NaN : Infinity) : (1 + (n & 1023) / 1024) * 2 ** ((n >> 10 & 31) - 15));
   let peakFuel = 0, peakHeat = 0, burning = 0, finite = true, top = 0, minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, wall = 0;

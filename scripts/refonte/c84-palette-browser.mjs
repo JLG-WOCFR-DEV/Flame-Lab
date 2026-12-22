@@ -649,7 +649,7 @@ function cellCenter(sample, x, y) {
 }
 async function readSlice() {
   const c = window.__FLAME_CORE__, s = c.solver, [nx, ny, nz] = s.grid.dims;
-  const z = Math.floor(nz / 2), stride = Math.ceil(nx * 8 / 256) * 256 / 2;
+  const z = Math.floor(nz / 2), stride = nx * 4;
   const { DataUtils } = await import('/node_modules/three/build/three.webgpu.js');
   const read = (tex) => c.renderer.backend.copyTextureToBuffer(tex, 0, 0, nx, ny, z);
   const scalars = await read(s.scalars), velocities = await read(s.velocity);

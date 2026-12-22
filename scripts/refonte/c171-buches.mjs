@@ -21,7 +21,7 @@ import { HIDE_UI, QUALITY, benchUrl } from '../recipes/config.mjs';
 
 const { values: args } = parseArgs({ options: {
   port: { type: 'string', default: '5767' }, out: { type: 'string', default: 'artifacts/refonte/C171/buches' },
-  times: { type: 'string', default: '8,20,45,90,150,240' }, only: { type: 'string', default: '' }, water: { type: 'string', default: '' },
+  times: { type: 'string', default: '8,20,60,120,180,240' }, only: { type: 'string', default: '' }, water: { type: 'string', default: '' },
 } });
 const OUT = resolve(args.out), TIMES = args.times.split(',').map(Number);
 await mkdir(OUT, { recursive: true });
@@ -67,7 +67,7 @@ async function run(variant) {
       const core = window.__FLAME_CORE__, solver = core.solverForTools, field = solver.woodField;
       const brushes = core.recipeBrushes.filter((b) => b.enabled && b.fuelRate > 0).length;
       if (!field) return { brushes, cells: null };
-      const [bx, by, bz] = field.dims, stride = Math.ceil(bx * 16 / 256) * 64, out = [];
+      const [bx, by, bz] = field.dims, stride = bx * 4, out = [];
       const h = solver.grid.cellSize, { min } = solver.bounds, o0 = field.offset;
       for (let z = 0; z < bz; z++) {
         const data = await core.renderer.backend.copyTextureToBuffer(field.texture, 0, 0, bx, by, z);

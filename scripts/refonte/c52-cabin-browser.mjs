@@ -83,7 +83,7 @@ try {
     // Explicit readbacks (animation stopped). Wood is RGBA32F, scalars RGBA16F.
     const readWood = () => page.evaluate(async () => {
       const core = window.__FLAME_CORE__, solver = core.solverForTools, field = solver.woodField;
-      const [bx, by, bz] = field.dims, stride = Math.ceil(bx * 16 / 256) * 256 / 4;
+      const [bx, by, bz] = field.dims, stride = bx * 4;
       const out = new Array(bx * by * bz * 4);
       for (let z = 0; z < bz; z++) {
         const raw = await core.renderer.backend.copyTextureToBuffer(field.texture, 0, 0, bx, by, z);
@@ -93,7 +93,7 @@ try {
     });
     const readScalars = (y0, height) => page.evaluate(async ({ y0, height }) => {
       const core = window.__FLAME_CORE__, solver = core.solverForTools;
-      const [nx, ny, nz] = solver.grid.dims, rows = height ?? ny, stride = Math.ceil(nx * 8 / 256) * 256 / 2;
+      const [nx, ny, nz] = solver.grid.dims, rows = height ?? ny, stride = nx * 4;
       const half = (n) => (n & 0x8000 ? -1 : 1) * ((n >> 10 & 31) === 0 ? (n & 1023) * 2 ** -24
         : (n >> 10 & 31) === 31 ? (n & 1023 ? NaN : Infinity) : (1 + (n & 1023) / 1024) * 2 ** ((n >> 10 & 31) - 15));
       const heat = new Array(nx * rows * nz), fuel = new Array(nx * rows * nz);
@@ -116,7 +116,7 @@ try {
       const half = (n) => (n & 0x8000 ? -1 : 1) * ((n >> 10 & 31) === 0 ? (n & 1023) * 2 ** -24
         : (n >> 10 & 31) === 31 ? (n & 1023 ? NaN : Infinity) : (1 + (n & 1023) / 1024) * 2 ** ((n >> 10 & 31) - 15));
       const r32 = which === 'level0' || which === 'pressure';
-      const stride = r32 ? Math.ceil(nx * 4 / 256) * 256 / 4 : Math.ceil(nx * 8 / 256) * 256 / 2;
+      const stride = r32 ? nx : nx * 4;
       const out = new Array(nx * ny * nz);
       let peak = 0, finite = true;
       for (let z = 0; z < nz; z++) {

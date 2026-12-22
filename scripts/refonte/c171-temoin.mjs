@@ -53,7 +53,7 @@ async function run(variant) {
     const core = window.__FLAME_CORE__, solver = core.solverForTools, field = solver.woodField;
     const brushes = core.recipeBrushes.map((b) => ({ id: b.id, enabled: b.enabled, fuelRate: b.fuelRate }));
     if (!field) return { field: false, brushes, time: solver.simulationTime };
-    const [bx, by, bz] = field.dims, stride = Math.ceil(bx * 16 / 256) * 256 / 4;
+    const [bx, by, bz] = field.dims, stride = bx * 4;
     let wood = 0, released = 0, burning = 0, hot = 0, charred = 0, cells = 0, thetaMax = 0, spent = 0, spentReleasing = 0;
     for (let z = 0; z < bz; z++) {
       const raw = await core.renderer.backend.copyTextureToBuffer(field.texture, 0, 0, bx, by, z);

@@ -110,7 +110,7 @@ const drive = (page, { tool, view, pilot }) => page.evaluate(({ tool, view, pilo
 const readScalars = (page, wallZ) => page.evaluate(async ({ wallZ }) => {
   const core = window.__FLAME_CORE__, solver = core.solverForTools;
   const [nx, ny, nz] = solver.grid.dims, h = solver.grid.cellSize, min = solver.bounds.min;
-  const stride = Math.ceil(nx * 8 / 256) * 256 / 2;
+  const stride = nx * 4;
   const half = (n) => (n & 0x8000 ? -1 : 1) * ((n >> 10 & 31) === 0 ? (n & 1023) * 2 ** -24
     : (n >> 10 & 31) === 31 ? (n & 1023 ? NaN : Infinity) : (1 + (n & 1023) / 1024) * 2 ** ((n >> 10 & 31) - 15));
   const carried = window.__C66__;

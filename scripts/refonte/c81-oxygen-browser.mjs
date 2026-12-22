@@ -95,7 +95,7 @@ const readFields = (page) => page.evaluate(async () => {
   const b = window.__FLAME_CORE__, s = b.solverForTools, [nx, ny, nz] = s.grid.dims;
   const half = (n) => (n & 0x8000 ? -1 : 1) * ((n >> 10 & 31) === 0 ? (n & 1023) * 2 ** -24 : (n >> 10 & 31) === 31 ? NaN : (1 + (n & 1023) / 1024) * 2 ** ((n >> 10 & 31) - 15));
   const read = async (texture) => {
-    const stride = Math.ceil(nx * 8 / 256) * 256 / 2, out = new Float32Array(nx * ny * nz * 4);
+    const stride = nx * 4, out = new Float32Array(nx * ny * nz * 4);
     for (let z = 0; z < nz; z++) {
       const raw = await b.renderer.backend.copyTextureToBuffer(texture, 0, 0, nx, ny, z);
       for (let y = 0; y < ny; y++) for (let x = 0; x < nx * 4; x++) out[x + nx * 4 * (y + ny * z)] = half(raw[y * stride + x]);

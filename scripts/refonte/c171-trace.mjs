@@ -46,7 +46,7 @@ const report = { lot: 'C171.3', browser: browser.version(), date: new Date().toI
 /** Wood field readback, split by a list of wet cell indices (box-local, x fastest). */
 const fieldState = (page, mask) => page.evaluate(async (mask) => {
   const core = window.__FLAME_CORE__, solver = core.solverForTools, field = solver.woodField;
-  const [bx, by, bz] = field.dims, stride = Math.ceil(bx * 16 / 256) * 256 / 4;
+  const [bx, by, bz] = field.dims, stride = bx * 4;
   const inMask = new Set(mask ?? []);
   const zone = { cells: 0, released: 0, theta: 0, charred: 0 }, rest = { cells: 0, released: 0, theta: 0 };
   const raw = [];

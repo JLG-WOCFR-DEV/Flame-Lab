@@ -147,7 +147,7 @@ try {
     for (let i = 0; i < 12; i++) await page.evaluate(() => { const b = window.__FLAME_CORE__; b.step(30); b.render(); });
     const sample = await page.evaluate(async () => {
       const b = window.__FLAME_CORE__, s = b.solver, [nx, ny, nz] = s.grid.dims;
-      const z = Math.floor(nz / 2), row = Math.ceil(nx * 8 / 256) * 256 / 2;
+      const z = Math.floor(nz / 2), row = nx * 4;
       const raw = await b.renderer.backend.copyTextureToBuffer(s.scalars, 0, 0, nx, ny, z);
       const velocity = await b.renderer.backend.copyTextureToBuffer(s.velocity, 0, 0, nx, ny, z);
       const { DataUtils } = await import('/node_modules/three/build/three.webgpu.js');
@@ -184,7 +184,7 @@ try {
     const b = window.__FLAME_CORE__, s = b.solver, [nx, ny, nz] = s.grid.dims;
     const body = { center: [0, 0.85, 0], halfSize: [0.32, 0.045, 0.22], angle: Math.PI / 6, velocity: [0.4, 0.1, 0.2], angularVelocity: 0.75 };
     s.setMovingObstacle(body); s.step(1 / 60);
-    const z = Math.floor(nz / 2), stride = Math.ceil(nx * 8 / 256) * 256 / 2;
+    const z = Math.floor(nz / 2), stride = nx * 4;
     const raw = await b.renderer.backend.copyTextureToBuffer(s.velocity, 0, 0, nx, ny, z);
     const { DataUtils } = await import('/node_modules/three/build/three.webgpu.js');
     const values = [];

@@ -15,6 +15,8 @@ const { values: args } = parseArgs({ options: {
   out: { type: 'string', default: 'artifacts/refonte/C176' },
   times: { type: 'string', default: '60,180,240,420' },
   'sheet-only': { type: 'boolean', default: false },
+  // The controls alone need only the 180 s row (--times 180).
+  'controls-only': { type: 'boolean', default: false },
 } });
 
 const OUT = resolve(args.out);
@@ -65,7 +67,7 @@ async function readWoodSummary(page, center = null, radius = 0.26) {
     const field = solver.woodField;
     if (!field) return null;
     const [bx, by, bz] = field.dims;
-    const stride = Math.ceil((bx * 16) / 256) * 64;
+    const stride = bx * 4;
     const h = solver.grid.cellSize;
     const { min } = solver.bounds;
     const o0 = field.offset;
@@ -224,7 +226,7 @@ try {
   const recoveryCandidates = [180, 240].filter((t) => report.times[t]);
   const recoveryTime = recoveryCandidates.sort((a, b) => report.times[b].delta20LocalReleased - report.times[a].delta20LocalReleased)[0] ?? 180;
   const recoveryTarget = report.times[recoveryTime]?.target ?? [0, 0.14, 0];
-  for (const vorticity of [2.2, 2.5, 2.8]) {
+  for (const vorticity of args['controls-only'] ? [] : [2.2, 2.5, 2.8]) {
     const w = await runWitness(recoveryTime, recoveryTarget, vorticity);
     const b = await runBellows(recoveryTime, recoveryTarget, vorticity);
     const summary = summarizePair(recoveryTime, recoveryTarget, w.start, w.states, b.states);
@@ -238,8 +240,10 @@ try {
     });
   }
 
+  // One page at a time: four side by side exhaust the GPU timestamp buffers of macOS (seen on 22/12).
+  for (const run of [
   // 4. Negative control 1: wet log before blowing at 180 s.
-  {
+  async () => {
     const sess = await openBench('buches');
     await sess.page.evaluate((s) => window.__RECIPES__.advance(s), 180);
     const target = report.times[180]?.target ?? (await readWoodSummary(sess.page)).bestTarget ?? [0, 0.14, 0];
@@ -263,10 +267,10 @@ try {
     };
     report.errors.push(...sess.errors);
     await sess.context.close();
-  }
+  },
 
   // 5. Negative control 2: cold witness (?foyer=temoin-froid) stays cold under bellows.
-  {
+  async () => {
     const sess = await openBench('temoin-froid');
     await sess.page.evaluate((s) => window.__RECIPES__.advance(s), 2);
     await sess.page.evaluate(() => {
@@ -277,10 +281,10 @@ try {
     report.negativeControls.coldWitness = cold;
     report.errors.push(...sess.errors);
     await sess.context.close();
-  }
+  },
 
   // 6. Negative control 3: blowing into empty air far from the logs at 180 s.
-  {
+  async () => {
     const target = report.times[180]?.target ?? [0, 0.14, 0];
     const sess = await openBench('buches');
     await sess.page.evaluate((s) => window.__RECIPES__.advance(s), 180);
@@ -297,10 +301,10 @@ try {
     };
     report.errors.push(...sess.errors);
     await sess.context.close();
-  }
+  },
 
   // 7. Negative control 4: recipe switch mid-blow (bois -> torche) on live clock (no installClock guard).
-  {
+  async () => {
     const sess = await openBench('buches', false);
     await sess.page.evaluate(() => {
       window.__FLAME_CORE__.setToolInput({ tool: 'souffle', active: true, point: [0, 0.14, 0], cameraForward: [0, -0.3, -1] });
@@ -312,7 +316,8 @@ try {
     report.negativeControls.midBlowSwitch = { ok: sess.errors.length === 0 && presetAfter === 'torche', presetAfter };
     report.errors.push(...sess.errors);
     await sess.context.close();
-  }
+  },
+  ]) await run();
   }
 
   // 8. Build contact sheet PNG (4 rows × 2 cols) inside an isolated blank page.

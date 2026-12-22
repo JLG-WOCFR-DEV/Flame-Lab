@@ -116,8 +116,8 @@
   --dial-surface-active: rgba(var(--fl-accent-rgb), 0.14);
   --dial-surface-subtle: rgba(255, 255, 255, 0.05);
   --dial-text-root: #f4f4f5;
-  --dial-text-section: rgba(244, 244, 245, 0.55);
-  --dial-text-label: rgba(244, 244, 245, 0.72);
+  --dial-text-section: rgba(244, 244, 245, 0.78);
+  --dial-text-label: rgba(244, 244, 245, 0.92);
   --dial-text-focus: #fff8f0;
   --dial-text-primary: rgba(244, 244, 245, 0.92);
   --dial-text-secondary: rgba(244, 244, 245, 0.55);
@@ -176,11 +176,11 @@
 
 /* Soften root panel chrome (title / collapse bubble affordance). */
 .dialkit-inline-host .dialkit-folder-title-root {
-  font-size: 0.68rem !important;
+  font-size: 0.72rem !important;
   font-weight: 650 !important;
   letter-spacing: 0.1em !important;
   text-transform: uppercase !important;
-  color: rgba(244,244,245,0.48) !important;
+  color: rgba(244,244,245,0.78) !important;
 }
 
 .dialkit-inline-host .dialkit-folder-title {
@@ -217,7 +217,9 @@
   opacity: 0.45;
 }
 
-.dialkit-inline-host .dialkit-panel-toolbar {
+/* DialKit 2 adds its own presets (« New version ») to the panel: the studio has its own. */
+.dialkit-inline-host .dialkit-panel-toolbar,
+.dialkit-inline-host .dialkit-versions-host {
   display: none !important;
 }
 
@@ -227,21 +229,18 @@
 
 .dialkit-inline-host .dialkit-labeled-control-label,
 .dialkit-inline-host .dialkit-slider-label {
-  font-size: 0.74rem !important;
+  font-size: 0.78rem !important;
 }
 
+/*
+ * DialKit 2 lays the track out as a flex row (label, then value). An offset on
+ * the label, needed by the absolute layout of 1.4, pushes it out of the track.
+ */
 .dialkit-inline-host .dialkit-slider-label {
-  /* Value lane is numeric (ch); labels ellipsis instead of colliding. */
-  right: unset;
-  inset-inline-end: 88px;
-  max-width: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex: 1 1 auto;
 }
 
 .dialkit-inline-host .dialkit-slider-value {
-  right: 6px !important;
   width: 6.5ch;
   min-width: 6.5ch;
   padding: 3px 6px 2px !important;
@@ -253,10 +252,6 @@
 
 /* Narrow inspectors still retain distinct label and value columns. */
 @media (max-width: 380px) {
-  .dialkit-inline-host .dialkit-slider-label {
-    inset-inline-end: 80px;
-  }
-
   .dialkit-inline-host .dialkit-slider-value,
   .dialkit-inline-host .dialkit-slider-input {
     width: 6ch !important;
@@ -265,7 +260,6 @@
 }
 
 .dialkit-inline-host .dialkit-slider-input {
-  right: 6px !important;
   width: 6.5ch !important;
   min-width: 6.5ch !important;
   padding: 3px 6px 2px !important;

@@ -1695,6 +1695,11 @@ select option:disabled { color: #a1a1aa; }
   transform: translateY(-50%) translateX(0);
 }
 
+/* The open tab already shows its name as the panel title; its tip would cover it. */
+.panel-category-nav [data-active='true'][data-tip]::after {
+  content: none;
+}
+
 .panel-category-body {
   display: flex;
   flex-direction: column;
@@ -2085,7 +2090,7 @@ select option:disabled { color: #a1a1aa; }
   background: rgba(255,255,255,0.03);
 }
 .control-section__toggle:hover h3 {
-  color: rgba(244,244,245,0.78);
+  color: rgba(244,244,245,0.95);
 }
 .control-section__chevron {
   flex: 0 0 auto;
@@ -2099,10 +2104,10 @@ select option:disabled { color: #a1a1aa; }
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: rgba(244,244,245,0.5);
-  font-size: 0.67rem;
+  color: rgba(244,244,245,0.8);
+  font-size: 0.7rem;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;

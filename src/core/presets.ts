@@ -297,6 +297,7 @@ export const PRESETS: readonly FlamePreset[] = [
     heatHaze: 2,
     // C77: rare, thin embers rising over the logs; born where the brushes react.
     embers: { rate: 36 },
+    flameSheets: true,
   },
   {
     id: 'torche',
@@ -334,6 +335,7 @@ export const PRESETS: readonly FlamePreset[] = [
     lightGain: 8,
     decorLight: 1,
     heatHaze: 3,
+    flameSheets: true,
   },
   {
     id: 'lance',

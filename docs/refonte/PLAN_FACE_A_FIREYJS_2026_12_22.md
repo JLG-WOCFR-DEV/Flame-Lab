@@ -40,7 +40,7 @@ Le plus gros écart, et la condition pour que nos gestes donnent envie.
 
 ### 2. Flammes en nappes · C188
 
-**Livré le 22 décembre 2026 sur le foyer expérimental, au bouton ailleurs, image à juger** ([journal](journal/C188.md)).
+**Livré le 22 décembre 2026 et retenu par l’utilisateur sur le foyer expérimental, Bois et Brasier, au bouton ailleurs** ([journal](journal/C188.md)).
 
 Une flamme réelle brille surtout sur une couche mince, là où le gaz rencontre l’air. FireyJS intègre cette couche de façon exacte entre deux échantillons du rayon ; elle reste donc nette même avec peu d’échantillons. Notre rendu colore tout le volume chaud, puis ajoute du bruit : d’où le grain.
 

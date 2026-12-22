@@ -57,7 +57,7 @@ export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabl
         <span>Fumée sculptée</span><small>Contre-jour froid, bords effilochés</small>
       </button>}
       {sheets && <button type="button" className={`cinema-look${sheets.on ? ' is-on' : ''}`} aria-pressed={sheets.on} disabled={disabled} onClick={sheets.onToggle}>
-        <span>Flammes en nappes</span><small>Essai : langues fines et nettes</small>
+        <span>Flammes en nappes</span><small>Langues fines et nettes</small>
       </button>}
       {logs && <button type="button" className={`cinema-look${logs.on ? ' is-on' : ''}`} aria-pressed={logs.on} disabled={disabled || logs.disabled} title={logs.disabled ? logs.reason : undefined} onClick={logs.onToggle}>
         <span>Bûches qui se consument</span><small>{logs.disabled && logs.reason ? logs.reason : 'Essai : du cœur aux braises, en 4 min'}</small>

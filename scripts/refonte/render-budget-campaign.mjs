@@ -76,21 +76,29 @@ async function main() {
     'lock-wait': { type: 'string', default: '1800' },
     // C125: a studio decor scene (?scene=piece with --presets bois): the decor fills the scene pass.
     scene: { type: 'string' },
+    // C181: configurable grid tier, viewport and foyer mode.
+    tier: { type: 'string', default: 'M' },
+    viewport: { type: 'string', default: '1280x900' },
+    foyer: { type: 'string' },
   } });
   const port = Number(values.port), out = values.out;
   assert.ok(Number.isInteger(port) && port >= 5200 && out, 'Usage: render-budget-campaign.mjs --port <Portly> --out <dossier>');
   const presets = values.presets.split(','), profiles = values.profiles.split(','), variants = values.variants.split(',');
   const rounds = Number(values.rounds), frames = Number(values.frames), warmFrames = Number(values.warm), lockWaitS = Number(values['lock-wait']);
+  const tier = values.tier;
+  const [vw, vh] = values.viewport.split('x').map(Number);
+  assert.ok(Number.isInteger(vw) && vw > 0 && Number.isInteger(vh) && vh > 0, 'viewport invalide');
   assert.ok(variants.every((v) => v in VARIANTS) && variants[0] === 'base');
   assert.ok(frames >= 30 && frames <= 590 && warmFrames >= 30 && rounds >= 1 && lockWaitS > 0);
   await mkdir(join(out, 'raw'), { recursive: true });
   const report = { method: 'flame-core-c83-render-budget-v2', commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
     dirty: execFileSync('git', ['status', '--porcelain', 'src'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean),
-    host: os.cpus()[0].model, cores: os.cpus().length, memoryGiB: os.totalmem() / 2 ** 30, startedAt: new Date().toISOString(), scene: values.scene ?? null,
+    host: os.cpus()[0].model, cores: os.cpus().length, memoryGiB: os.totalmem() / 2 ** 30, startedAt: new Date().toISOString(),
+    scene: values.scene ?? null, tier, viewport: [vw, vh], foyer: values.foyer ?? null, timestampStatus: 'unknown',
     protocol: { frames, warmFrames, rounds, variants, order: 'A/B then B/A',
       replay: 'resetSimulation + warm frames of exactly one step, base solver; frame loop held from the warm-up to the window and after it; field hash, window start/end steps and window parameters checked',
       held: 'profile ceiling, maxSubsteps 1, one step per frame, governor frozen', total: 'union of GPU ranges per frame (rangeTiming)',
-      viewport: '1280x900 DPR 1', headless: true }, runs: [], rejected: [] };
+      viewport: `${vw}x${vh} DPR 1`, headless: true }, runs: [], rejected: [] };
   let browser, release;
   const save = () => writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
   const stop = (signal) => { report.interrupted = signal; browser?.close().catch(() => {}).finally(() => { release?.(); save().finally(() => process.exit(130)); }); };
@@ -101,12 +109,12 @@ async function main() {
       // C126: a campaign that releases the lock between two recipes takes it back within a second.
       ...(process.env.FLAME_LOCK_POLL_MS ? { pollMs: Number(process.env.FLAME_LOCK_POLL_MS) } : {}) });
     browser = await chromium.launch({ channel: 'chrome', headless: true, args: [
-      '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-webgpu-developer-features', '--window-position=0,0', '--window-size=1280,900',
+      '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-webgpu-developer-features', '--window-position=0,0', `--window-size=${vw},${vh}`,
     ] });
     report.browser = browser.version();
     const { RENDER_PROFILES } = await import('../../src/core/renderProfiles.ts');
     for (const preset of presets) for (const profile of profiles) {
-      const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
+      const context = await browser.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
       try {
         const page = await context.newPage(), errors = [];
         page.on('pageerror', (e) => errors.push(e.message));
@@ -119,14 +127,23 @@ async function main() {
           const { saveStudioProfile } = await import('/src/app/studioProfiles.ts');
           saveStudioProfile(id, location.href);
         }, profile), 60000, `Profil ${profile} non semé en 60 s (serveur Vite ?).`);
-        await page.goto(base + '/?tier=M&preset=' + preset + (values.scene ? '&scene=' + values.scene : ''));
+        const query = new URLSearchParams({ tier, preset });
+        if (values.scene) query.set('scene', values.scene);
+        if (values.foyer) query.set('foyer', values.foyer);
+        await page.goto(`${base}/?${query.toString()}`);
         await page.bringToFront();
         await page.waitForFunction((decor) => window.__FLAME_CORE__?.isRunning && document.querySelector('.studio')?.dataset.phase === 'ready'
           && (!decor || window.__FLAME_CORE__.extraProps?.children.length > 0), Boolean(values.scene), { timeout: 240000 });
         const meta = await withTimeout(page.evaluate(installPageHarness, RENDER_PROFILES[profile].bloomScale),
           60000, `Harnais non installé en 60 s (${preset}/${profile}).`);
-        assert.equal(meta.supported, true, 'timestamp-query absent');
-        assert.deepEqual([meta.preset, meta.profile, meta.tier, meta.visibility], [preset, profile, 'M', 'visible']);
+        if (!meta.supported) {
+          report.timestampStatus = 'unavailable';
+          report.rejected.push({ preset, profile, reason: 'indisponible : timestamp-query absent' });
+          console.log(preset, profile, 'indisponible (timestamp-query absent)');
+          continue;
+        }
+        report.timestampStatus = 'available';
+        assert.deepEqual([meta.preset, meta.profile, meta.tier, meta.visibility], [preset, profile, tier, 'visible']);
         const call = (name, args) => withTimeout(page.evaluate(({ n, a }) => window.__C83__[n](a), { n: name, a: args }),
           60000 + (warmFrames + frames) * 1000, `Fenêtre ${preset}/${profile}/${name} sans réponse.`);
         // Compile every variant's pipelines once, outside any measured window.

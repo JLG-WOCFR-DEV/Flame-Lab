@@ -72,11 +72,66 @@ export function intervalStatistics(timestamps) {
   const median = (a) => a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2;
   return { count: intervals.length, elapsedMs: timestamps.at(-1) - timestamps[0], medianFps: median(rates),
     meanFps: intervals.length * 1000 / (timestamps.at(-1) - timestamps[0]),
+    p50IntervalMs: median(sorted),
     p95IntervalMs: sorted[Math.ceil(sorted.length * 0.95) - 1], p99IntervalMs: sorted[Math.ceil(sorted.length * 0.99) - 1],
-    maxIntervalMs: sorted.at(-1), over20Percent: 100 * intervals.filter((v) => v > 20).length / intervals.length };
+    maxIntervalMs: sorted.at(-1), over20Percent: 100 * intervals.filter((v) => v > 20).length / intervals.length,
+    over50Percent: 100 * intervals.filter((v) => v > 50).length / intervals.length };
 }
 
-export function summarizeStudio(raw, from = raw.rafTimestampsMs[0], to = raw.rafTimestampsMs.at(-1)) {
+function summarizeQuality(frames, minScaleFloor, minOctavesFloor) {
+  if (!frames.length) return null;
+  const median = (a) => {
+    const s = [...a].sort((x, y) => x - y);
+    return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+  };
+  const metric = (key) => {
+    const values = frames.map((f) => f[key]).filter((v) => Number.isFinite(v));
+    if (!values.length) return null;
+    return { min: Math.min(...values), median: median(values), max: Math.max(...values) };
+  };
+  const scales = frames.map((f) => f.renderScale).filter((v) => Number.isFinite(v));
+  const octaves = frames.map((f) => f.detailOctaves).filter((v) => Number.isFinite(v));
+  return {
+    renderScale: metric('renderScale'),
+    raySteps: metric('raySteps'),
+    detailOctaves: metric('detailOctaves'),
+    scaleAtOrAboveShare: (threshold) => scales.length ? scales.filter((v) => v >= threshold - 1e-9).length / scales.length : null,
+    octavesAtOrAboveShare: (threshold) => octaves.length ? octaves.filter((v) => v >= threshold).length / octaves.length : null,
+    underScaleFloorShare: minScaleFloor !== undefined && scales.length ? scales.filter((v) => v < minScaleFloor - 1e-9).length / scales.length : null,
+    underOctavesFloorShare: minOctavesFloor !== undefined && octaves.length ? octaves.filter((v) => v < minOctavesFloor).length / octaves.length : null,
+  };
+}
+
+export function evaluateProfileGoal(summary, goal = {}) {
+  const failures = [];
+  if (!summary?.valid) failures.push(`fenêtre invalide: ${(summary?.invalidReasons ?? []).join(', ') || 'inconnue'}`);
+  const stats = summary?.statistics;
+  if (goal.minFps !== undefined && !(stats?.medianFps >= goal.minFps)) {
+    failures.push(`cadence médiane ${stats?.medianFps?.toFixed(2) ?? 'n/a'} < ${goal.minFps} i/s`);
+  }
+  if (goal.maxP95Ms !== undefined && !(stats?.p95IntervalMs <= goal.maxP95Ms)) {
+    failures.push(`p95 ${stats?.p95IntervalMs?.toFixed(2) ?? 'n/a'} ms > ${goal.maxP95Ms} ms`);
+  }
+  const minSimSpeed = goal.minSimSpeed ?? 0.97;
+  if (minSimSpeed !== null && !(summary?.simSpeedRatio >= minSimSpeed)) {
+    failures.push(`vitesse simulée ${summary?.simSpeedRatio?.toFixed(3) ?? 'n/a'} < ${minSimSpeed}`);
+  }
+  if (goal.minScale !== undefined && goal.minScaleShare !== undefined) {
+    const share = summary?.effectiveQuality?.scaleAtOrAboveShare?.(goal.minScale) ?? summary?.scaleShares?.[goal.minScale] ?? null;
+    if (!(share >= goal.minScaleShare)) {
+      failures.push(`part d’images avec échelle >= ${goal.minScale}: ${share === null ? 'n/a' : (share * 100).toFixed(1) + '%'} < ${(goal.minScaleShare * 100).toFixed(1)}%`);
+    }
+  }
+  if (goal.minOctaves !== undefined && goal.minOctavesShare !== undefined) {
+    const share = summary?.effectiveQuality?.octavesAtOrAboveShare?.(goal.minOctaves) ?? summary?.octaveShares?.[goal.minOctaves] ?? null;
+    if (!(share >= goal.minOctavesShare)) {
+      failures.push(`part d’images avec octaves >= ${goal.minOctaves}: ${share === null ? 'n/a' : (share * 100).toFixed(1) + '%'} < ${(goal.minOctavesShare * 100).toFixed(1)}%`);
+    }
+  }
+  return { pass: failures.length === 0, failures };
+}
+
+export function summarizeStudio(raw, from = raw.rafTimestampsMs[0], to = raw.rafTimestampsMs.at(-1), { nested = false } = {}) {
   const timestamps = raw.rafTimestampsMs.filter((t) => t >= from && t <= to);
   const statistics = intervalStatistics(timestamps);
   const frames = raw.coreFrames.filter((f) => f.rafMs >= from && f.rafMs <= to);
@@ -88,6 +143,22 @@ export function summarizeStudio(raw, from = raw.rafTimestampsMs[0], to = raw.raf
   const skipped = timestamps.slice(1).filter((t, i) => t - timestamps[i] > 250).length;
   if (frames.length < statistics.count - skipped - 2) invalidReasons.push('Frames du cœur manquantes.');
   if (!raw.start?.running || raw.start?.paused || !raw.end?.running || raw.end?.paused) invalidReasons.push('Cœur arrêté ou en pause.');
+  const simulationSeconds = last && first ? last.simulationTime - first.simulationTime : null;
+  const simSpeedRatio = simulationSeconds !== null && statistics.elapsedMs > 0
+    ? simulationSeconds / (statistics.elapsedMs / 1000) : null;
+  const qStats = summarizeQuality(frames, raw.start?.renderParams?.renderScale, raw.start?.renderParams?.detailOctaves);
+  const effectiveQuality = qStats ? {
+    renderScale: qStats.renderScale,
+    raySteps: qStats.raySteps,
+    detailOctaves: qStats.detailOctaves,
+    underScaleFloorShare: qStats.underScaleFloorShare,
+    underOctavesFloorShare: qStats.underOctavesFloorShare,
+    scaleAtOrAboveShare: qStats.scaleAtOrAboveShare,
+    octavesAtOrAboveShare: qStats.octavesAtOrAboveShare,
+  } : null;
+  const scaleShares = qStats ? Object.fromEntries([0.5, 0.75, 0.85, 1].map((t) => [t, qStats.scaleAtOrAboveShare(t)])) : null;
+  const octaveShares = qStats ? Object.fromEntries([0, 1, 2].map((t) => [t, qStats.octavesAtOrAboveShare(t)])) : null;
+  const last20s = !nested && statistics.elapsedMs >= 25000 ? summarizeStudio(raw, to - 20000, to, { nested: true }) : null;
   return { statistics, valid: !invalidReasons.length, invalidReasons,
     meetsCriterion: !invalidReasons.length && statistics.medianFps >= 55 && statistics.p95IntervalMs <= 20,
     substeps: Object.fromEntries([0, 1, 2].map((n) => [n, frames.filter((f) => f.substeps === n).length])),
@@ -98,6 +169,9 @@ export function summarizeStudio(raw, from = raw.rafTimestampsMs[0], to = raw.raf
       const values = frames.map((f) => f[key]).filter((v) => v !== undefined);
       return [key, values.length ? [Math.min(...values), Math.max(...values)] : null];
     })) : null,
-    simulationSeconds: last && first ? last.simulationTime - first.simulationTime : null,
-    droppedSeconds: last && first ? last.droppedSeconds - first.droppedSeconds : null };
+    qualityChangeCount: Array.isArray(raw.qualityChanges) ? raw.qualityChanges.length : 0,
+    effectiveQuality, scaleShares, octaveShares,
+    simSpeedRatio, simulationSeconds,
+    droppedSeconds: last && first ? last.droppedSeconds - first.droppedSeconds : null,
+    ...(nested ? {} : { last20s }) };
 }

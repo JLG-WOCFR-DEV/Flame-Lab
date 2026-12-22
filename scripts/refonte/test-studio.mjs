@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { installStudioSampler, intervalStatistics, summarizeStudio } from './studio-measurement.mjs';
+import { evaluateProfileGoal, installStudioSampler, intervalStatistics, summarizeStudio } from './studio-measurement.mjs';
 import { acquireCampaignLock, competingFlameServers } from './flame-server-guard.mjs';
 import { spawn } from 'node:child_process';
 
@@ -36,6 +36,26 @@ assert.equal(summarizeStudio(missing).valid, false);
 const frozen = make(); frozen.coreFrames = frozen.coreFrames.map((f) => ({ ...f, simulationTime: 0 }));
 assert.equal(summarizeStudio(frozen).valid, false);
 assert.equal(summarizeStudio(make(), 2000, 7000).statistics.elapsedMs, 4992);
+// C181: slowed simulation and low forced scale fail the profile goal even at 60 fps.
+assert.equal(evaluateProfileGoal(summarizeStudio(make()), { minFps: 59, maxP95Ms: 20, minSimSpeed: 0.97 }).pass, true);
+const slowed = make();
+slowed.coreFrames = slowed.coreFrames.map((f, i) => ({ ...f, simulationTime: i / 120 }));
+const slowedSummary = summarizeStudio(slowed);
+assert.ok(slowedSummary.simSpeedRatio < 0.6 && slowedSummary.meetsCriterion === true);
+assert.equal(evaluateProfileGoal(slowedSummary, { minFps: 59, maxP95Ms: 20, minSimSpeed: 0.97 }).pass, false);
+const lowScale = make();
+lowScale.coreFrames = lowScale.coreFrames.map((f) => ({ ...f, renderScale: 0.35, detailOctaves: 0 }));
+const lowScaleSummary = summarizeStudio(lowScale);
+assert.equal(evaluateProfileGoal(lowScaleSummary, { minFps: 59, maxP95Ms: 20, minScale: 0.75, minScaleShare: 0.9, minOctaves: 2, minOctavesShare: 0.9 }).pass, false);
+const longRun = make(16);
+longRun.rafTimestampsMs = Array.from({ length: 2001 }, (_, i) => i * 16);
+longRun.coreFrames = Array.from({ length: 2001 }, (_, i) => ({ rafMs: i * 16, simulationTime: i / 60, substeps: 1,
+  droppedSeconds: 0, maxSubsteps: 1, pressureCycles: 1, renderScale: 0.85, raySteps: 128, detailOctaves: 2 }));
+const longSummary = summarizeStudio(longRun);
+assert.ok(longSummary.last20s && longSummary.last20s.statistics.elapsedMs <= 20000);
+assert.equal(longSummary.statistics.p50IntervalMs, 16);
+assert.equal(longSummary.statistics.over50Percent, 0);
+assert.equal(evaluateProfileGoal(longSummary, { minFps: 59, maxP95Ms: 20, minScale: 0.75, minScaleShare: 0.9, minOctaves: 2, minOctavesShare: 0.9 }).pass, true);
 // Competing servers are found by checkout identity, whatever the path.
 const ids = { '/a/flame': { commonDir: '/a/flame/.git', packageName: 'flame-lab' },
   '/x/lot': { commonDir: '/a/flame/.git', packageName: 'flame-lab' },

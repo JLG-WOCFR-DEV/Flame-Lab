@@ -116,6 +116,7 @@ const zero = { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0 };
 assert.deepEqual(fxEvents(zero, { ...zero, blasts: 1 }), ['blast']);
 assert.deepEqual(fxEvents(zero, { ...zero, blasts: 1, backdrafts: 1 }), ['backdraft'], 'a backdraft replaces its own blast');
 assert.deepEqual(fxEvents(zero, { blasts: 3, backdrafts: 0, ignitions: 1, powders: 1 }), ['blast', 'blast', 'blast', 'ignite']);
+assert.deepEqual(fxEvents(zero, { ...zero, logs: 1 }), ['log'], 'C176.2: a log landing');
 assert.equal(fxEvents(zero, { ...zero, blasts: 99 }).length, MAX_FX_VOICES);
 assert.deepEqual(fxEvents({ ...zero, blasts: 5 }, zero), [], 'never negative');
 assert.deepEqual(fxLevels(undefined), { trail: 0, steam: 0 });

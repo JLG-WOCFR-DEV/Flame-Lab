@@ -263,6 +263,10 @@ export class FlameSolver {
   private readonly bellowsState = uniform(new THREE.Vector4(0, 0, 0, 0));
   private readonly woodNext: THREE.Storage3DTexture | null = null;
   private readonly woodInit: THREE.Data3DTexture | null = null;
+  /** C176.2: cells of the logs that may be added, their place selector and their pass; null without a reserve. */
+  private readonly woodReserve: { readonly map: THREE.Data3DTexture; readonly base: Uint8Array; readonly slot: Node; readonly wetLogs: Node } | null = null;
+  private woodAddPass: Node = null;
+  private woodAddPending = -1;
   private readonly wetness: { readonly map: THREE.DataTexture; readonly wetness: WoodWetness } | null;
   /** CPU occupancy uploaded by setSolidMask (the solid mask itself without collapses). */
   private readonly solidSource: THREE.Data3DTexture;
@@ -421,6 +425,18 @@ export class FlameSolver {
       this.woodInit.unpackAlignment = 1;
       this.woodInit.needsUpdate = true;
       this.owned.push(this.woodInit);
+      if (box.reserve) {
+        if (box.reserve.length !== bx * by * bz * 4) throw new RangeError('Réserve de bûches incohérente.');
+        const map = new THREE.Data3DTexture(box.reserve.slice(), bx, by, bz);
+        map.name = 'core/wood-reserve';
+        map.format = THREE.RGBAFormat;
+        map.type = THREE.UnsignedByteType;
+        map.minFilter = map.magFilter = THREE.NearestFilter;
+        map.unpackAlignment = 1;
+        map.needsUpdate = true;
+        this.owned.push(map);
+        this.woodReserve = { map, base: box.occupancy.slice(), slot: uniform(new THREE.Vector4()), wetLogs: uniform(0) };
+      }
     } else this.woodField = null;
 
     if (options.collapse && box) {
@@ -446,6 +462,7 @@ export class FlameSolver {
       };
     }
 
+    if (this.woodReserve) this.woodAddPass = this.woodReservePass();
     this.woodPasses = this.woodField ? { pyrolysis: this.pyrolysisPass(), copy: this.woodCopyPass() } : null;
     this.passes = this.buildPasses();
     if (this.collapseData) {
@@ -559,6 +576,34 @@ export class FlameSolver {
     this.bellowsState.value.set(Math.max(0, softness), Math.min(1, Math.max(0, intensity)), 0, 0);
   }
 
+  /**
+   * C176.2: the log of place `slot` lands: its cells become fresh cold wood on
+   * the next step, every other cell keeps its wood, heat and char. `mask` is the
+   * new occupancy of the grid, `logs` the number of logs a water trace may wet.
+   */
+  addLog(slot: number, mask: Uint8Array, logs: number): void {
+    const reserve = this.woodReserve;
+    if (!reserve) throw new Error('Aucune place préparée pour une bûche.');
+    const occupancy = this.woodInit!.image.data as Uint8Array, places = reserve.map.image.data as Uint8Array;
+    for (let i = 0; i < occupancy.length; i += 1) if (places[i * 4 + slot] > 127) occupancy[i] = places[i * 4 + slot];
+    this.woodInit!.needsUpdate = true;
+    reserve.slot.value.set(Number(slot === 0), Number(slot === 1), Number(slot === 2), Number(slot === 3));
+    reserve.wetLogs.value = logs;
+    this.woodAddPending = slot;
+    this.setSolidMask(mask);
+  }
+
+  /** C176.2: forget the added logs (scene reset); `mask` is the occupancy of the recipe alone. */
+  removeAddedLogs(mask: Uint8Array, logs: number): void {
+    const reserve = this.woodReserve;
+    if (!reserve) return;
+    (this.woodInit!.image.data as Uint8Array).set(reserve.base);
+    this.woodInit!.needsUpdate = true;
+    reserve.wetLogs.value = logs;
+    this.woodAddPending = -1;
+    this.setSolidMask(mask);
+  }
+
   /** Zero every field on the next step (scene reset). */
   reset(): void {
     this.clearPending = true;
@@ -589,6 +634,7 @@ export class FlameSolver {
     const profile = this.profileActive ? this.profileGraphs[Number(o !== null)] : null;
     return [
       ...p.clear, ...p.solid, ...(this.collapsePasses?.tick.slice(0, 3) ?? []),
+      ...(this.woodAddPass ? [this.woodAddPass] : []),
       ...(this.woodPasses ? [this.woodPasses.pyrolysis, this.woodPasses.copy] : []), p.curl, p.advectScalars, p.maccormack,
       p.reactFromB, p.reactFromC, p.advectVelocity, p.divergence, ...p.vCycle, p.project,
       ...(o ? [o.advectScalars, o.maccormack, o.reactFromB, o.reactFromC, o.advectVelocity, o.project] : []),
@@ -647,6 +693,11 @@ export class FlameSolver {
       this.nextTick += Math.max(this.solidFuel.erosionInterval, 1e-3);
     }
     if (this.woodPasses) {
+      if (this.woodAddPending >= 0) {
+        batch[count++] = this.woodAddPass;
+        batch[count++] = this.woodPasses.copy;
+        this.woodAddPending = -1;
+      }
       batch[count++] = this.woodPasses.pyrolysis;
       batch[count++] = this.woodPasses.copy;
     }
@@ -1223,6 +1274,18 @@ export class FlameSolver {
     })().compute(bd[0] * bd[1] * bd[2]).setName('core/wood-reset');
   }
 
+  /** C176.2: fresh wood in the cells of the landing log, the others copied (addReserveLog). One storage texture. */
+  private woodReservePass(): Node {
+    const { texture, dims: bd } = this.woodField!;
+    const { map, slot } = this.woodReserve!;
+    return Fn(() => {
+      const cb = this.cell(bd);
+      const occupancy = this.load(map, cb).dot(slot);
+      const kept = this.load(texture, cb);
+      textureStore(this.woodNext!, cb, select(occupancy.greaterThan(0.5), vec4(occupancy.mul(this.solidFuelUniforms.woodLoad), 0, 0, 0), kept)).toWriteOnly();
+    })().compute(bd[0] * bd[1] * bd[2]).setName('core/wood-add');
+  }
+
   /** Heating, conduction, quench, wood release and char (stepWoodCpu). */
   private pyrolysisPass(): Node {
     const { texture, offset, dims: bd } = this.woodField!;
@@ -1262,7 +1325,7 @@ export class FlameSolver {
       // C171.3: water left on the log holds the heating back and cools (wetness m).
       const wood = prev.x;
       const p = this.worldOf(this.uvwOf(c, dims));
-      const wet = this.wetness ? wetNearest(this.wetness.map, this.wetness.wetness, p) : float(0);
+      const wet = this.wetness ? wetNearest(this.wetness.map, this.wetness.wetness, p, this.woodReserve?.wetLogs) : float(0);
       // C176.3: mirror of solidFuel.ts bellowsStoke() on hot exposed embers with reserve.
       const bellowsDist = p.sub(this.bellowsPosRadius.xyz).length();
       const bellowsFalloff = float(1).sub(smoothstep(this.bellowsPosRadius.w, this.bellowsPosRadius.w.add(this.bellowsState.x.max(1e-6)), bellowsDist));

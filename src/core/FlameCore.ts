@@ -83,7 +83,7 @@ function propModel(id: PropModelId | undefined): PropModel | undefined {
 
 type MutableMetrics = { -readonly [K in keyof FlameCoreMetrics]: FlameCoreMetrics[K] } & {
   activity: { fire: number; jet: number; soaked: number };
-  fx?: { blasts: number; backdrafts: number; ignitions: number; powders: number; trail: number; steam: number };
+  fx?: { blasts: number; backdrafts: number; ignitions: number; powders: number; logs: number; trail: number; steam: number };
   show?: ShowPosition | null;
   spells?: Readonly<SpellBookState> | null;
 };
@@ -271,6 +271,8 @@ export class FlameCore implements FlameEngine {
   private pourProbe?: THREE.Vector3;
   private pickNormal?: THREE.Vector3;
   private pickPlane?: THREE.Plane;
+  /** C176.2: meshes of the logs that may be added, in place order. */
+  private addedLogs: THREE.Mesh[] = [];
   /** C170.1: CPU copy of the drawn props for the aim, rebuilt lazily after each build. */
   private surfacePicker?: SurfacePicker;
   private sceneRevision = 0;
@@ -375,7 +377,7 @@ export class FlameCore implements FlameEngine {
     this.metrics = {
       fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0,
       dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois', quality: this.qualityState, activity: { fire: 0, jet: 0, soaked: 0 },
-      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, trail: 0, steam: 0 },
+      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, trail: 0, steam: 0 },
     };
     this.build(options.preparedRecipe?.preset ?? getPreset(options.preset ?? 'bois'), true, false, undefined, options.preparedRecipe);
 
@@ -800,6 +802,18 @@ export class FlameCore implements FlameEngine {
   /** C171.5: the variant of Bois on screen, null on the historical recipe. */
   get foyerMode(): FoyerMode | null { return this.foyerSession?.activeMode(this.preset) ?? null; }
 
+  /** C176.2: logs that can be added to the fire on screen; null when the recipe has no place for them. */
+  get logFeed(): { readonly count: number; readonly capacity: number; readonly falling: boolean; readonly lit: boolean } | null {
+    const feed = this.foyerSession?.feed;
+    return feed && feed.capacity > 0 ? { count: feed.count, capacity: feed.capacity, falling: feed.falling >= 0, lit: this.foyerSession.canLight(this.preset, this.solver.simulationTime) } : null;
+  }
+
+  /** C176.2: drop a log on the fire; it lands a third of a second later in simulated time. False when one is already falling. */
+  addLog(): boolean {
+    if (this.disposed || this.warming || this.exportRun) return false;
+    return this.foyerSession?.feed.request() ?? false;
+  }
+
   /** C171.5: variant of Bois used from the next build on (setPreset, configurePaddle); nothing changes before. */
   setFoyer(mode: FoyerMode | null): void { this.foyerSession?.setMode(mode); }
 
@@ -847,7 +861,10 @@ export class FlameCore implements FlameEngine {
     this.cancelExport('Planche annulée : la scène a été réinitialisée.');
     if (this.wetFuel) { this.wetFuel = undefined; this.solver.setWetBed(); this.syncBrushes(); }
     // C171.3/C171.4: a reset dries the logs and re-arms any preheated recipe.
+    const added = this.foyerSession?.feed.count ?? 0;
     this.foyerSession?.reset(this.preset);
+    if (added > 0) this.solver.removeAddedLogs(this.occupancyWith(0), this.preset.props.length);
+    this.placeAddedLogs();
     this.solver.reset();
     this.pyro?.reset();
     this.trail?.clear();
@@ -1486,7 +1503,10 @@ export class FlameCore implements FlameEngine {
   private surfaces(): SurfacePicker {
     if (!this.surfacePicker) {
       const { min, size } = this.solver.bounds;
-      this.surfacePicker = new SurfacePicker(this.preset.props.map((prop) => ({ solid: prop.solid, model: prop.model })),
+      this.surfacePicker = new SurfacePicker([
+        ...this.preset.props.map((prop) => ({ solid: prop.solid, model: prop.model })),
+        ...(this.preset.reserveLogs ?? []).slice(0, this.foyerSession?.feed.count ?? 0).map((solid) => ({ solid, model: 'buche' as const })),
+      ],
         { y: min.y, min: [min.x, min.y, min.z], max: [min.x + size.x, min.y + size.y, min.z + size.z] }, this.sceneRevision);
     }
     return this.surfacePicker;
@@ -1614,7 +1634,7 @@ export class FlameCore implements FlameEngine {
       ? buildCollapseLayout(grid, preset.solids, preset.collapse, { ...DEFAULT_SOLID_FUEL, ...preset.solidFuel }.woodLoad)
       : null;
     const woodBox = prepared?.fuel ? prepared.fuel.woodBox : layout ? layout.box : preset.solids.some((solid) => solid.combustible)
-      ? woodBoxOf(grid.dims, rasterizeCombustible(grid, [0, 0, 0], preset.solids))
+      ? woodBoxOf(grid.dims, rasterizeCombustible(grid, [0, 0, 0], preset.solids), preset.reserveLogs?.map((log) => rasterizeSolids(grid, [0, 0, 0], [log])))
       : null;
     const collapse = layout && preset.collapse ? { layout, groups: preset.collapse } : null;
     // C171.3: one wetness grid per C55 log of a combustible recipe (none in the catalogue).
@@ -1738,7 +1758,48 @@ export class FlameCore implements FlameEngine {
     return this.foyerSession ? this.foyerSession.recipeBrushes(this.preset) : this.preset.brushes;
   }
 
+  /** C176.2: grid occupancy of the recipe with its first `count` added logs. */
+  private occupancyWith(count: number): Uint8Array {
+    return rasterizeSolids(this.solver.grid, [0, 0, 0], [...this.preset.solids, ...(this.preset.reserveLogs ?? []).slice(0, count)]);
+  }
+
+  /** C176.2: the falling log lands on a simulated step: its cells, its obstacle and its aim appear together. */
+  private advanceLogFeed(dt: number): void {
+    const feed = this.foyerSession?.feed;
+    if (!feed || feed.capacity === 0) return;
+    const time = this.solver.simulationTime;
+    const slot = feed.step(dt, time, this.foyerSession.canLight(this.preset, time));
+    if (slot < 0) return;
+    const first = this.preset.props.length;
+    const wet = this.foyerSession.wetness;
+    if (wet) {
+      wet.wetness.clearLog(first + slot);
+      if (wet.wetness.sync()) wet.map.needsUpdate = true;
+    }
+    this.solver.addLog(slot, this.occupancyWith(feed.count), first + feed.count);
+    // C170.1: every earlier aim is stale; the next one sees the new log.
+    this.surfacePicker?.dispose();
+    this.surfacePicker = undefined;
+    this.sceneRevision += 1;
+    this.pourPlans = [];
+    this.drawnPour = undefined;
+    if (this.metrics.fx) this.metrics.fx.logs += 1;
+    if (this.punch) this.punch.shake = Math.max(this.punch.shake, 0.12);
+  }
+
+  /** C176.2: once per image, the added logs where they are (the falling one above its place). */
+  private placeAddedLogs(): void {
+    const feed = this.foyerSession?.feed;
+    if (!feed || !this.addedLogs?.length) return;
+    this.addedLogs.forEach((mesh, slot) => {
+      const falling = feed.falling === slot;
+      mesh.visible = falling || slot < feed.count;
+      mesh.position.y = mesh.userData.restY + (falling ? feed.height : 0);
+    });
+  }
+
   private advanceTools(dt: number): void {
+    this.advanceLogFeed(dt);
     const primed = this.foyerSession?.updatePriming(this.preset, this.solver.simulationTime) ?? false;
     this.foyerSession?.dry(dt);
     const scriptedAim = this.playback?.sample(dt);
@@ -1944,6 +2005,13 @@ export class FlameCore implements FlameEngine {
         this.propGroup.add(createPropMesh(prop.solid, prop.color, 0, model, logMaterial(prop.color, fall, Boolean(model), piece)));
       } else this.propGroup.add(createPropMesh(prop.solid, prop.color, prop.emissiveHeat ?? 0, propModel(prop.model)));
     }
+    // C176.2: the logs that may be added, built with the scene so no shader compiles when one falls; hidden by the first image.
+    this.addedLogs = field ? (preset.reserveLogs ?? []).map((solid, slot) => {
+      const mesh = createPropMesh(solid, '#3b2a1f', 0, propModel('buche'), logMaterial('#3b2a1f', undefined, true, preset.props.length + slot));
+      mesh.userData.restY = mesh.position.y;
+      this.propGroup.add(mesh);
+      return mesh;
+    }) : [];
     if (field && view) {
       const color = preset.props.find((prop) => prop.solid.combustible)?.color ?? '#7a5a3a';
       groups.forEach((group, index) => {
@@ -2072,6 +2140,7 @@ export class FlameCore implements FlameEngine {
 
   private renderVolume(): void {
     this.placeGuideProps();
+    this.placeAddedLogs();
     this.coalBed?.update(this.wetFuel,this.solver.simulationTime);
     if (this.runoff?.drops.length && !this.runoffMesh) {
       this.runoffMesh = createRunoffMesh();

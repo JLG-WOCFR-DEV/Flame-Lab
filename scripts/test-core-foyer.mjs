@@ -1,13 +1,14 @@
 // C171.1: « Foyer » development variants of Bois (src/core/foyer.ts), CPU only.
 import assert from 'node:assert/strict';
-import { FOYER_PREHEAT, FOYER_PRIMING, FOYER_WATER, LOGS_BURN_CURVE, burnLevel, foyerPreset, primingLevel } from '../src/core/foyer.ts';
+import { FOYER_PREHEAT, FOYER_PRIMING, FOYER_WATER, LOGS_BURN_CURVE, RESERVE_LOGS, burnLevel, foyerPreset, primingLevel } from '../src/core/foyer.ts';
 import { FoyerSession } from '../src/core/foyerSession.ts';
+import { ADDED_LOG_CURVE, LOG_DROP, LogFeed } from '../src/core/logFeed.ts';
 import { WATER_BRUSH, createToolBrushes } from '../src/core/tools.ts';
 import { requestedFoyer } from '../src/core/engine/select.ts';
 import { getPreset, PRESETS } from '../src/core/presets.ts';
 import { createGridSpec } from '../src/core/sim/gridSpec.ts';
-import { rasterizeCombustible } from '../src/core/sim/solids.ts';
-import { DEFAULT_SOLID_FUEL, charHold, heatWood, pyrolyseWood, resetWood, stepWoodCpu, woodBoxOf } from '../src/core/sim/solidFuel.ts';
+import { rasterizeCombustible, rasterizeSolids } from '../src/core/sim/solids.ts';
+import { DEFAULT_SOLID_FUEL, MAX_RESERVE_LOGS, addReserveLog, charHold, heatWood, pyrolyseWood, resetWood, stepWoodCpu, woodBoxOf } from '../src/core/sim/solidFuel.ts';
 import { WET, WET_WIDTH, WoodWetness, logFrame, texelSurface, wetCoord } from '../src/core/sim/woodWetness.ts';
 
 const checks = [];
@@ -214,7 +215,7 @@ for (const log of [0, 1, 2]) {
 assert.equal(buches.burnCurve, LOGS_BURN_CURVE); assert.equal(temoin.burnCurve, undefined); assert.equal(bois.burnCurve, undefined);
 for (const [time, level] of LOGS_BURN_CURVE) assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, time) - level) < 1e-12);
 assert.equal(burnLevel(LOGS_BURN_CURVE, -1), LOGS_BURN_CURVE[0][1]); assert.equal(burnLevel(LOGS_BURN_CURVE, 1e6), 0);
-assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, 150) - (0.82 + 0.23) / 2) < 1e-12);
+assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, 165) - (0.36 + 0.23) / 2) < 1e-12);
 checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée par la seule bûche visée, même au croisement');
 
 // 14. C185a characterization: FoyerSession lifecycle, priming timeline, crossing water isolation, reset, scene switch & idempotent dispose.
@@ -309,6 +310,89 @@ checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée
   session.reset(preset);
   assert.equal(session.bellowsBoostActivity, 0);
   checks.push('FoyerSession (C185a) : instants 8/60/180/240/420 s, isolation eau au croisement, reset, bascule torche et dispose idempotent ; enveloppe souffle C176.3');
+}
+
+// 15. C176.2: adding a log. The places touch the hearth without sharing its wood; only the cells of the new log change.
+{
+  assert.equal(bois.reserveLogs, undefined); assert.equal(temoin.reserveLogs, undefined);
+  assert.equal(buches.reserveLogs, RESERVE_LOGS);
+  assert.ok(RESERVE_LOGS.length <= MAX_RESERVE_LOGS);
+  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  const gap = (m, n) => {
+    let best = Infinity;
+    for (let i = 0; i <= 200; i += 1) for (let j = 0; j <= 200; j += 1) best = Math.min(best, Math.hypot(...mix(m.a, m.b, i / 200).map((v, k) => v - mix(n.a, n.b, j / 200)[k])));
+    return best - m.radius - n.radius;
+  };
+  const half = createGridSpec('M', buches.worldHeight, buches.aspect);
+  RESERVE_LOGS.forEach((log, slot) => {
+    const gaps = [...buches.solids, ...RESERVE_LOGS.slice(0, slot)].map((other) => gap(log, other));
+    assert.ok(Math.min(...gaps) > -0.004, `place ${slot} : écorces au plus en contact (${gaps.map((g) => g.toFixed(3))})`);
+    assert.ok(Math.min(...gaps) < 0.02, `place ${slot} : posée contre une autre bûche`);
+    for (const end of [log.a, log.b]) assert.ok(end[1] - log.radius >= 0 && Math.abs(end[0]) + log.radius < 0.45 && Math.abs(end[2]) + log.radius < 0.45, `place ${slot} dans le domaine`);
+  });
+
+  const occupied = rasterizeCombustible(half, [0, 0, 0], buches.solids);
+  const places = RESERVE_LOGS.map((log) => rasterizeSolids(half, [0, 0, 0], [log]));
+  const box = woodBoxOf(half.dims, occupied, places);
+  const plain = woodBoxOf(half.dims, occupied);
+  assert.equal(plain.reserve, undefined, 'sans réserve : aucune texture de plus');
+  assert.equal(box.reserve.length, box.occupancy.length * 4);
+  assert.equal(box.occupancy.reduce((n, v) => n + (v > 127), 0), plain.occupancy.reduce((n, v) => n + (v > 127), 0), 'même bois de départ');
+  assert.throws(() => woodBoxOf(half.dims, occupied, Array(5).fill(places[0])), RangeError);
+  assert.throws(() => woodBoxOf(half.dims, occupied, [new Uint8Array(3)]), RangeError);
+  const params = { ...DEFAULT_SOLID_FUEL, ...buches.solidFuel };
+  const cells = box.occupancy.length;
+  const wood = Float32Array.from({ length: cells * 4 }, (_, i) => (i * 7919 % 101) / 101);
+  const kept = wood.slice(), occupancy = box.occupancy.slice();
+  const added = addReserveLog(box, 0, params, wood, occupancy);
+  let changed = 0;
+  for (let i = 0; i < cells; i += 1) {
+    const mine = box.reserve[i * 4] > 127;
+    if (mine) {
+      changed += 1;
+      assert.ok(box.occupancy[i] <= 127, 'aucune cellule prise à une autre bûche');
+      assert.deepEqual([...wood.subarray(i * 4, i * 4 + 4)], [Math.fround(box.reserve[i * 4] / 255 * params.woodLoad), 0, 0, 0], 'bois neuf et froid');
+    } else for (let k = 0; k < 4; k += 1) assert.equal(wood[i * 4 + k], kept[i * 4 + k], 'bois, chaleur et charbon des autres intacts');
+  }
+  assert.ok(added > 0 && added === changed);
+  assert.equal(addReserveLog(plain, 0, params, wood, occupancy), 0);
+
+  // The feed: one log in the air at a time, simulated time only, oldest place first once full.
+  const dt = 1 / 60, feed = new LogFeed(2);
+  const drop = (time) => { assert.equal(feed.request(), true); assert.equal(feed.request(), false, 'une seule bûche en l’air'); assert.equal(feed.height, LOG_DROP.height); let slot = -1, steps = 0; while (slot < 0) { slot = feed.step(dt, time); steps += 1; assert.ok(steps < 60); } assert.equal(steps, Math.ceil(LOG_DROP.seconds / dt - 1e-9)); return slot; };
+  assert.equal(feed.step(dt, 0), -1);
+  assert.deepEqual([drop(10), feed.count, drop(20), feed.count, drop(30), feed.count], [0, 1, 1, 2, 0, 2]);
+  assert.deepEqual([...feed.landings()], [30, 20]);
+  assert.deepEqual([feed.falling, feed.height], [-1, 0]);
+  feed.request(); feed.reset();
+  assert.deepEqual([feed.count, feed.falling, feed.landings().length], [0, -1, 0]);
+  assert.equal(new LogFeed(0).request(), false);
+  assert.throws(() => new LogFeed(-1), RangeError);
+
+  // A fresh log takes a dry place; the trace of the others stays; a place still empty never takes a trace.
+  const logs = [...buches.solids, ...RESERVE_LOGS];
+  const wet = new WoodWetness(logs.map((solid, piece) => ({ piece, frame: logFrame(solid) })));
+  for (const log of [0, 3]) { const { point, normal } = texelSurface(wet.frames[log], WET.rings + 3, 4); wet.deposit(log, point, normal, 1, 0.1, 0.5); }
+  const sums = () => logs.map((_, k) => { let sum = 0; wet.values.forEach((v, i) => { if (Math.floor(i % wet.width / WET_WIDTH) === k) sum += v; }); return sum; });
+  const wetBefore = sums(); assert.ok(wetBefore[0] > 0 && wetBefore[3] > 0);
+  wet.clearLog(3);
+  assert.deepEqual(sums(), wetBefore.map((sum, k) => (k === 3 ? 0 : sum)));
+  const inside = mix(RESERVE_LOGS[0].a, RESERVE_LOGS[0].b, 0.5);
+  assert.equal(wet.nearest(inside), 3); assert.ok(wet.nearest(inside, 3) < 3);
+
+  // Estimated strength: nothing before the landing, back to nothing at the end.
+  assert.equal(ADDED_LOG_CURVE[0][1], 0); assert.equal(ADDED_LOG_CURVE.at(-1)[1], 0);
+  const session = new FoyerSession('buches', dt, () => ({ needsUpdate: false, dispose() {} }));
+  assert.equal(session.configureForBuild(buches, true).wetness.pieces.length, 5, 'une trace d’eau par bûche, réserve comprise');
+  const level = (time) => session.estimateFireActivity(buches, time, 0, 0, 0);
+  const land = (time) => { session.feed.request(); while (session.feed.step(dt, time, session.canLight(buches, time)) < 0); };
+  assert.deepEqual([180, 240].map((time) => session.canLight(buches, time)), [true, false], 'prend à 180 s, plus à 240 s (mesuré)');
+  land(240); assert.equal(level(285), burnLevel(LOGS_BURN_CURVE, 285), 'une bûche froide ne compte pas');
+  session.reset(buches); assert.equal(session.feed.count, 0);
+  land(180); assert.ok(Math.abs(level(225) - burnLevel(LOGS_BURN_CURVE, 225) - 0.29) < 1e-12);
+  assert.equal(session.canLight(buches, 260), true, 'la bûche ajoutée entretient le foyer');
+  assert.equal(session.canLight(bois, 0), false);
+  checks.push(`ajout d’une bûche : ${RESERVE_LOGS.length} places au contact, ${added} cellules neuves et froides, toutes les autres intactes ; une en l’air à la fois, la plus ancienne remplacée`);
 }
 
 for (const check of checks) console.log(`✓ ${check}`);

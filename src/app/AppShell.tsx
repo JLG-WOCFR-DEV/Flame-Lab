@@ -17,7 +17,7 @@ import { PreparationPreview } from './PreparationPreview.tsx';
 import { PaddlePanel } from './PaddlePanel.tsx';
 import { WetFireNotice } from './WetFireNotice.tsx';
 import { FieldLegend, FieldViews } from './FieldViews.tsx';
-import { PyroPanel, useDetonateKey } from './PyroPanel.tsx';
+import { PyroPanel, useActionKey } from './PyroPanel.tsx';
 import { WIDE_FLOOR_STEP, WorkshopPanel, workshopFloor } from './WorkshopPanel.tsx';
 import { AmbiencePanel } from './AmbiencePanel.tsx';
 import type { AmbienceId, WeatherId } from '../core/render/ambience.ts';
@@ -63,7 +63,13 @@ export function AppShell() {
   const core = coreRef.current;
   // A rebuilt engine starts on the studio décor: replay the chosen ambience and weather.
   useEffect(() => { if (ready) { core?.setAmbience?.(ambience); core?.setWeather?.(weather); core?.setCinemaLook?.(cinemaLook); core?.setSmokeLook?.(smokeChoice); } }, [core, ready]); // eslint-disable-line react-hooks/exhaustive-deps
-  useDetonateKey(ready && shortcutsEnabled && capabilities.pyro.state !== 'unavailable' && Boolean(core?.detonate), detonate);
+  // C176.2: a log on the burning hearth; the core ignores it while another one is falling. On a hearth
+  // too cold to light it, the same button starts the fire again.
+  const canAddLog = ready && Boolean(core?.logFeed) && capabilities.buches.state === 'available';
+  const relight = core?.logFeed?.lit === false;
+  const addLog = () => { if (!canAddLog) return; if (coreRef.current?.logFeed?.lit === false) coreRef.current.resetSimulation(); else coreRef.current?.addLog?.(); };
+  useActionKey('b', canAddLog && shortcutsEnabled, addLog);
+  useActionKey('x', ready && shortcutsEnabled && capabilities.pyro.state !== 'unavailable' && Boolean(core?.detonate), detonate);
   useEffect(() => { if (ready) core?.setDebugField?.(field, fieldScale); }, [core, ready, field, fieldScale]);
   const effectiveWind = core?.effectiveWind ?? core?.flow.wind;
   const paddleAvailable = capabilities.palette.state !== 'unavailable' && Boolean(core?.configurePaddle);
@@ -185,6 +191,7 @@ export function AppShell() {
       <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} exportMount={exportMount}
         history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} capabilities={capabilities} onExportingChange={setExporting} />
       {presetId === 'explosion' && ready && <button type="button" className="detonate-cta" aria-keyshortcuts="X" disabled={capabilities.pyro.state === 'unavailable'} title={capabilities.pyro.reason} onClick={detonate}>Détoner <kbd>X</kbd></button>}
+      {ready && core?.logFeed && <button type="button" className="detonate-cta" aria-keyshortcuts="B" disabled={!canAddLog} title={capabilities.buches.reason} onClick={addLog}>{relight ? 'Rallumer le feu' : 'Ajouter une bûche'} <kbd>B</kbd></button>}
       {ready && typeof core?.paperSheets === 'number' && <button type="button" className="detonate-cta" disabled={capabilities.papier.state === 'unavailable'} title={capabilities.papier.reason} onClick={() => { if (capabilities.papier.state === 'unavailable') { if (capabilities.papier.reason) setToolNotice(capabilities.papier.reason); return; } coreRef.current?.throwPaper?.(); }}>Jeter une feuille</button>}
       <div className="bottom-row" data-framing-anchor>
         <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson} spectacle={spectacle}

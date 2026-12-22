@@ -134,7 +134,7 @@ export interface FlameCoreMetrics {
    * (detonations, backdrafts, trail ignitions, powders) and two levels (puddles
    * burning, steam 0–1 from rain or snow on the fire).
    */
-  readonly fx?: Readonly<{ blasts: number; backdrafts: number; ignitions: number; powders: number; trail: number; steam: number }>;
+  readonly fx?: Readonly<{ blasts: number; backdrafts: number; ignitions: number; powders: number; logs?: number; trail: number; steam: number }>;
   /** C62 score position; null without a score, absent on the wasm engine. */
   readonly show?: Readonly<ShowPosition> | null;
   /** C66 carried flamethrower (live, borrowed); null outside first-person recipes, absent on wasm. */
@@ -297,6 +297,9 @@ export interface FlameEngine {
   /** C171.5 (TSL engine): the variant of Bois on screen, and the one to use from the next build on. */
   readonly foyerMode?: FoyerMode | null;
   setFoyer?(mode: FoyerMode | null): void;
+  /** C176.2 (TSL engine): places for logs added to the fire on screen (null: none), and the drop of one log. */
+  readonly logFeed?: { readonly count: number; readonly capacity: number; readonly falling: boolean; readonly lit: boolean } | null;
+  addLog?(): boolean;
   /** C178 (TSL engine): whether the smoke is sculpted (render/smokeLook.ts), and the hot switch. */
   readonly smokeLook?: boolean;
   setSmokeLook?(choice: boolean | null): void;

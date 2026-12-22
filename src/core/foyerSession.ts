@@ -5,6 +5,7 @@
  */
 import type * as THREE from 'three';
 import { FOYER_WATER, burnLevel, foyerPreset, primingLevel, type FoyerMode } from './foyer.ts';
+import { ADDED_LOG_CURVE, LOG_LIGHTS_ABOVE, LogFeed } from './logFeed.ts';
 import type { FlamePreset } from './presets.ts';
 import { createWetnessTexture } from './render/woodWetnessNode.ts';
 import type { FlameBrush } from './sim/emitters.ts';
@@ -27,6 +28,8 @@ export class FoyerSession {
   private _preheatSteps = 0;
   private wetnessState?: WetnessState;
   private bellowsActivity = 0;
+  /** C176.2: places of the logs added while the fire burns (none outside the three-log variants). */
+  private _feed = new LogFeed(0);
   private readonly dt: number;
   private readonly createMap: (wetness: WoodWetness) => THREE.DataTexture;
 
@@ -56,6 +59,10 @@ export class FoyerSession {
     return this._preheatSteps;
   }
 
+  get feed(): LogFeed {
+    return this._feed;
+  }
+
   get wetness(): WetnessState | undefined {
     return this.wetnessState;
   }
@@ -74,8 +81,10 @@ export class FoyerSession {
     this.bellowsActivity = 0;
     this.armPreheat(preset);
     this.dispose();
+    const reserve = hasWoodBox ? preset.reserveLogs ?? [] : [];
+    this._feed = new LogFeed(reserve.length);
     const wetLogs = hasWoodBox
-      ? preset.props.flatMap((prop, piece) =>
+      ? [...preset.props, ...reserve.map((solid) => ({ solid, model: 'buche' as const }))].flatMap((prop, piece) =>
         prop.model === 'buche' && prop.solid.combustible && prop.solid.shape === 'capsule'
           ? [{ piece, frame: logFrame(prop.solid) }]
           : [])
@@ -165,12 +174,25 @@ export class FoyerSession {
     rest: number,
   ): number {
     const curve = preset.burnCurve;
-    if (curve) return Math.min(2, burnLevel(curve, simulationTime) + this.bellowsActivity * 0.5 + (tools > 0 ? 1 : 0));
+    if (curve) return Math.min(2, burnLevel(curve, simulationTime) + this.addedActivity(simulationTime) + this.bellowsActivity * 0.5 + (tools > 0 ? 1 : 0));
     if (rest > 0) return Math.min(2, (burning + tools) / rest);
     return Math.min(2, tools > 0 ? 1 : 0);
   }
 
+  /** C176.2: the hearth is still hot enough to light a fresh log (estimate, no readback). */
+  canLight(preset: FlamePreset, simulationTime: number): boolean {
+    return preset.burnCurve ? burnLevel(preset.burnCurve, simulationTime) + this.addedActivity(simulationTime) >= LOG_LIGHTS_ABOVE : false;
+  }
+
+  /** C176.2: estimated share of the added logs, each after its own landing. */
+  private addedActivity(simulationTime: number): number {
+    let sum = 0;
+    for (const landed of this._feed.landings()) sum += burnLevel(ADDED_LOG_CURVE, simulationTime - landed);
+    return sum;
+  }
+
   reset(preset: FlamePreset): void {
+    this._feed.reset();
     if (this.wetnessState) {
       this.wetnessState.wetness.clear();
       this.wetnessState.map.needsUpdate = true;

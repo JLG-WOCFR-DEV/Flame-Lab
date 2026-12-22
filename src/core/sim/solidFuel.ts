@@ -193,19 +193,29 @@ export interface WoodBox {
   readonly dims: readonly [number, number, number];
   /** Combustible occupancy of the box cells (x fastest), 0…255. */
   readonly occupancy: Uint8Array;
+  /** C176.2: RGBA8 occupancy of up to four logs that may be added later, one per channel (0: not theirs). */
+  readonly reserve?: Uint8Array;
 }
+
+/** C176.2: places a wood box can prepare (one channel of the reserve texture each). */
+export const MAX_RESERVE_LOGS = 4;
 
 /**
  * Bounding box of the combustible cells (occupancy > half, the solver's solid
  * threshold), grown by one cell and clamped to the grid. Null without wood.
+ * C176.2: `reserve` holds the occupancy of logs that may be added later; the
+ * box covers them too. A cell belongs to the first log that covers it, so
+ * adding one never rewrites the wood, the char or the heat of another.
  */
-export function woodBoxOf(gridDims: readonly [number, number, number], combustible: Uint8Array): WoodBox | null {
+export function woodBoxOf(gridDims: readonly [number, number, number], combustible: Uint8Array, reserve: readonly Uint8Array[] = []): WoodBox | null {
   const [nx, ny, nz] = gridDims;
   if (combustible.length !== nx * ny * nz) throw new RangeError(`Occupation combustible : ${combustible.length} valeurs pour ${nx * ny * nz} cellules.`);
+  if (reserve.length > MAX_RESERVE_LOGS || reserve.some((log) => log.length !== combustible.length)) throw new RangeError('Réserve de bûches invalide.');
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-1, -1, -1];
   for (let z = 0; z < nz; z += 1) for (let y = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1) {
-    if (combustible[x + nx * (y + ny * z)] <= 127) continue;
+    const cell = x + nx * (y + ny * z);
+    if (combustible[cell] <= 127 && !reserve.some((log) => log[cell] > 127)) continue;
     lo[0] = Math.min(lo[0], x); lo[1] = Math.min(lo[1], y); lo[2] = Math.min(lo[2], z);
     hi[0] = Math.max(hi[0], x); hi[1] = Math.max(hi[1], y); hi[2] = Math.max(hi[2], z);
   }
@@ -217,7 +227,34 @@ export function woodBoxOf(gridDims: readonly [number, number, number], combustib
   for (let z = 0; z < dims[2]; z += 1) for (let y = 0; y < dims[1]; y += 1) for (let x = 0; x < dims[0]; x += 1) {
     occupancy[x + dims[0] * (y + dims[1] * z)] = combustible[(x + offset[0]) + nx * ((y + offset[1]) + ny * (z + offset[2]))];
   }
-  return { offset, dims, occupancy };
+  if (reserve.length === 0) return { offset, dims, occupancy };
+  const added = new Uint8Array(occupancy.length * 4);
+  for (let z = 0; z < dims[2]; z += 1) for (let y = 0; y < dims[1]; y += 1) for (let x = 0; x < dims[0]; x += 1) {
+    const i = x + dims[0] * (y + dims[1] * z);
+    if (occupancy[i] > 127) continue;
+    const cell = (x + offset[0]) + nx * ((y + offset[1]) + ny * (z + offset[2]));
+    const owner = reserve.findIndex((log) => log[cell] > 127);
+    if (owner >= 0) added[i * 4 + owner] = reserve[owner][cell];
+  }
+  return { offset, dims, occupancy, reserve: added };
+}
+
+/**
+ * C176.2: `core/wood-add` mirror. The cells of place `slot` become fresh cold
+ * wood, every other cell is left as it is; `occupancy` gains them.
+ */
+export function addReserveLog(box: WoodBox, slot: number, params: SolidFuelParams, wood: Float32Array, occupancy: Uint8Array): number {
+  let cells = 0;
+  if (!box.reserve) return cells;
+  for (let i = 0; i < occupancy.length; i += 1) {
+    const value = box.reserve[i * 4 + slot];
+    if (value <= 127) continue;
+    occupancy[i] = value;
+    wood.fill(0, i * 4, i * 4 + 4);
+    wood[i * 4] = value / 255 * params.woodLoad;
+    cells += 1;
+  }
+  return cells;
 }
 
 // --- Small-domain CPU mirror ------------------------------------------------------

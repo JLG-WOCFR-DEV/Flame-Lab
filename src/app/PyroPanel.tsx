@@ -32,16 +32,16 @@ export function PyroPanel({ open, onClose, onDetonate, onPowder, disabled }: {
   </section>;
 }
 
-/** X detonates (when the studio shortcuts are on and focus is not in a field). */
-export function useDetonateKey(enabled: boolean, onDetonate: () => void): void {
-  const fire = useEffectEvent(onDetonate);
+/** One letter fires a scene action (when the studio shortcuts are on and focus is not in a field): X detonates, B adds a log. */
+export function useActionKey(letter: string, enabled: boolean, onAction: () => void): void {
+  const fire = useEffectEvent(onAction);
   useEffect(() => {
     if (!enabled) return;
     const key = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (target && (target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName))) return;
-      if (event.key === 'x' || event.key === 'X') { event.preventDefault(); fire(); }
+      if (event.key.toLowerCase() === letter) { event.preventDefault(); fire(); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);

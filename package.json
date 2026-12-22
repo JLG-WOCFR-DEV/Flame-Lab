@@ -32,6 +32,8 @@
     "c171:progression:browser": "node scripts/refonte/c171-progression.mjs",
     "c171:buches:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c171-buches.mjs",
     "c176:souffle:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c176-souffle.mjs",
+    "c176:studio:browser": "node scripts/refonte/c176-studio.mjs",
+    "c176:buchette:browser": "node scripts/refonte/c176-buchette.mjs",
     "c171:studio:browser": "node scripts/refonte/c171-studio.mjs",
     "c171:resolution": "node --disable-warning=ExperimentalWarning scripts/refonte/c171-resolution.mjs",
     "c141b:bellows": "node scripts/refonte/c141b-bellows.mjs",

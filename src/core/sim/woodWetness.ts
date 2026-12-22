@@ -180,6 +180,11 @@ export class WoodWetness {
     this.sync();
   }
 
+  /** C176.2: dry one log (a fresh one takes its place). */
+  clearLog(log: number): void {
+    for (let j = 0; j < this.height; j += 1) this.values.fill(0, j * this.width + log * WET_WIDTH, j * this.width + (log + 1) * WET_WIDTH);
+  }
+
   /** Refresh the 8-bit copy; true (and a new revision) only when a byte changed. */
   sync(): boolean {
     let changed = false;
@@ -210,10 +215,11 @@ export class WoodWetness {
     return (at(i0, j0) * (1 - fx) + at(i0 + 1, j0) * fx) * (1 - fy) + (at(i0, j0 + 1) * (1 - fx) + at(i0 + 1, j0 + 1) * fx) * fy;
   }
 
-  /** Index of the log whose surface is nearest to `p` (capsule distance), the one whose wetness applies there. */
-  nearest(p: Vec3): number {
+  /** Index of the log whose surface is nearest to `p` (capsule distance), the one whose wetness applies there (C176.2: among the first `count`). */
+  nearest(p: Vec3, count = this.frames.length): number {
     let best = 0, distance = Infinity;
     this.frames.forEach((frame, log) => {
+      if (log >= count) return;
       const d = sub(p, frame.mid);
       const x = Math.min(frame.half, Math.max(-frame.half, dot(d, frame.axis)));
       const r = sub(d, scale(frame.axis, x));

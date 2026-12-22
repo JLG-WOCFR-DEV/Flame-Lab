@@ -49,8 +49,18 @@ export const FOYER_WATER = { quenchScale: 0.35 } as const;
 /** Priming: full for `hold` simulated seconds, then gone after `fade` more. */
 export const FOYER_PRIMING = { id: 'amorce', hold: 8, fade: 3 } as const;
 
-/** C171.5: release of the three logs over their peak (journal C171), grid M: 20, 45, 60, 120, 180, 240 and 300 s were measured. */
-export const LOGS_BURN_CURVE = [[0, 0.9], [11, 0.7], [20, 0.75], [45, 0.92], [60, 1], [120, 0.82], [180, 0.23], [240, 0.06], [300, 0]] as const;
+/**
+ * C176.2: places of the logs added to the three of Bois, leaning on their
+ * crossing, one from the left, one from the back. Each rests against the others
+ * without sharing their wood (barks touch at most), checked in scripts/test-core-foyer.mjs.
+ */
+export const RESERVE_LOGS: readonly SolidShape[] = [
+  { shape: 'capsule', a: [-0.366, 0.055, 0.056], b: [0.054, 0.357, -0.045], radius: 0.052, combustible: true },
+  { shape: 'capsule', a: [0.224, 0.069, -0.273], b: [0.032, 0.329, 0.113], radius: 0.052, combustible: true },
+];
+
+/** C171.5: release of the three logs over their peak (journal C171), grid M, every point from 20 s on measured (readback fixed in C176.2). */
+export const LOGS_BURN_CURVE = [[0, 0.9], [11, 0.7], [20, 0.75], [45, 0.93], [60, 1], [90, 0.94], [120, 0.83], [150, 0.36], [180, 0.23], [240, 0.06], [300, 0]] as const;
 
 /** Linear reading of a burn curve at simulated time `time` (held before its first and after its last point). */
 export function burnLevel(curve: readonly (readonly [number, number])[], time: number): number {
@@ -116,6 +126,7 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     burnCurve: LOGS_BURN_CURVE,
     ...(preheated ? { preheat: FOYER_PREHEAT } : {}),
     solids,
+    reserveLogs: RESERVE_LOGS,
     props: solids.map((solid) => ({ solid, color: '#3b2a1f', model: 'buche' as const })),
     solidFuel: { conduction: 3e-5, heatUpRate: 0.8, pyrolysisRate: 0.008, fuelYield: 1000, charCooling: 0.05, bellowsBoost: 1.4, bellowsMinTheta: 0.28, bellowsPyrolysisGain: 0.8 },
   };

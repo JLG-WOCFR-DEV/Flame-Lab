@@ -58,12 +58,16 @@ function gapTo(frame: LogFrame, p: Node): Node {
   return length(vec2(length(vec2(rx, ry)), abs(rz))).sub(frame.radius);
 }
 
-/** Wetness at a world point inside the wood: the log whose surface is nearest decides (`nearest`). */
-export function wetNearest(map: THREE.DataTexture, wetness: WoodWetness, p: Node): Node {
+/**
+ * Wetness at a world point inside the wood: the log whose surface is nearest decides (`nearest`).
+ * C176.2: with `count` (uniform), the logs from that index on are not in the fire yet.
+ */
+export function wetNearest(map: THREE.DataTexture, wetness: WoodWetness, p: Node, count?: Node): Node {
   let value: Node = wetAt(map, wetness, 0, p);
   let gap: Node = gapTo(wetness.frames[0], p);
   for (let log = 1; log < wetness.frames.length; log += 1) {
-    const g = gapTo(wetness.frames[log], p);
+    const gapHere = gapTo(wetness.frames[log], p);
+    const g = count ? gapHere.add(select(count.greaterThan(log), float(0), float(1e3))) : gapHere;
     const closer = g.lessThan(gap);
     value = select(closer, wetAt(map, wetness, log, p), value);
     gap = min(g, gap);

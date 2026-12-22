@@ -17,6 +17,7 @@ import { compareFingerprints } from './refonte/c127-recipes-identity.mjs';
 import { sameMarch } from './refonte/c127-march-shader.mjs';
 import { uniform } from 'three/tsl';
 import { OPENNESS_PATHS, OPENNESS_SAMPLES, SHOULDER_KNEE, SMOKE_LOOK, TEAR_FREQUENCY, rimColour, rimDirection, scatterAlbedo, shoulderColour, skyOpenness, smokeCoolness, tearFactor, tearPhase } from '../src/core/render/smokeLook.ts';
+import { FLAME_SHEETS, sheetEmission, sheetMean, sheetsSuit } from '../src/core/render/flameSheets.ts';
 import { DETAIL_FLOW_MAX_SPEED, DETAIL_FLOW_PERIOD, blendFlowDetail, flowDetailWithFineOctave, clampFlowVelocity, detailFlowCoordinate, detailFlowOffset, detailFlowPhases } from '../src/core/render/detailFlow.ts';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
   blackbodyLutCoordinate, combineDetailOctaves, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint,
@@ -2207,6 +2208,52 @@ test('C178: openness, scattering tone and shoulder: bounds, neutral values, cons
     const [r, g, b] = shoulderColour([k, k * 0.5, k * 0.1], SMOKE_LOOK.shoulder);
     assert.ok(r > last && r <= k); last = r; assert.ok(Math.abs(g / r - 0.5) < 1e-12 && Math.abs(b / r - 0.1) < 1e-12);
   }
+});
+
+test('C188: a skin thinner than the step is averaged exactly, whatever the steps', () => {
+  const { heat, width } = FLAME_SHEETS;
+  for (const [h0, h1] of [[0, 2], [2, 0], [0.7, 0.9], [0.8, 0.8001], [0.78, 0.79], [0, 0.1], [3, 3]]) {
+    let sum = 0; const n = 20000;
+    for (let i = 0; i < n; i += 1) sum += Math.exp(-(((h0 + (h1 - h0) * (i + 0.5) / n - heat) / width) ** 2));
+    assert.ok(Math.abs(sheetMean(h0, h1, heat, width) - sum / n) < 6e-3, `${h0} → ${h1}`);
+    assert.ok(Math.abs(sheetMean(h0, h1, heat, width) - sheetMean(h1, h0, heat, width)) < 1e-12, 'même peau dans les deux sens');
+  }
+  // A skin of one centimetre crossed by steps of three: where the samples fall hardly matters, unlike a plain read.
+  const front = (x) => 2 * Math.min(1, Math.max(0, x / 0.05)), ds = 0.03;
+  const across = (shift, read) => {
+    let total = 0, before = 0;
+    for (let x = -0.1 + shift * ds; x < 0.2; x += ds) { const h = front(x); total += read(before, h) * ds; before = h; }
+    return total;
+  };
+  const swing = (read) => { const v = Array.from({ length: 10 }, (_, i) => across(i / 10, read)); return (Math.max(...v) - Math.min(...v)) / Math.max(...v); };
+  const plain = swing((_, h) => Math.exp(-(((h - heat) / width) ** 2))), averaged = swing((a, b) => sheetMean(a, b, heat, width));
+  assert.ok(plain > 0.9 && averaged < 0.5 * plain, `${averaged} contre ${plain}`);
+  assert.equal(sheetEmission(0.8, 0.8, 0, 0), 0, 'sans suie, pas de lumière : le pied bleu reste bleu');
+  assert.ok(sheetEmission(0.8, 0.8, 1, 1) < 0.01 * sheetEmission(0.8, 0.8, 1, 0), 'le gaz non brûlé contre le bois reste sombre');
+  assert.equal(sheetEmission(0.8, 0.8, 1, 0), FLAME_SHEETS.strength / (1 + FLAME_SHEETS.soot));
+  assert.deepEqual(['bougie', 'chalumeau', 'bois', 'torche', 'brasier'].map((id) => sheetsSuit({ id })), [false, false, true, true, true]);
+});
+
+test('C188: the sheets are uniforms only; an export keeps its own', () => {
+  const volume = c127Volume(), material = volume.mesh.material, u = volume.sheetUniforms;
+  assert.equal(volume.flameSheets, false); assert.equal(u.strength.value, 0);
+  volume.syncFrame(1, 0);
+  const before = [volume.u.detailAmplitude.value, volume.u.detailOctaves.value];
+  assert.deepEqual(before, [volume.params.detailAmplitude, volume.params.detailOctaves]);
+  volume.setFlameSheets(true); volume.syncFrame(1, 0);
+  assert.equal(volume.flameSheets, true); assert.equal(volume.mesh.material, material);
+  assert.deepEqual([u.strength.value, u.heat.value, u.width.value, u.soot.value, u.fuel.value, u.body.value], [FLAME_SHEETS.strength, FLAME_SHEETS.heat, FLAME_SHEETS.width, FLAME_SHEETS.soot, FLAME_SHEETS.fuel, FLAME_SHEETS.body]);
+  assert.deepEqual([volume.u.detailAmplitude.value, volume.u.detailOctaves.value], [0, 0], 'le bruit du feu n’est plus lu');
+  volume.setSmokeLook(true); volume.syncFrame(1, 0);
+  assert.equal(volume.u.detailOctaves.value, before[1], 'la fumée sculptée garde son bruit'); assert.equal(volume.u.detailAmplitude.value, 0);
+  volume.setSmokeLook(false); volume.setFlameSheets(false); volume.syncFrame(1, 0);
+  assert.equal(volume.flameSheets, false); assert.deepEqual([volume.u.detailAmplitude.value, volume.u.detailOctaves.value], before);
+  volume.exportTarget = { dispose() {}, output: null, size: 1 };
+  volume.setFlameSheets(true); assert.equal(volume.flameSheets, false);
+  volume.endExport(); assert.equal(volume.flameSheets, true);
+  volume.exportTarget = { dispose() {}, output: null, size: 1 };
+  volume.setFlameSheets(false); volume.endExport(true); assert.equal(volume.flameSheets, true, 'demande oubliée après une perte de la carte');
+  volume.dispose(); volume.setFlameSheets(false); assert.equal(volume.flameSheets, true);
 });
 
 test('C178: off allocates nothing; on owns a light volume, its pass and a material, all released with it', () => {

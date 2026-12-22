@@ -1,6 +1,6 @@
 import type { FlameEngine, FlameCoreOptions } from '../core/engine/FlameEngine.ts';
 import { validateSceneDocument } from '../core/persistence/sceneDocument.ts';
-import { requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedHeatHaze, requestedFoyer, requestedPaper, requestedSmokeLook, requestedWoodLook, requestedWaterJet } from '../core/engine/select.ts';
+import { requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedHeatHaze, requestedFoyer, requestedPaper, requestedSmokeLook, requestedFlameSheets, requestedWoodLook, requestedWaterJet } from '../core/engine/select.ts';
 import { requestedStudioEngine, studioEngineForProfile } from './studioProfiles.ts';
 import { hasScenePositions, preparePlacedRecipe } from './placedRecipe.ts';
 import { DEFAULT_DOMAIN_STEPS } from '../core/sim/gridSpec.ts';
@@ -39,6 +39,7 @@ export async function createStudioEngine(options: FlameCoreOptions, document?: i
     ...(requestedWoodLook(location.search) ? { woodLook: requestedWoodLook(location.search)! } : {}),
     // C178: `?fumee=on|off`, likewise.
     ...(requestedSmokeLook(location.search) ? { smokeLook: requestedSmokeLook(location.search)! } : {}),
+    ...(requestedFlameSheets(location.search) ? { flameSheets: requestedFlameSheets(location.search)! } : {}),
     // F01: `?papier=on`, likewise.
     ...(requestedPaper(location.search) ? { paper: 'on' as const } : {}) });
   try {

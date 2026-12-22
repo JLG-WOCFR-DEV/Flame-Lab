@@ -22,7 +22,7 @@ import { WIDE_FLOOR_STEP, WorkshopPanel, workshopFloor } from './WorkshopPanel.t
 import { AmbiencePanel } from './AmbiencePanel.tsx';
 import type { AmbienceId, WeatherId } from '../core/render/ambience.ts';
 import type { FieldView } from '../core/engine/FlameEngine.ts';
-import { requestedSmokeLook } from '../core/engine/select.ts';
+import { requestedFlameSheets, requestedSmokeLook } from '../core/engine/select.ts';
 
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
@@ -51,6 +51,8 @@ export function AppShell() {
   // C178: the recipe decides (Fumée, Explosion) until `?fumee=` or the button does, then for every recipe.
   const [smokeChoice, setSmokeChoice] = useState(() => { const query = requestedSmokeLook(location.search); return query ? query === 'on' : null; });
   const smokeLook = smokeChoice ?? preset.smokeLook ?? false;
+  // C188: the same rule for the luminous sheets.
+  const [sheetChoice, setSheetChoice] = useState(() => { const query = requestedFlameSheets(location.search); return query ? query === 'on' : null; });
   const [fieldScale, setFieldScale] = useState(1);
   const firstPerson = preset.firstPerson !== undefined;
   const detonate = () => {
@@ -62,7 +64,7 @@ export function AppShell() {
   };
   const core = coreRef.current;
   // A rebuilt engine starts on the studio décor: replay the chosen ambience and weather.
-  useEffect(() => { if (ready) { core?.setAmbience?.(ambience); core?.setWeather?.(weather); core?.setCinemaLook?.(cinemaLook); core?.setSmokeLook?.(smokeChoice); } }, [core, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (ready) { core?.setAmbience?.(ambience); core?.setWeather?.(weather); core?.setCinemaLook?.(cinemaLook); core?.setSmokeLook?.(smokeChoice); core?.setFlameSheets?.(sheetChoice); } }, [core, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   // C176.2: a log on the burning hearth; the core ignores it while another one is falling. On a hearth
   // too cold to light it, the same button starts the fire again.
   const canAddLog = ready && Boolean(core?.logFeed) && capabilities.buches.state === 'available';
@@ -138,6 +140,7 @@ export function AppShell() {
           onAmbience={id => { setAmbience(id); core.setAmbience?.(id); }} onWeather={id => { setWeather(id); core.setWeather?.(id); }}
           cinema={core.setCinemaLook ? { on: cinemaLook, onToggle: () => { const next = !cinemaLook; setCinemaLook(next); core.setCinemaLook?.(next); } } : null}
           smoke={core.setSmokeLook ? { on: smokeLook, onToggle: () => { const next = !smokeLook; setSmokeChoice(next); core.setSmokeLook?.(next); } } : null}
+          sheets={core.setFlameSheets && typeof core.flameSheets === 'boolean' ? { on: core.flameSheets, onToggle: () => { const next = !core.flameSheets; setSheetChoice(next); core.setFlameSheets?.(next); } } : null}
           logs={core.setFoyer && preset.id === 'bois' && !core.paddle ? { on: Boolean(core.foyerMode), disabled: capabilities.buches.state === 'unavailable', reason: capabilities.buches.reason, onToggle: () => { if (capabilities.buches.state === 'unavailable') { if (capabilities.buches.reason) setToolNotice(capabilities.buches.reason); return; } core.setFoyer?.(core.foyerMode ? null : 'buches'); void rebuild(presetId, tier); } } : null} />}
       </div>
       <div className="header-controls">

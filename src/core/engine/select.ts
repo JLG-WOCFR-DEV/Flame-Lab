@@ -98,6 +98,16 @@ export function requestedSmokeLook(search: string): 'off' | 'on' | null {
 }
 
 /**
+ * C188: `?nappes=on` draws the fire as thin luminous sheets (render/flameSheets.ts); `?nappes=off`
+ * keeps the image of before; without it, the recipe decides (only the logs that burn out).
+ * Read once, when the engine is created; not saved in a scene.
+ */
+export function requestedFlameSheets(search: string): 'off' | 'on' | null {
+  const query = new URLSearchParams(search).get('nappes');
+  return query === 'off' || query === 'on' ? query : null;
+}
+
+/**
  * C170.3: `?jet=bec|arrosoir` chooses how the water travels to the aim: the
  * spout kept after the A/B (default) or `arrosoir`, rollback to the vertical pour.
  * Read once, when the engine is created; no interface, not saved in a scene.

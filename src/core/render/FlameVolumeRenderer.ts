@@ -97,6 +97,7 @@ import {
   OPENNESS_PATHS, OPENNESS_REACH, OPENNESS_SAMPLES, RIM_ANISOTROPY, RIM_STEPS, SHOULDER_KNEE, SMOKE_LOOK, SMOKE_LOOK_OFF, SMOKE_SOLID_EXTINCTION,
   TEAR_CELLS, TEAR_FINE, TEAR_FREQUENCY, TEAR_NOISE, rimColour, rimDirection, tearPhase, type SmokeLookParams,
 } from './smokeLook.ts';
+import { ERF, FLAME_SHEETS, SHEET_FLAT, type FlameSheetParams } from './flameSheets.ts';
 import { DETAIL_FLOW_MAX_SPEED, detailFlowPhases } from './detailFlow.ts';
 import type { ExportView } from '../persistence/sheetFraming.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
@@ -191,6 +192,10 @@ export class FlameVolumeRenderer {
   /** C178: the light volume of the smoke look (R rim transmittance, G openness) and its pass; null while off. */
   private smokeLight: { texture: THREE.Storage3DTexture; pass: Node } | null = null;
   private smokeLookParams: SmokeLookParams = { ...SMOKE_LOOK };
+  /** C188: luminous sheets last asked for (setFlameSheets); an export keeps its own until endExport(). */
+  private flameSheetsAsked = false;
+  private flameSheetParams: FlameSheetParams = { ...FLAME_SHEETS };
+  private readonly sheetUniforms = { strength: uniform(0), heat: uniform(FLAME_SHEETS.heat), width: uniform(FLAME_SHEETS.width), soot: uniform(FLAME_SHEETS.soot), fuel: uniform(FLAME_SHEETS.fuel), body: uniform(1) } as Record<'strength' | 'heat' | 'width' | 'soot' | 'fuel' | 'body', Node>;
   private readonly smokeUniforms = {
     rimDirection: uniform(new THREE.Vector3(0, 1, 0)), rimColour: uniform(new THREE.Vector3()),
     openness: uniform(0), tears: uniform(0), tone: uniform(0), shoulder: uniform(0), tearPhase: uniform(new THREE.Vector3()),
@@ -608,6 +613,28 @@ export class FlameVolumeRenderer {
     this.marchMaterials.smoke = null;
   }
 
+  /**
+   * C188: luminous sheets (flameSheets.ts). Uniforms only: no texture, no pass, no other material.
+   * Same rule as the smoke during an export: the planche keeps what it began with.
+   */
+  setFlameSheets(on: boolean, params?: Partial<FlameSheetParams>): void {
+    if (this.disposed) return;
+    this.flameSheetsAsked = on;
+    if (params) this.flameSheetParams = { ...this.flameSheetParams, ...params };
+    if (!this.exportTarget) this.applyFlameSheets(params !== undefined);
+  }
+
+  private applyFlameSheets(changed = false): void {
+    const on = this.flameSheetsAsked, p = this.flameSheetParams, u = this.sheetUniforms;
+    if (this.disposed || (this.flameSheets === on && !(on && changed))) return;
+    u.strength.value = on ? p.strength : 0;
+    u.heat.value = p.heat; u.width.value = Math.max(p.width, 1e-3); u.soot.value = p.soot; u.fuel.value = p.fuel; u.body.value = p.body;
+    this.temporalPass.resetHistory();
+  }
+
+  /** C188: whether the luminous sheets are drawn at present (an export keeps its own). */
+  get flameSheets(): boolean { return this.sheetUniforms.strength.value > 0; }
+
   /** C178: whether the sculpted smoke is drawn at present (an export keeps its own). */
   get smokeLook(): boolean { return this.smokeLight !== null; }
   /** C178: the light pass of the smoke look, for pipeline warm-up; null while off. */
@@ -683,6 +710,10 @@ export class FlameVolumeRenderer {
       if (Array.isArray(value)) node.value.set(value[0], value[1], value[2]);
       else node.value = value;
     }
+    // C188: the skins carry the detail; the noise is read only where the sculpted smoke is torn by it.
+    const amplitude = this.flameSheets ? 0 : p.detailAmplitude;
+    this.u.detailAmplitude.value = amplitude;
+    if (this.flameSheets && !this.smokeLight) this.u.detailOctaves.value = 0;
     this.tmpLightDir.set(p.lightDirection[0], p.lightDirection[1], p.lightDirection[2]).normalize();
     this.u.lightDirection.value.copy(this.tmpLightDir);
     this.u.raySteps.value = Math.max(8, Math.round(p.raySteps));
@@ -716,7 +747,7 @@ export class FlameVolumeRenderer {
     }
     // The fixed 3×3×3 halo cannot cover larger displacement. Fall back to
     // the original march (and no occupancy dispatches) for those look edits.
-    const detailReach = p.detailOctaves === 0 ? 0 : p.detailOctaves >= 2 ? p.detailAmplitude * (1 + DETAIL_OCTAVE2_WEIGHT) : p.detailAmplitude;
+    const detailReach = p.detailOctaves === 0 ? 0 : p.detailOctaves >= 2 ? amplitude * (1 + DETAIL_OCTAVE2_WEIGHT) : amplitude;
     this.u.emptySpaceSkip.value = p.emptySpaceSkip === 1 && skipSupportsDetail(detailReach) && this.debugField.value < 4.5 ? 1 : 0;
     this.camera.getWorldDirection(this.u.cameraForward.value);
     if (this.smokeLight) {
@@ -847,7 +878,7 @@ export class FlameVolumeRenderer {
    */
   endExport(dropRequest = false): void {
     if (!this.exportTarget) return;
-    if (dropRequest) { this.detailLatticeAsked = this.detailLattice; this.detailFlowAsked = this.detailFlow; this.smokeLookAsked = this.smokeLook; }
+    if (dropRequest) { this.detailLatticeAsked = this.detailLattice; this.detailFlowAsked = this.detailFlow; this.smokeLookAsked = this.smokeLook; this.flameSheetsAsked = this.flameSheets; }
     this.exportTarget.dispose();
     this.exportTarget = null;
     this.exportParams = null;
@@ -867,6 +898,8 @@ export class FlameVolumeRenderer {
     this.applyDetailFlow();
     // C178: likewise for the sculpted smoke.
     if (this.smokeLookAsked !== this.smokeLook) this.applySmokeLook();
+    // C188: likewise for the luminous sheets.
+    this.applyFlameSheets();
   }
 
   dispose(): void {
@@ -1216,6 +1249,7 @@ export class FlameVolumeRenderer {
       const t = tNear.add(ds.mul(jitter)).toVar();
       const radiance = vec3(0).toVar();
       const transmittance = float(1).toVar();
+      const previousHeat = float(0).toVar();
       const cosTheta = dot(direction, u.lightDirection);
       const g = u.anisotropy;
       const phase = float(1).sub(g.mul(g)).div(pow(float(1).add(g.mul(g)).sub(g.mul(2).mul(cosTheta)), 1.5).mul(4 * Math.PI));
@@ -1317,7 +1351,29 @@ export class FlameVolumeRenderer {
           this.powderAmount.mul(smoothstep(u.heatFloor, u.heatFloor.add(0.3), heat)));
         const sigmaT = u.sootExtinction.mul(soot).toVar();
         const radianceB = u.exposure.mul(this.flashGain.add(1)).mul(pow(heat.sub(u.heatFloor).max(0), u.emissionGamma));
-        const intensity = radianceB.mul(sigmaT.mul(float(1).sub(u.smokeAlbedo)).add(u.gasGlow));
+        const intensity = radianceB.mul(sigmaT.mul(float(1).sub(u.smokeAlbedo)).add(u.gasGlow)).toVar();
+        // C188 (mirror: flameSheets.ts): the skin where the burnt gas meets the air, averaged exactly over
+        // the step from the heat of the sample before. Off: one uniform read, the emission of before.
+        const layer = vec3(0).toVar();
+        const sheet = this.sheetUniforms;
+        If(sheet.strength.greaterThan(0), () => {
+          const a = previousHeat.sub(sheet.heat).div(sheet.width).toVar(), b = heat.sub(sheet.heat).div(sheet.width).toVar();
+          const erf = (x: Node) => {
+            const m = x.abs(), d = m.mul(m.mul(m.mul(m.mul(ERF[3]).add(ERF[2])).add(ERF[1])).add(ERF[0])).add(1);
+            const d2 = d.mul(d);
+            return x.sign().mul(float(1).sub(float(1).div(d2.mul(d2))));
+          };
+          const across = b.sub(a).toVar(), middle = a.add(b).mul(0.5);
+          const flat = across.abs().lessThan(SHEET_FLAT);
+          const mean = select(flat, exp(middle.mul(middle).negate()), erf(b).sub(erf(a)).mul(Math.sqrt(Math.PI) / 2).div(select(flat, float(1), across)));
+          const shine = mean.mul(soot.div(soot.add(sheet.soot).max(1e-4))).mul(exp(s.x.max(0).mul(sheet.fuel).negate()));
+          // The skin has the colour of its own heat, not the one of a sample that fell in the cold air.
+          const skinLut = u.kelvinBase.add(max(sheet.heat, heat).mul(u.kelvinPerHeat)).sub(BLACKBODY_TEMPERATURE_MIN_K).div(kelvinRange).clamp(0, 1);
+          const skin = mix(texture(this.blackbodyLut, vec2(skinLut, 0.5)).rgb, this.powderColor, this.powderAmount);
+          layer.assign(skin.mul(u.exposure.mul(this.flashGain.add(1)).mul(sheet.strength).mul(shine)));
+          intensity.mulAssign(sheet.body);
+          previousHeat.assign(heat);
+        });
         const blue = u.blueColor.mul(u.blueStrength.mul(reaction).mul(float(1).sub(smoothstep(0, u.blueSootCut, soot))));
         const light = texture3D(this.lightVolume, uvw, 0);
         const lightT = light.r;
@@ -1337,7 +1393,7 @@ export class FlameVolumeRenderer {
         }
         const incoming = u.lightColor.mul(scatterWeight).add(ambient);
         const scatter = (rim ? incoming.add(rim) : incoming).mul(sigmaT.mul(albedo));
-        const source = chroma.mul(intensity).add(blue).add(scatter).toVar();
+        const source = chroma.mul(intensity).add(layer).add(blue).add(scatter).toVar();
         // C75: fire glow scattered by cool smoke, not by the emitting flame body (mirror: fireGlowSource).
         // Gain 0 leaves the source untouched.
         If(u.fireGlow.greaterThan(0), () => {
@@ -1418,6 +1474,7 @@ export class FlameVolumeRenderer {
             // Snap forward to the SAME jittered ds lattice, never restart it
             // at a cell boundary (that would change all occupied samples).
             t.addAssign(float(count).mul(ds));
+            previousHeat.assign(0);
             sample.addAssign(count);
             Continue();
           });

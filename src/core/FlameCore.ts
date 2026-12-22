@@ -21,6 +21,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
 import type { SmokeLookParams } from './render/smokeLook.ts';
+import { sheetsSuit, type FlameSheetParams } from './render/flameSheets.ts';
 import { FireFieldLight, registerFireFieldLight } from './render/FireFieldLight.ts';
 import { createFanProp, createFlowArrows, createJetTrail, createLanceProp, createShockRing, guideRim, placeJetTrail } from './render/guideProps.ts';
 import { POWDERS, PyroSession, type PowderId } from './fx/pyro.ts';
@@ -162,6 +163,7 @@ export class FlameCore implements FlameEngine {
   private detailFlowOn = false;
   /** C178: sculpted smoke asked for (`?fumee=`, or its button); null: what the recipe says. Kept across rebuilds of the volume renderer. */
   private smokeLookChoice: boolean | null = null;
+  private flameSheetsChoice: boolean | null = null;
   /** C170.3: drawing of the water (`?jet=`); `arrosoir` keeps the vertical pour of C170. */
   private waterJet: 'bec' | 'arrosoir' = 'bec';
   /** C171.1/C185a: development variant of Bois (`?foyer=`), priming, preheat and log wetness. */
@@ -333,6 +335,7 @@ export class FlameCore implements FlameEngine {
     this.detailFlowOn = options.detailFlow === 'on';
     // C178: `?fumee=`, likewise.
     this.smokeLookChoice = options.smokeLook ? options.smokeLook === 'on' : null;
+    this.flameSheetsChoice = options.flameSheets ? options.flameSheets === 'on' : null;
     // C170.3: `?jet=`, likewise.
     if (options.waterJet === 'arrosoir') this.waterJet = options.waterJet;
     // C171.1: `?foyer=`, likewise.
@@ -788,6 +791,21 @@ export class FlameCore implements FlameEngine {
     const before = this.volume.smokeLook;
     this.volume.setSmokeLook(on, params);
     if ((params || this.volume.smokeLook !== before) && !this.warming && !this.exportRun && (!this.running || this.paused)) this.renderFrame();
+  }
+
+  /** C188: whether the luminous sheets are drawn at present; null where they do not suit the flame (blue cones). */
+  get flameSheets(): boolean | null { return sheetsSuit(this.preset) ? this.volume.flameSheets ?? false : null; }
+
+  private wantedFlameSheets(): boolean { return sheetsSuit(this.preset) && (this.flameSheetsChoice ?? this.preset.flameSheets ?? false); }
+
+  /** C188: hot switch of the luminous sheets (render/flameSheets.ts); off is the image of before, null follows the recipe. Same rules as setSmokeLook. */
+  setFlameSheets(choice: boolean | null, params?: Partial<FlameSheetParams>): void {
+    if (choice !== null && typeof choice !== 'boolean') throw new RangeError(`Bascule des flammes en nappes invalide : ${String(choice)}`);
+    this.flameSheetsChoice = choice;
+    if (this.disposed || this.deviceLost) return;
+    const before = this.volume.flameSheets;
+    this.volume.setFlameSheets(this.wantedFlameSheets(), params);
+    if ((params || this.volume.flameSheets !== before) && !this.warming && !this.exportRun && (!this.running || this.paused)) this.renderFrame();
   }
 
   /** Rebuild the solver for another recipe (domain size changes). */
@@ -1706,6 +1724,7 @@ export class FlameCore implements FlameEngine {
     this.applyHeatHaze();
     this.applyDetailNoise();
     if (this.wantedSmokeLook() && !this.deviceLost) this.volume.setSmokeLook(true);
+    if (this.wantedFlameSheets() && !this.deviceLost) this.volume.setFlameSheets(true);
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
       pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1, detailOctaves: this.volume.params.detailOctaves,

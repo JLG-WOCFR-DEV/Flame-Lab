@@ -65,6 +65,8 @@ export interface FlameCoreOptions {
   detailFlow?: 'off' | 'on';
   /** C178: sculpted smoke (`?fumee=`, see engine/select.ts). Absent: what the recipe says (`smokeLook` in presets.ts); 'off': the image of before. Other engines ignore it. */
   smokeLook?: 'off' | 'on';
+  /** C188: luminous sheets (`?nappes=`, see engine/select.ts). Absent: what the recipe says (`flameSheets` in presets.ts); 'off': the image of before. Other engines ignore it. */
+  flameSheets?: 'off' | 'on';
   /**
    * C170.3: how the water is drawn (`?jet=`, see engine/select.ts). Absent: `bec`,
    * a spout entering from the side; `seul`, the water alone; `arrosoir`, the can
@@ -305,6 +307,9 @@ export interface FlameEngine {
   /** C178 (TSL engine): whether the smoke is sculpted (render/smokeLook.ts), and the hot switch. */
   readonly smokeLook?: boolean;
   setSmokeLook?(choice: boolean | null): void;
+  /** C188 (TSL engine): whether the fire is drawn as thin luminous sheets (render/flameSheets.ts; null: not offered on this flame), and the hot switch. */
+  readonly flameSheets?: boolean | null;
+  setFlameSheets?(choice: boolean | null): void;
   /** F01 trial (TSL engine): sheets alive, or null when the trial is off or the recipe has no logs. */
   readonly paperSheets?: number | null;
   /** F01 trial: throw a sheet on the logs; false when refused (off, three alive, not ready). */

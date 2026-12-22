@@ -34,6 +34,7 @@
     "c176:souffle:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c176-souffle.mjs",
     "c176:studio:browser": "node scripts/refonte/c176-studio.mjs",
     "c187:foyer:browser": "node scripts/refonte/c187-foyer.mjs",
+    "c188:nappes:browser": "node scripts/refonte/c188-nappes.mjs",
     "c176:buchette:browser": "node scripts/refonte/c176-buchette.mjs",
     "c171:studio:browser": "node scripts/refonte/c171-studio.mjs",
     "c171:resolution": "node --disable-warning=ExperimentalWarning scripts/refonte/c171-resolution.mjs",

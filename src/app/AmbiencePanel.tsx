@@ -3,12 +3,14 @@ import { AMBIENCES, WEATHERS, type AmbienceId, type WeatherId } from '../core/re
 import { Icon } from './Icon.tsx';
 
 /** Header popover: the décor around the fire and the weather. Visual only. */
-export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabled, cinema = null, smoke = null, logs = null }: {
+export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabled, cinema = null, smoke = null, sheets = null, logs = null }: {
   ambience: AmbienceId; weather: WeatherId; onAmbience: (id: AmbienceId) => void; onWeather: (id: WeatherId) => void; disabled: boolean;
   /** Cinema look toggle (null when the engine has none). */
   cinema?: { on: boolean; onToggle: () => void } | null;
   /** C178: sculpted smoke toggle (null when the engine has none). */
   smoke?: { on: boolean; onToggle: () => void } | null;
+  /** C188: flames drawn as thin sheets (null when the engine has none, or on a blue flame). */
+  sheets?: { on: boolean; onToggle: () => void } | null;
   /** C171.5: logs that burn out, Bois only (null elsewhere). */
   logs?: { on: boolean; onToggle: () => void; disabled?: boolean; reason?: string } | null;
 }) {
@@ -47,15 +49,20 @@ export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabl
         {WEATHERS.map(entry => <button key={entry.id} type="button" role="radio" aria-checked={weather === entry.id} aria-pressed={weather === entry.id} disabled={disabled}
           onClick={() => onWeather(entry.id)}>{entry.label}</button>)}
       </div>
+      <div className="look-grid">
       {cinema && <button type="button" className={`cinema-look${cinema.on ? ' is-on' : ''}`} aria-pressed={cinema.on} disabled={disabled} onClick={cinema.onToggle}>
-        <span>Rendu cinéma</span><small>Hautes lumières douces (AgX), halo pellicule, exposition qui suit le feu</small>
+        <span>Rendu cinéma</span><small>Lumières douces, halo de pellicule</small>
       </button>}
       {smoke && <button type="button" className={`cinema-look${smoke.on ? ' is-on' : ''}`} aria-pressed={smoke.on} disabled={disabled} onClick={smoke.onToggle}>
-        <span>Fumée sculptée</span><small>Contre-jour froid, volume et bords effilochés</small>
+        <span>Fumée sculptée</span><small>Contre-jour froid, bords effilochés</small>
+      </button>}
+      {sheets && <button type="button" className={`cinema-look${sheets.on ? ' is-on' : ''}`} aria-pressed={sheets.on} disabled={disabled} onClick={sheets.onToggle}>
+        <span>Flammes en nappes</span><small>Essai : langues fines et nettes</small>
       </button>}
       {logs && <button type="button" className={`cinema-look${logs.on ? ' is-on' : ''}`} aria-pressed={logs.on} disabled={disabled || logs.disabled} title={logs.disabled ? logs.reason : undefined} onClick={logs.onToggle}>
-        <span>Bûches qui se consument</span><small>{logs.disabled && logs.reason ? logs.reason : 'Essai : le feu part du cœur, gagne les bouts, puis laisse des braises (4 min)'}</small>
+        <span>Bûches qui se consument</span><small>{logs.disabled && logs.reason ? logs.reason : 'Essai : du cœur aux braises, en 4 min'}</small>
       </button>}
+      </div>
       <p className="field-note">La pluie et la neige s’éclairent près du feu et font monter de la vapeur ; elles n’éteignent pas le foyer.</p>
     </section>
   </div>;

@@ -526,7 +526,8 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 .field-legend-bar > span { width: 120px; height: 8px; border-radius: 99px; }
 .field-legend button { min-width: 32px; min-height: 32px; border-radius: 999px; }
 @media (max-width: 640px) {
-  .field-grid { grid-template-columns: 1fr; }
+  /* Anchored to its button, the panel left the screen on the right. */
+  .field-views-panel { position: fixed; top: 66px; left: 12px; right: 12px; width: auto; max-height: calc(100dvh - 160px); }
   .field-legend { top: auto; bottom: 150px; }
   .field-legend-bar > span { width: 70px; }
 }
@@ -688,7 +689,9 @@ canvas.is-pouring { cursor: crosshair; }
 .bullet-time { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; margin-left: 6px; padding: 0 10px; border-radius: 10px; background: rgb(255 255 255 / 6%); color: var(--text); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .bullet-time.is-on { color: #1b0d05; background: linear-gradient(135deg, #9fd4ff, #6aa8ff); box-shadow: 0 0 16px rgb(110 170 255 / 45%); }
 @media (max-width: 640px) { .bullet-time span { display: none; } }
-.cinema-look { display: grid; gap: 2px; width: 100%; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgb(255 255 255 / 5%); text-align: left; font-size: 12.5px; font-weight: 600; }
+/* C188: two columns, so that four switches leave the fire and its buttons free. */
+.look-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 8px 12px 0; }
+.cinema-look { display: grid; align-content: center; gap: 2px; width: 100%; min-height: 54px; padding: 8px 10px; border-radius: 12px; background: rgb(255 255 255 / 5%); text-align: left; font-size: 12.5px; font-weight: 600; }
 .cinema-look small { color: var(--muted); font-size: 10.5px; font-weight: 400; }
 .cinema-look.is-on { background: rgb(255 180 90 / 16%); box-shadow: inset 0 0 0 1px rgb(255 180 90 / 50%); }
 

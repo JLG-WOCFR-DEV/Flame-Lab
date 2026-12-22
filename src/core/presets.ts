@@ -89,6 +89,8 @@ export interface FlamePreset {
   readonly reserveLogs?: readonly SolidShape[];
   /** C178 sculpted smoke (render/smokeLook.ts) drawn by default on this recipe. Recipe data only, like `embers`. */
   readonly smokeLook?: boolean;
+  /** C188 luminous sheets (render/flameSheets.ts) drawn by default on this recipe. Recipe data only, like `embers`. */
+  readonly flameSheets?: boolean;
   /** C66 scene light intensities; default hemisphere 0.25 and key 0.35. */
   readonly sceneLight?: { readonly hemisphere: number; readonly key: number };
 }

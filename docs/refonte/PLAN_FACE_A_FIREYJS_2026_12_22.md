@@ -28,7 +28,7 @@
 
 ### 1. Bois et braises · C187 · en premier
 
-**Livré le 22 décembre 2026 sur le foyer expérimental, image à juger** ([journal](journal/C187.md)).
+**Livré le 22 décembre 2026 sur le foyer expérimental, bois retenu par l’utilisateur** ([journal](journal/C187.md)).
 
 Le plus gros écart, et la condition pour que nos gestes donnent envie.
 
@@ -39,6 +39,8 @@ Le plus gros écart, et la condition pour que nos gestes donnent envie.
 - **Accepté si** le gros plan à 8, 60, 180 et 240 s tient à côté de ses braises, sans moiré en vue large, pour au plus 0,5 ms de plus en Équilibré.
 
 ### 2. Flammes en nappes · C188
+
+**Livré le 22 décembre 2026 sur le foyer expérimental, au bouton ailleurs, image à juger** ([journal](journal/C188.md)).
 
 Une flamme réelle brille surtout sur une couche mince, là où le gaz rencontre l’air. FireyJS intègre cette couche de façon exacte entre deux échantillons du rayon ; elle reste donc nette même avec peu d’échantillons. Notre rendu colore tout le volume chaud, puis ajoute du bruit : d’où le grain.
 

@@ -11,6 +11,7 @@ interface CreateCheckedComputePipelineOptions {
   source: string;
   entries: readonly GPUBindGroupLayoutEntry[];
   entryPoint?: string;
+  constants?: Record<string, number>;
 }
 
 export async function createCheckedComputePipeline({
@@ -19,6 +20,7 @@ export async function createCheckedComputePipeline({
   source,
   entries,
   entryPoint = 'computeMain',
+  constants,
 }: CreateCheckedComputePipelineOptions): Promise<CheckedComputePipeline> {
   const module = device.createShaderModule({
     label: `${label}/module`,
@@ -69,7 +71,7 @@ export async function createCheckedComputePipeline({
       const pipeline = await device.createComputePipelineAsync({
         label,
         layout: pipelineLayout,
-        compute: { module, entryPoint },
+        compute: { module, entryPoint, ...(constants ? { constants } : {}) },
       });
       return { bindGroupLayout, pipeline };
     },

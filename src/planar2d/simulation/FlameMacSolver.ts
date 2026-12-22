@@ -27,6 +27,7 @@ import {
   createTexturePair,
   createTextureResource,
   destroyTexturePair,
+  nearestSamplerLayoutEntry,
   PLANAR_UNIFORM_BUFFER_SIZE,
   PLANAR_UNIFORM_SLOT_COUNT,
   PLANAR_UNIFORM_SLOT_STRIDE,
@@ -386,10 +387,11 @@ export class FlameMacSolver {
     this.writeParameters(0, 0, controls, backgroundColor);
     this.obstacleKey = this.makeObstacleKey(controls);
     const encoder = this.device.createCommandEncoder({ label: 'flame/reset-v03' });
+    const pass = encoder.beginComputePass({ label: 'flame/reset-v03' });
     let dispatches = 0;
     for (let index = 0; index < 2; index += 1) {
       this.dispatch(
-        encoder,
+        pass,
         `initialize-mac/${index}`,
         this.pipelines.initializeMac.pipeline,
         this.bindGroups.initializeMac[index],
@@ -399,7 +401,7 @@ export class FlameMacSolver {
       dispatches += 1;
     }
     this.dispatch(
-      encoder,
+      pass,
       'initialize-aux',
       this.pipelines.initializeAux.pipeline,
       this.bindGroups.initializeAux,
@@ -407,33 +409,35 @@ export class FlameMacSolver {
       this.height,
     );
     dispatches += 1;
-    dispatches += this.pressureSolver.encodeObstacles(encoder, this.uniformDynamicOffset());
-    dispatches += this.pressureSolver.encodeClearAll(encoder, this.uniformDynamicOffset());
-    dispatches += this.cflController.encode(encoder, this.velocityIndex, this.uniformDynamicOffset());
-    this.encodeCompose(encoder);
+    dispatches += this.pressureSolver.encodeObstacles(pass, this.uniformDynamicOffset());
+    dispatches += this.pressureSolver.encodeClearAll(pass, this.uniformDynamicOffset());
+    dispatches += this.cflController.encode(pass, this.velocityIndex, this.uniformDynamicOffset());
+    this.encodeCompose(pass);
     dispatches += 1;
+    pass.end();
     this.device.queue.submit([encoder.finish()]);
     void dispatches;
   }
 
   /**
-   * Encode one MAC sub-step into an existing encoder. Writes this sub-step's
+   * Encode one MAC sub-step into an open compute pass. Writes this sub-step's
    * uniforms into the next ring slot so several sub-steps can share one submit.
    */
   encodeStep(
-    encoder: GPUCommandEncoder,
+    pass: GPUComputePassEncoder,
     deltaSeconds: number,
     elapsedSeconds: number,
     controls: FlameControls,
     backgroundColor: LinearRgb,
+    compose = true,
   ): number {
     this.assertAlive();
     const requestedDt = clampNumber(deltaSeconds, 1 / 480, 1 / 24);
     this.writeParameters(requestedDt, elapsedSeconds, controls, backgroundColor);
-    let dispatches = this.encodeObstacleUpdateIfNeeded(encoder, controls);
+    let dispatches = this.encodeObstacleUpdateIfNeeded(pass, controls);
 
     this.dispatch(
-      encoder,
+      pass,
       'inject-mac',
       this.pipelines.injectMac.pipeline,
       this.bindGroups.inject[this.velocityIndex * 2 + this.scalarIndex],
@@ -445,13 +449,13 @@ export class FlameMacSolver {
     dispatches += 1;
 
     dispatches += this.cflController.encode(
-      encoder,
+      pass,
       this.velocityIndex,
       this.uniformDynamicOffset(),
     );
 
     this.dispatch(
-      encoder,
+      pass,
       'bfecc/u-forward',
       this.pipelines.advectFace.pipeline,
       this.bindGroups.advection.uForward[this.velocityIndex],
@@ -459,7 +463,7 @@ export class FlameMacSolver {
       this.height,
     );
     this.dispatch(
-      encoder,
+      pass,
       'bfecc/u-backward',
       this.pipelines.advectFace.pipeline,
       this.bindGroups.advection.uBackward[this.velocityIndex],
@@ -467,7 +471,7 @@ export class FlameMacSolver {
       this.height,
     );
     this.dispatch(
-      encoder,
+      pass,
       'bfecc/u-correct',
       this.pipelines.correctFace.pipeline,
       this.bindGroups.advection.uCorrect[this.velocityIndex],
@@ -475,7 +479,7 @@ export class FlameMacSolver {
       this.height,
     );
     this.dispatch(
-      encoder,
+      pass,
       'bfecc/v-forward',
       this.pipelines.advectFace.pipeline,
       this.bindGroups.advection.vForward[this.velocityIndex],
@@ -483,7 +487,7 @@ export class FlameMacSolver {
       this.height + 1,
     );
     this.dispatch(
-      encoder,
+      pass,
       'bfecc/v-backward',
       this.pipelines.advectFace.pipeline,
       this.bindGroups.advection.vBackward[this.velocityIndex],
@@ -491,7 +495,7 @@ export class FlameMacSolver {
       this.height + 1,
     );
     this.dispatch(
-      encoder,
+      pass,
       'bfecc/v-correct',
       this.pipelines.correctFace.pipeline,
       this.bindGroups.advection.vCorrect[this.velocityIndex],
@@ -502,7 +506,7 @@ export class FlameMacSolver {
     dispatches += 6;
 
     this.dispatch(
-      encoder,
+      pass,
       'curl-mac',
       this.pipelines.curlMac.pipeline,
       this.bindGroups.curl[this.velocityIndex],
@@ -512,7 +516,7 @@ export class FlameMacSolver {
     dispatches += 1;
 
     this.dispatch(
-      encoder,
+      pass,
       'forces-mac',
       this.pipelines.applyForcesMac.pipeline,
       this.bindGroups.forces[this.velocityIndex * 2 + this.scalarIndex],
@@ -523,7 +527,7 @@ export class FlameMacSolver {
     dispatches += 1;
 
     this.dispatch(
-      encoder,
+      pass,
       'divergence-mac',
       this.pipelines.divergenceMac.pipeline,
       this.bindGroups.divergence[this.velocityIndex],
@@ -533,14 +537,14 @@ export class FlameMacSolver {
     dispatches += 1;
 
     dispatches += this.pressureSolver.encodeSolve(
-      encoder,
+      pass,
       controls,
       this.uniformDynamicOffset(),
     );
     const pressureIndex = this.pressureSolver.basePressureIndex;
 
     this.dispatch(
-      encoder,
+      pass,
       'project-mac',
       this.pipelines.projectMac.pipeline,
       this.bindGroups.project[this.velocityIndex * 2 + pressureIndex],
@@ -553,7 +557,7 @@ export class FlameMacSolver {
     const scalarVelocityIndex =
       this.scalarIndex * 2 + this.velocityIndex;
     this.dispatch(
-      encoder,
+      pass,
       'bfecc/scalars-forward',
       this.pipelines.advectScalars.pipeline,
       this.bindGroups.advection.scalarForward[scalarVelocityIndex],
@@ -561,7 +565,7 @@ export class FlameMacSolver {
       this.height,
     );
     this.dispatch(
-      encoder,
+      pass,
       'bfecc/scalars-backward',
       this.pipelines.advectScalars.pipeline,
       this.bindGroups.advection.scalarBackward[scalarVelocityIndex],
@@ -569,7 +573,7 @@ export class FlameMacSolver {
       this.height,
     );
     this.dispatch(
-      encoder,
+      pass,
       'bfecc/scalars-correct',
       this.pipelines.correctScalars.pipeline,
       this.bindGroups.advection.scalarCorrect[scalarVelocityIndex],
@@ -580,7 +584,7 @@ export class FlameMacSolver {
     dispatches += 3;
 
     this.dispatch(
-      encoder,
+      pass,
       'reaction-obstacle',
       this.pipelines.reactObstacle.pipeline,
       this.bindGroups.react[this.scalarIndex],
@@ -590,7 +594,9 @@ export class FlameMacSolver {
     this.scalarIndex = 1 - this.scalarIndex;
     dispatches += 1;
 
-    this.encodeCompose(encoder);
+    // Only the last sub-step of a frame is displayed.
+    if (!compose) return dispatches;
+    this.encodeCompose(pass);
     dispatches += 1;
     return dispatches;
   }
@@ -605,13 +611,15 @@ export class FlameMacSolver {
   ): number {
     const encoder = this.device.createCommandEncoder({ label: 'flame/step-v03' });
     const timestampStart = gpuTimestampSampler?.beginSubmission(encoder) ?? null;
+    const pass = encoder.beginComputePass({ label: 'flame/step-v03' });
     const dispatches = this.encodeStep(
-      encoder,
+      pass,
       deltaSeconds,
       elapsedSeconds,
       controls,
       backgroundColor,
     );
+    pass.end();
     gpuTimestampSampler?.endSubmission(encoder, timestampStart);
     this.device.queue.submit([encoder.finish()]);
     return dispatches;
@@ -639,16 +647,19 @@ export class FlameMacSolver {
       const batch = Math.min(PLANAR_UNIFORM_SLOT_COUNT, remaining);
       const encoder = this.device.createCommandEncoder({ label: 'flame/frame-v1' });
       const timestampStart = gpuTimestampSampler?.beginSubmission(encoder) ?? null;
+      const pass = encoder.beginComputePass({ label: 'flame/frame-v1' });
       for (let index = 0; index < batch; index += 1) {
         dispatches += this.encodeStep(
-          encoder,
+          pass,
           deltaSeconds,
           elapsed,
           controls,
           backgroundColor,
+          index + 1 === remaining,
         );
         elapsed += deltaSeconds;
       }
+      pass.end();
       gpuTimestampSampler?.endSubmission(encoder, timestampStart);
       this.device.queue.submit([encoder.finish()]);
       submissions += 1;
@@ -669,8 +680,10 @@ export class FlameMacSolver {
       label: 'flame/compose-only-v03',
     });
     const timestampStart = gpuTimestampSampler?.beginSubmission(encoder) ?? null;
-    const dispatches = this.encodeObstacleUpdateIfNeeded(encoder, controls) + 1;
-    this.encodeCompose(encoder);
+    const pass = encoder.beginComputePass({ label: 'flame/compose-only-v03' });
+    const dispatches = this.encodeObstacleUpdateIfNeeded(pass, controls) + 1;
+    this.encodeCompose(pass);
+    pass.end();
     gpuTimestampSampler?.endSubmission(encoder, timestampStart);
     this.device.queue.submit([encoder.finish()]);
     return dispatches;
@@ -742,6 +755,7 @@ export class FlameMacSolver {
           sampledTextureLayoutEntry(5, 'unfilterable-float'),
           sampledTextureLayoutEntry(6, 'unfilterable-float'),
           storageTextureLayoutEntry(7, 'r32float'),
+          nearestSamplerLayoutEntry(8),
         ],
       }),
       correctFace: await createCheckedComputePipeline({
@@ -758,6 +772,7 @@ export class FlameMacSolver {
           sampledTextureLayoutEntry(6, 'unfilterable-float'),
           sampledTextureLayoutEntry(7, 'unfilterable-float'),
           storageTextureLayoutEntry(8, 'r32float'),
+          nearestSamplerLayoutEntry(9),
         ],
       }),
       advectScalars: await createCheckedComputePipeline({
@@ -978,6 +993,7 @@ export class FlameMacSolver {
       binding: 1,
       resource: { buffer },
     });
+    const nearest = this.device.createSampler({ label: 'flame/nearest' });
     const makeFaceAdvect = (
       label: string,
       passBuffer: GPUBuffer,
@@ -993,6 +1009,7 @@ export class FlameMacSolver {
         { binding: 5, resource: sdfView },
         { binding: 6, resource: cflView },
         { binding: 7, resource: output },
+        { binding: 8, resource: nearest },
       ]);
     const makeFaceCorrect = (
       label: string,
@@ -1011,6 +1028,7 @@ export class FlameMacSolver {
         { binding: 6, resource: sdfView },
         { binding: 7, resource: cflView },
         { binding: 8, resource: output },
+        { binding: 9, resource: nearest },
       ]);
 
     const uForward = [0, 1].map((velocityIndex) =>
@@ -1251,7 +1269,7 @@ export class FlameMacSolver {
   }
 
   private encodeObstacleUpdateIfNeeded(
-    encoder: GPUCommandEncoder,
+    pass: GPUComputePassEncoder,
     controls: FlameControls,
   ): number {
     const key = this.makeObstacleKey(controls);
@@ -1261,15 +1279,15 @@ export class FlameMacSolver {
     // encodeClearAll on every slider tick felt like a full scene reset and
     // could stall the plume until the user hit Reset. Jacobi zeros solid
     // cells each smooth step, so a full clear is reserved for reset().
-    return this.pressureSolver.encodeObstacles(encoder, this.uniformDynamicOffset());
+    return this.pressureSolver.encodeObstacles(pass, this.uniformDynamicOffset());
   }
 
-  private encodeCompose(encoder: GPUCommandEncoder): void {
+  private encodeCompose(pass: GPUComputePassEncoder): void {
     const pressureIndex = this.pressureSolver.basePressureIndex;
     const bindGroupIndex =
       this.scalarIndex * 4 + this.velocityIndex * 2 + pressureIndex;
     this.dispatch(
-      encoder,
+      pass,
       'compose-mac',
       this.pipelines.composeMac.pipeline,
       this.bindGroups.compose[bindGroupIndex],
@@ -1379,18 +1397,18 @@ export class FlameMacSolver {
   }
 
   private dispatch(
-    encoder: GPUCommandEncoder,
+    pass: GPUComputePassEncoder,
     label: string,
     pipeline: GPUComputePipeline,
     bindGroup: GPUBindGroup,
     width: number,
     height: number,
   ): void {
-    const pass = encoder.beginComputePass({ label: `flame/${label}` });
+    pass.pushDebugGroup(`flame/${label}`);
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, bindGroup, [this.uniformDynamicOffset()]);
     pass.dispatchWorkgroups(workgroupCount(width), workgroupCount(height), 1);
-    pass.end();
+    pass.popDebugGroup();
   }
 
   private assertAlive(): void {

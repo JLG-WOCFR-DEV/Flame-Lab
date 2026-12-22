@@ -1,4 +1,4 @@
-// Generated runtime artifact. Canonical source: shaders/project_mac.slang
+// Edited by hand since C205; its former source, shaders/project_mac.slang, stayed with the legacy.
 struct SimulationParams {
   grid: vec4<f32>,
   time: vec4<f32>,
@@ -21,7 +21,10 @@ struct SimulationParams {
 @group(0) @binding(5) var outputU: texture_storage_2d<r32float, write>;
 @group(0) @binding(6) var outputV: texture_storage_2d<r32float, write>;
 
-fn fluid(c:vec2<i32>)->bool{let size=vec2<i32>(textureDimensions(inputSdf));if(any(c<vec2<i32>(0))||any(c>=size)){return false;}return textureLoad(inputSdf,c,0).x>=0.0;}
+// Without an obstacle the field is 1 everywhere (obstacle_sdf.wgsl): do not read it.
+fn sdfAt(c: vec2<i32>) -> f32 { if (params.obstacleA.x == 0.0) { return 1.0; } return textureLoad(inputSdf, c, 0).x; }
+
+fn fluid(c:vec2<i32>)->bool{let size=vec2<i32>(textureDimensions(inputSdf));if(any(c<vec2<i32>(0))||any(c>=size)){return false;}return sdfAt(c)>=0.0;}
 fn p(c:vec2<i32>)->f32{return textureLoad(inputPressure,c,0).x;}
 
 @compute @workgroup_size(8,8,1)

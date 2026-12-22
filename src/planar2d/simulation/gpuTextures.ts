@@ -83,6 +83,11 @@ export function sampledTextureLayoutEntry(
   };
 }
 
+/** For textureGather on r32float, which has no filtering in core WebGPU. */
+export function nearestSamplerLayoutEntry(binding: number): GPUBindGroupLayoutEntry {
+  return { binding, visibility: GPUShaderStage.COMPUTE, sampler: { type: 'non-filtering' } };
+}
+
 export function storageTextureLayoutEntry(
   binding: number,
   format: GPUTextureFormat,

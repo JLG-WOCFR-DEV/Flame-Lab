@@ -1,4 +1,4 @@
-// Generated runtime artifact. Canonical source: shaders/advect_face.slang
+// Edited by hand since C205; its former source, shaders/advect_face.slang, stayed with the legacy.
 struct SimulationParams {
   grid: vec4<f32>,
   time: vec4<f32>,
@@ -25,6 +25,15 @@ struct AdvectionPassParams {
 @group(0) @binding(5) var inputSdf: texture_2d<f32>;
 @group(0) @binding(6) var cflMaximum: texture_2d<f32>;
 @group(0) @binding(7) var outputField: texture_storage_2d<r32float, write>;
+@group(0) @binding(8) var nearest: sampler;
+
+/** The four texels of a bilinear read from `b`, clamped at the borders: x (0,1), y (1,1), z (1,0), w (0,0). */
+fn four(tex: texture_2d<f32>, b: vec2<i32>) -> vec4<f32> {
+  return textureGather(0, tex, nearest, (vec2<f32>(b) + 1.0) / vec2<f32>(textureDimensions(tex)));
+}
+
+// Without an obstacle the field is 1 everywhere (obstacle_sdf.wgsl): do not read it.
+fn sdfAt(c: vec2<i32>) -> f32 { if (params.obstacleA.x == 0.0) { return 1.0; } return textureLoad(inputSdf, c, 0).x; }
 
 fn effectiveDt() -> f32 {
   let maximum = textureLoad(cflMaximum, vec2<i32>(0), 0).x;
@@ -32,27 +41,28 @@ fn effectiveDt() -> f32 {
   return params.time.x * scale;
 }
 
-fn loadR32(tex: texture_2d<f32>, c: vec2<i32>) -> f32 {
-  let size = vec2<i32>(textureDimensions(tex));
-  return textureLoad(tex, clamp(c, vec2<i32>(0), size - vec2<i32>(1)), 0).x;
-}
 
 fn bilinearR32(tex: texture_2d<f32>, q: vec2<f32>) -> f32 {
-  let base = vec2<i32>(floor(q));
-  let f = fract(q);
-  let a = mix(loadR32(tex, base), loadR32(tex, base + vec2<i32>(1, 0)), f.x);
-  let b = mix(loadR32(tex, base + vec2<i32>(0, 1)), loadR32(tex, base + vec2<i32>(1, 1)), f.x);
-  return mix(a, b, f.y);
+  let base = floor(q);
+  let f = q - base;
+  let t = four(tex, vec2<i32>(base));
+  return mix(mix(t.w, t.z, f.x), mix(t.x, t.y, f.x), f.y);
 }
 
-fn sampleU(p: vec2<f32>) -> f32 { return bilinearR32(velocityU, p - vec2<f32>(0.0, 0.5)); }
-fn sampleV(p: vec2<f32>) -> f32 { return bilinearR32(velocityV, p - vec2<f32>(0.5, 0.0)); }
-fn sampleVelocity(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(sampleU(p), sampleV(p)); }
+// Same value as a bilinear read at a face: its own component, and the mean of the four neighbours of the other.
+fn faceVelocity(c: vec2<i32>, axis: u32) -> vec2<f32> {
+  if (axis == 0u) {
+    let v = four(velocityV, c + vec2<i32>(-1, 0));
+    return vec2<f32>(textureLoad(velocityU, c, 0).x, mix(mix(v.w, v.z, 0.5), mix(v.x, v.y, 0.5), 0.5));
+  }
+  let u = four(velocityU, c + vec2<i32>(0, -1));
+  return vec2<f32>(mix(mix(u.w, u.z, 0.5), mix(u.x, u.y, 0.5), 0.5), textureLoad(velocityV, c, 0).x);
+}
 
 fn sdfCell(c: vec2<i32>) -> f32 {
   let size = vec2<i32>(textureDimensions(inputSdf));
   if (any(c < vec2<i32>(0)) || any(c >= size)) { return 1.0; }
-  return textureLoad(inputSdf, c, 0).x;
+  return sdfAt(c);
 }
 
 fn facePosition(c: vec2<i32>, axis: u32) -> vec2<f32> {
@@ -93,7 +103,7 @@ fn computeMain(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let p = facePosition(c, axis);
   let direction = passParams.data.x;
-  let backtraced = p - direction * effectiveDt() * sampleVelocity(p);
+  let backtraced = p - direction * effectiveDt() * faceVelocity(c, axis);
   var value = bilinearR32(sourceField, fieldCoordinate(backtraced, axis));
   if (axis == 1u && c.y == i32(params.grid.y)) { value = max(value, 0.0); }
   textureStore(outputField, c, vec4<f32>(value, 0.0, 0.0, 0.0));

@@ -1,4 +1,4 @@
-// Generated runtime artifact. Canonical source: shaders/cfl_reduce_mac.slang
+// Edited by hand since C205; its former source, shaders/cfl_reduce_mac.slang, stayed with the legacy.
 struct SimulationParams {
   grid: vec4<f32>,
   time: vec4<f32>,
@@ -19,14 +19,16 @@ struct SimulationParams {
 @group(0) @binding(3) var inputSdf: texture_2d<f32>;
 @group(0) @binding(4) var outputMaximum: texture_storage_2d<r32float, write>;
 
-fn cellFluid(c: vec2<i32>) -> bool {
+
+// The faces of a solid cell are zero already (inject): no need to read the distance field.
+fn cellInside(c: vec2<i32>) -> bool {
   let size = vec2<i32>(params.grid.xy);
   if (any(c < vec2<i32>(0)) || any(c >= size)) { return false; }
-  return textureLoad(inputSdf, c, 0).x >= 0.0;
+  return true;
 }
 
 fn cellSpeed(c: vec2<i32>) -> f32 {
-  if (!cellFluid(c)) { return 0.0; }
+  if (!cellInside(c)) { return 0.0; }
   let u = 0.5 * (textureLoad(inputU, c, 0).x + textureLoad(inputU, c + vec2<i32>(1, 0), 0).x);
   let v = 0.5 * (textureLoad(inputV, c, 0).x + textureLoad(inputV, c + vec2<i32>(0, 1), 0).x);
   return length(vec2<f32>(u, v));

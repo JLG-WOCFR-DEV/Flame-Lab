@@ -196,6 +196,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C183](refonte/journal/C183.md) — C183a : 5 contrats CPU vérifiables inspirés de Rattle avec contre-exemples de mutation intégrés à `core:check`, verdict Rattle et bilan d’étape A (objectifs recalibrés et machines manquantes).
 - [C187](refonte/journal/C187.md) — écorce, charbon, lit de braises et cercle de pierres du foyer expérimental, avec le coût mesuré.
 - [C188](refonte/journal/C188.md) — cause du grain des flammes, gaz du bois étalé et feu dessiné en nappes minces, avec la combustion et le coût mesurés.
+- [C205](refonte/journal/C205.md) — flamme 2D : noms des curseurs lisibles de nouveau, calcul GPU réduit de plus d’un tiers à simulation égale.
 - [C176](refonte/journal/C176.md) — souffler sur les braises (C176.3, table corrigée) et ajouter une bûche sans réinitialiser (C176.2) sur le foyer expérimental, plus la lecture des bancs corrigée.
 - [C186a](refonte/journal/C186a.md) — Correctif `outil-souffle` (`brush.strength`) et profilage CPU opt-in zéro allocation de `ApproxFlameEngine` (`c186:profile`, 430–545 dégradés/image, verdict `indéterminé` sur M4).
 - [Feuille de route C132–C165](refonte/FEUILLE_DE_ROUTE_TOUT_2026_12_02.md) — Studio natif Rust/wgpu dans GPUI et effets visuels, trois vagues.

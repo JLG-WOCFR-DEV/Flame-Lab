@@ -144,10 +144,10 @@ export class GpuCflController {
     return this.levels[this.levels.length - 1].view;
   }
 
-  encode(encoder: GPUCommandEncoder, velocityIndex: number, uniformOffset = 0): number {
+  encode(pass: GPUComputePassEncoder, velocityIndex: number, uniformOffset = 0): number {
     this.assertAlive();
     this.dispatch(
-      encoder,
+      pass,
       'cfl/base',
       this.pipelines.reduceMac.pipeline,
       this.baseBindGroups[velocityIndex],
@@ -158,7 +158,7 @@ export class GpuCflController {
     for (let index = 1; index < this.levels.length; index += 1) {
       const level = this.levels[index];
       this.dispatch(
-        encoder,
+        pass,
         `cfl/level-${index}`,
         this.pipelines.reduce.pipeline,
         this.reductionBindGroups[index - 1],
@@ -177,7 +177,7 @@ export class GpuCflController {
   }
 
   private dispatch(
-    encoder: GPUCommandEncoder,
+    pass: GPUComputePassEncoder,
     label: string,
     pipeline: GPUComputePipeline,
     bindGroup: GPUBindGroup,
@@ -185,11 +185,11 @@ export class GpuCflController {
     height: number,
     uniformOffset = 0,
   ): void {
-    const pass = encoder.beginComputePass({ label: `flame/${label}` });
+    pass.pushDebugGroup(`flame/${label}`);
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, bindGroup, [uniformOffset]);
     pass.dispatchWorkgroups(workgroupCount(width), workgroupCount(height), 1);
-    pass.end();
+    pass.popDebugGroup();
   }
 
   private assertAlive(): void {

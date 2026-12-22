@@ -34,7 +34,8 @@ interface PressureLevel {
 interface PressurePipelines {
   obstacle: CheckedComputePipeline;
   clearPair: CheckedComputePipeline;
-  smooth: CheckedComputePipeline;
+  /** By number of sweeps per dispatch, minus one. */
+  smooth: CheckedComputePipeline[];
   restrict: CheckedComputePipeline;
   prolong: CheckedComputePipeline;
 }
@@ -46,6 +47,10 @@ interface PressureBindGroups {
   restrict: [GPUBindGroup, GPUBindGroup][];
   prolong: GPUBindGroup[][];
 }
+
+/** Sweeps grouped in one dispatch by pressure_smooth.wgsl, and its workgroup side. */
+const MAX_SWEEPS = 4;
+const SMOOTH_WORKGROUP = 16;
 
 function clampInteger(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(Math.round(value), minimum), maximum);
@@ -145,10 +150,11 @@ export class GpuMultigridPressureSolver {
             storageTextureLayoutEntry(2, 'r32float'),
           ],
         }),
-        smooth: await createCheckedComputePipeline({
+        smooth: await Promise.all(Array.from({ length: MAX_SWEEPS }, (_, index) => createCheckedComputePipeline({
           device,
-          label: 'flame/multigrid-smooth',
+          label: `flame/multigrid-smooth-${index + 1}`,
           source: smoothShader,
+          constants: { sweeps: index + 1 },
           entries: [
             uniformLayoutEntry(0, { dynamicOffset: true }),
             sampledTextureLayoutEntry(1, 'unfilterable-float'),
@@ -156,7 +162,7 @@ export class GpuMultigridPressureSolver {
             sampledTextureLayoutEntry(3, 'unfilterable-float'),
             storageTextureLayoutEntry(4, 'r32float'),
           ],
-        }),
+        }))),
         restrict: await createCheckedComputePipeline({
           device,
           label: 'flame/multigrid-restrict-residual',
@@ -213,7 +219,7 @@ export class GpuMultigridPressureSolver {
       const smooth = levels.map((level, index) =>
         [0, 1].map((pressureIndex) =>
           make(
-            pipelines.smooth,
+            pipelines.smooth[0],
             `flame/pressure-smooth/l${index}/p${pressureIndex}`,
             [
               {
@@ -318,13 +324,13 @@ export class GpuMultigridPressureSolver {
     return this.levels[0].sdf.view;
   }
 
-  encodeObstacles(encoder: GPUCommandEncoder, uniformOffset = 0): number {
+  encodeObstacles(pass: GPUComputePassEncoder, uniformOffset = 0): number {
     this.assertAlive();
     this.activeUniformOffset = uniformOffset;
     for (let index = 0; index < this.levels.length; index += 1) {
       const level = this.levels[index];
       this.dispatch(
-        encoder,
+        pass,
         `obstacle/l${index}`,
         this.pipelines.obstacle.pipeline,
         this.bindGroups.obstacle[index],
@@ -335,14 +341,14 @@ export class GpuMultigridPressureSolver {
     return this.levels.length;
   }
 
-  encodeClearAll(encoder: GPUCommandEncoder, uniformOffset = 0): number {
+  encodeClearAll(pass: GPUComputePassEncoder, uniformOffset = 0): number {
     this.assertAlive();
     this.activeUniformOffset = uniformOffset;
     for (let index = 0; index < this.levels.length; index += 1) {
       const level = this.levels[index];
       level.pressureIndex = 0;
       this.dispatch(
-        encoder,
+        pass,
         `pressure-clear/l${index}`,
         this.pipelines.clearPair.pipeline,
         this.bindGroups.clearPair[index],
@@ -354,7 +360,7 @@ export class GpuMultigridPressureSolver {
   }
 
   encodeSolve(
-    encoder: GPUCommandEncoder,
+    pass: GPUComputePassEncoder,
     controls: FlameControls,
     uniformOffset = 0,
   ): number {
@@ -366,11 +372,7 @@ export class GpuMultigridPressureSolver {
     // no scalar/velocity reset or readback is needed. Obstacle-free V-cycles
     // remain unchanged pending compatible coarse operators.
     if (controls.obstacleMode !== 'none') {
-      const iterations = 32;
-      for (let iteration = 0; iteration < iterations; iteration += 1) {
-        this.encodeSmooth(encoder, 0);
-      }
-      return iterations;
+      return this.encodeSmooth(pass, 0, 32);
     }
     const cycles = clampInteger(controls.multigridCycles, 1, 3);
     const preSmooth = clampInteger(controls.preSmooth, 1, 4);
@@ -380,15 +382,12 @@ export class GpuMultigridPressureSolver {
 
     for (let cycle = 0; cycle < cycles; cycle += 1) {
       for (let levelIndex = 0; levelIndex < this.levels.length - 1; levelIndex += 1) {
-        for (let iteration = 0; iteration < preSmooth; iteration += 1) {
-          this.encodeSmooth(encoder, levelIndex);
-          dispatches += 1;
-        }
+        dispatches += this.encodeSmooth(pass, levelIndex, preSmooth);
         const coarseIndex = levelIndex + 1;
         const coarse = this.levels[coarseIndex];
         coarse.pressureIndex = 0;
         this.dispatch(
-          encoder,
+          pass,
           `pressure-clear/l${coarseIndex}`,
           this.pipelines.clearPair.pipeline,
           this.bindGroups.clearPair[coarseIndex],
@@ -399,7 +398,7 @@ export class GpuMultigridPressureSolver {
 
         const fine = this.levels[levelIndex];
         this.dispatch(
-          encoder,
+          pass,
           `pressure-restrict/l${levelIndex}`,
           this.pipelines.restrict.pipeline,
           this.bindGroups.restrict[levelIndex][fine.pressureIndex],
@@ -410,17 +409,14 @@ export class GpuMultigridPressureSolver {
       }
 
       const coarsestIndex = this.levels.length - 1;
-      for (let iteration = 0; iteration < coarseSmooth; iteration += 1) {
-        this.encodeSmooth(encoder, coarsestIndex);
-        dispatches += 1;
-      }
+      dispatches += this.encodeSmooth(pass, coarsestIndex, coarseSmooth);
 
       for (let levelIndex = this.levels.length - 2; levelIndex >= 0; levelIndex -= 1) {
         const fine = this.levels[levelIndex];
         const coarse = this.levels[levelIndex + 1];
         const groupIndex = fine.pressureIndex * 2 + coarse.pressureIndex;
         this.dispatch(
-          encoder,
+          pass,
           `pressure-prolong/l${levelIndex}`,
           this.pipelines.prolong.pipeline,
           this.bindGroups.prolong[levelIndex][groupIndex],
@@ -429,10 +425,7 @@ export class GpuMultigridPressureSolver {
         );
         fine.pressureIndex = 1 - fine.pressureIndex;
         dispatches += 1;
-        for (let iteration = 0; iteration < postSmooth; iteration += 1) {
-          this.encodeSmooth(encoder, levelIndex);
-          dispatches += 1;
-        }
+        dispatches += this.encodeSmooth(pass, levelIndex, postSmooth);
       }
     }
 
@@ -449,35 +442,40 @@ export class GpuMultigridPressureSolver {
     }
   }
 
-  private encodeSmooth(
-    encoder: GPUCommandEncoder,
-    levelIndex: number,
-  ): void {
+  /** `sweeps` damped Jacobi sweeps, grouped by up to four per dispatch. Returns the dispatch count. */
+  private encodeSmooth(pass: GPUComputePassEncoder, levelIndex: number, sweeps: number): number {
     const level = this.levels[levelIndex];
-    this.dispatch(
-      encoder,
-      `pressure-smooth/l${levelIndex}`,
-      this.pipelines.smooth.pipeline,
-      this.bindGroups.smooth[levelIndex][level.pressureIndex],
-      level.width,
-      level.height,
-    );
-    level.pressureIndex = 1 - level.pressureIndex;
+    let dispatches = 0;
+    for (let left = sweeps; left > 0; left -= MAX_SWEEPS) {
+      this.dispatch(
+        pass,
+        `pressure-smooth/l${levelIndex}`,
+        this.pipelines.smooth[Math.min(left, MAX_SWEEPS) - 1].pipeline,
+        this.bindGroups.smooth[levelIndex][level.pressureIndex],
+        level.width,
+        level.height,
+        SMOOTH_WORKGROUP,
+      );
+      level.pressureIndex = 1 - level.pressureIndex;
+      dispatches += 1;
+    }
+    return dispatches;
   }
 
   private dispatch(
-    encoder: GPUCommandEncoder,
+    pass: GPUComputePassEncoder,
     label: string,
     pipeline: GPUComputePipeline,
     bindGroup: GPUBindGroup,
     width: number,
     height: number,
+    workgroup = 8,
   ): void {
-    const pass = encoder.beginComputePass({ label: `flame/${label}` });
+    pass.pushDebugGroup(`flame/${label}`);
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, bindGroup, [this.activeUniformOffset]);
-    pass.dispatchWorkgroups(workgroupCount(width), workgroupCount(height), 1);
-    pass.end();
+    pass.dispatchWorkgroups(workgroupCount(width, workgroup), workgroupCount(height, workgroup), 1);
+    pass.popDebugGroup();
   }
 
   private assertAlive(): void {

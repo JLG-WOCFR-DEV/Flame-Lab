@@ -4,6 +4,7 @@ import { detectorFor, warm, PNG } from '../refonte/first-pixel-analysis.mjs';
 import { PARITY_FRAME_KEYS, parityReference } from './parity.mjs';
 import { TIMES, VIEWPORT } from './config.mjs';
 export { PNG };
+export { COOL_SMOKE_DETECTION, blueFlame, coolSmokeIndicators, comparePlumeCoverage } from './cool-smoke.mjs';
 export const DETECTION = { c22: { flame: detectorFor('bois'), fumee: detectorFor('fumee') },
   smokeContrast: 6, smokeChroma: 16, smokeLuminance: 4,
   // C75: smoke lit by the fire leaves the neutral detector without losing density.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { PNG, FRAME_KEYS, DERIVED_KEYS, indicators, derived, tolerance, compareRun, compareValue } from './analysis.mjs';
+import { PNG, FRAME_KEYS, DERIVED_KEYS, indicators, derived, tolerance, compareRun, compareValue, blueFlame, coolSmokeIndicators, comparePlumeCoverage } from './analysis.mjs';
 import { TIMES, RECIPES, QUALITY as QUALITY_FOR_TEST, benchUrl } from './config.mjs';
 import { PROTOCOL, validateBaseline } from './baseline.mjs';
 import { options } from './run.mjs';
@@ -471,4 +471,52 @@ test('C125 the source fingerprints of a campaign cover new files that are not co
   const args = sourceFilesCommand();
   assert.deepEqual(args.slice(0, 4), ['ls-files', '--cached', '--others', '--exclude-standard']);
   for (const path of ['src', 'scripts/recipes', 'core.html']) assert.ok(args.includes(path), path);
+});
+
+test('C182 counter-example 1: cool rim tint preserves plumeArea while neutral smokeArea drops', () => {
+  const bg = picture(), neutral = picture(), cool = picture();
+  rectangle(neutral, 600, 260, 680, 420, [70, 71, 74]);
+  rectangle(cool, 600, 260, 680, 420, [58, 70, 92]);
+  const histNeutral = indicators(neutral, bg, 'fumee', RECIPES.fumee);
+  const histCool = indicators(cool, bg, 'fumee', RECIPES.fumee);
+  assert.ok(histNeutral.smokeArea > 0 && histCool.smokeArea === 0, 'le détecteur neutre historique chute');
+  const gotNeutral = coolSmokeIndicators(neutral, bg, 'fumee', RECIPES.fumee);
+  const gotCool = coolSmokeIndicators(cool, bg, 'fumee', RECIPES.fumee);
+  assert.equal(gotNeutral.plumeArea, gotCool.plumeArea);
+  assert.equal(gotCool.coolSmokeArea, gotNeutral.neutralSmokeArea);
+  assert.equal(comparePlumeCoverage(gotCool, gotNeutral, 0.10).pass, true);
+});
+
+test('C182 counter-example 2: removing half of the plume fails comparePlumeCoverage', () => {
+  const bg = picture(), full = picture(), half = picture();
+  rectangle(full, 600, 260, 680, 420, [58, 70, 92]);
+  rectangle(half, 600, 260, 640, 420, [58, 70, 92]);
+  const gotFull = coolSmokeIndicators(full, bg, 'fumee', RECIPES.fumee);
+  const gotHalf = coolSmokeIndicators(half, bg, 'fumee', RECIPES.fumee);
+  const cmp = comparePlumeCoverage(gotHalf, gotFull, 0.10);
+  assert.equal(cmp.pass, false);
+  assert.ok(Math.abs(cmp.relativeError - 0.5) < 1e-6);
+});
+
+test('C182 counter-example 3: static blue gradient background without smoke stays empty', () => {
+  const bg = picture();
+  for (let y = 0; y < bg.height; y++) for (let x = 0; x < bg.width; x++) {
+    bg.data.set([20, 45 + (y % 40), 110 + (x % 60), 255], 4 * (x + y * bg.width));
+  }
+  const got = coolSmokeIndicators(bg, bg, 'fumee', RECIPES.fumee);
+  assert.equal(got.coolSmokeArea, 0);
+  assert.equal(got.plumeArea, 0);
+});
+
+test('C182 counter-example 4: Chalumeau blue flame is classified as blueFlame, never cool smoke', () => {
+  const bg = picture(), im = picture();
+  const samples = [[40, 95, 220], [110, 155, 245], [30, 60, 140]];
+  samples.forEach((rgb, k) => {
+    const data = Uint8Array.from([...rgb, 255]);
+    assert.equal(blueFlame(data, 0), true, `échantillon bleu ${rgb}`);
+    rectangle(im, 590 + k * 20, 300, 610 + k * 20, 340, rgb);
+  });
+  const got = coolSmokeIndicators(im, bg, 'fumee', RECIPES.fumee);
+  assert.equal(got.coolSmokeArea, 0);
+  assert.equal(got.plumeArea, 0);
 });

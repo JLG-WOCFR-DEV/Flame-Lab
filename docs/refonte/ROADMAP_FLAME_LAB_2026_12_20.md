@@ -2,6 +2,8 @@
 
 **Feuille de route du 20 décembre 2026** · Studio 0.7.0-alpha.1 · Base locale `refonte/p0-socle` à `0cca1075`. Proposition de travail. Les résultats passés sont sourcés, les budgets et seuils futurs sont des objectifs à éprouver. Tous les effets sont visuels.
 
+**Mise à jour du 22 décembre 2026.** C176.2 est livré sur le foyer expérimental ([journal](journal/C176.md)). L’ordre des lots suivants est repris dans [Faire mieux que FireyJS](PLAN_FACE_A_FIREYJS_2026_12_22.md) : C187 et C188 passent devant.
+
 **La démonstration à viser.** Le feu est presque éteint. On pose une bûchette au croisement, on souffle deux fois et une langue de feu réapparaît du côté chaud. Un filet d’eau la coupe. Le son suit l’action. On recommence la même séquence, on la cadre verticalement et on en sort une boucle. Sur un appareil modeste, on retrouve le rythme du geste et la couleur du feu, même si les contacts et le volume sont simplifiés.
 
 **Mon choix.** Finir cette interaction sur le studio existant. Réserver du temps à Basique dès le premier cycle. Pour Ultra, exiger un gain visible en mouvement. Extraire les responsabilités qui gênent ces trois travaux, une par une. Garder la piste native indépendante jusqu’à une démonstration complète.
@@ -32,7 +34,7 @@ Les numéros déjà attribués gardent leur sens dans le [plan du foyer](ROADMAP
 | Acquis vérifié dans les sources ou les journaux | Décision proposée |
 |---|---|
 | Le [catalogue](../../src/core/presets.ts) compte 13 identifiants. Le banc C37 suit Bougie, Bois, Torche, Brasier, Lance et Fumée | Garder ce socle stable et ajouter des séquences courtes pour les sept autres. Explosion est prioritaire depuis C178 |
-| [C171.5](journal/C171.md) fait vivre les trois bûches. Vers 180 s les flammes se retirent. Entre 300 et 420 s les braises disparaissent. Environ 69 % de la réserve subsiste dans le cas mesuré | Distinguer température, surface accessible et réserve. Le bois restant au centre ne suffit pas à justifier un rallumage |
+| [C171.5](journal/C171.md) fait vivre les trois bûches. Vers 180 s les flammes se retirent. Entre 300 et 420 s les braises disparaissent. Environ 67 % de la réserve subsiste dans le cas mesuré | Distinguer température, surface accessible et réserve. Le bois restant au centre ne suffit pas à justifier un rallumage |
 | [C170](journal/C170.md) a déjà la visée sur la surface et l’aperçu tactile. [F01](journal/F01.md) a une feuille derrière `?papier=on` | Réutiliser la visée et les trajectoires. Juger la seconde itération de la feuille avant de l’exposer partout |
 | [C178](journal/C178.md) est actif sur Fumée et Explosion. Sur Bois avec l’option, le M4 chargé suggérait environ +2,3 ms en Équilibré et +8 à +12 ms en Détaillé | Décomposer le coût avant toute généralisation. La fenêtre Fumée en Détaillé donnait elle-même des résultats contradictoires |
 | [C168](journal/C168.md) lit déjà le bruit dans les treillis en Équilibré. [C167](journal/C167.md) a essayé le transport du détail. [C88](journal/C88.md) a spécialisé la pression sans obstacles | Reprendre Équilibré actuel comme témoin. Les anciens gains de C167 face à la lecture 64³ ne se cumulent pas avec C168 |

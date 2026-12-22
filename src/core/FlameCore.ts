@@ -1098,14 +1098,13 @@ export class FlameCore implements FlameEngine {
   /** Per frame: weather time, the fire that tints the drops, steam where drops meet flames. */
   private advanceWeather(dt: number): void {
     const weather = this.weather;
-    if (!weather || weather.id === 'aucune') { this.weatherSteam?.update([], this.solver?.simulationTime ?? 0); return; }
-    const time = this.solver.simulationTime;
-    weather.time.value = time;
+    const time = this.solver?.simulationTime ?? 0;
+    // The décors move on the same clock and wind, with or without rain (grass, embers of the forge).
+    if (weather) { weather.time.value = time; if (this.solver) weather.setWind(this.solver.effectiveWind); }
+    if (!weather || weather.id === 'aucune') { this.weatherSteam?.update([], time); return; }
     const [fx, fy, fz] = this.fireCenter();
     const fire = Math.min(1.5, this.metrics.activity.fire);
     weather.fire.value.set(fx, fy + this.preset.worldHeight * 0.15, fz, fire);
-    const wind = this.solver.effectiveWind;
-    weather.setWind([wind[0], wind[1], wind[2]]);
     weather.fireColor.value.copy(this.fireLight.color);
     this.weatherPuffClock += dt;
     const every = weather.id === 'pluie' ? 0.12 : 0.3;
@@ -1702,10 +1701,10 @@ export class FlameCore implements FlameEngine {
     // The cinema look survives a rebuild (the halation uniform is the new volume's).
     this.volume.halation.value = this.cinema ? 1 : 0;
     this.volume.gradeSaturation.value = this.cinema ? CINEMA_SATURATION : 1;
-    // Ambience and weather follow the new recipe's size.
-    if (this.ambience) this.ambience.apply(this.ambience.id, preset.worldHeight);
     if (this.weather && this.weather.id !== 'aucune') this.weather.set(this.weather.id, this.solver.bounds, preset.worldHeight);
     if (this.floorMesh) this.bindFloorShadow();
+    // Ambience and weather follow the new recipe's size (the clearing reads the shadow bound above).
+    if (this.ambience) this.ambience.apply(this.ambience.id, preset.worldHeight);
     // C125: a new field, so a new light (guarded: CPU harnesses build a core without the constructor).
     if (this.fireLight) {
       if (this.fireField) this.scene.remove(this.fireField);
@@ -2073,6 +2072,7 @@ export class FlameCore implements FlameEngine {
     const lightT = texture3D(this.volume.lightVolumeTexture, sampleUvw, 0).r.clamp(0, 1);
     const shadow = select(inside, float(1).sub(this.volume.floorShadowUniform.clamp(0, 1).mul(float(1).sub(lightT))), float(1));
     material.colorNode = materialColor.mul(shadow);
+    if (this.ambience) this.ambience.floorShadow = shadow;
     material.needsUpdate = true;
   }
 

@@ -50,6 +50,8 @@ Une flamme réelle brille surtout sur une couche mince, là où le gaz rencontre
 
 ### 3. Un décor de nuit pour le foyer · C201
 
+**Livré le 22 décembre 2026, au choix dans le panneau Ambiance, image à juger** ([journal](journal/C201.md)).
+
 Un seul décor, très soigné : sol de terre et d’herbe éclairé par le feu, lisière et relief lointains, ciel sombre. Il donne l’échelle et la profondeur qui manquent au fond noir. Le fond noir reste disponible.
 
 ### 4. Le Foyer devient l’accueil · C172

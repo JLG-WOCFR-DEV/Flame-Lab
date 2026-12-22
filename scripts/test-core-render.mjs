@@ -18,6 +18,8 @@ import { sameMarch } from './refonte/c127-march-shader.mjs';
 import { uniform } from 'three/tsl';
 import { OPENNESS_PATHS, OPENNESS_SAMPLES, SHOULDER_KNEE, SMOKE_LOOK, TEAR_FREQUENCY, rimColour, rimDirection, scatterAlbedo, shoulderColour, skyOpenness, smokeCoolness, tearFactor, tearPhase } from '../src/core/render/smokeLook.ts';
 import { FLAME_SHEETS, sheetEmission, sheetMean, sheetsSuit } from '../src/core/render/flameSheets.ts';
+import { Ambience, AMBIENCES, Weather } from '../src/core/render/ambience.ts';
+import { bladePlaces, CLEARING, firGeometry, groundHeight, treePlaces, trunkGeometry } from '../src/core/render/nightClearing.ts';
 import { DETAIL_FLOW_MAX_SPEED, DETAIL_FLOW_PERIOD, blendFlowDetail, flowDetailWithFineOctave, clampFlowVelocity, detailFlowCoordinate, detailFlowOffset, detailFlowPhases } from '../src/core/render/detailFlow.ts';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
   blackbodyLutCoordinate, combineDetailOctaves, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint,
@@ -2284,4 +2286,33 @@ test('C178: off allocates nothing; on owns a light volume, its pass and a materi
   for (const o of owned) o.addEventListener('dispose', () => { gone += 1; });
   volume.dispose(); volume.dispose(); assert.equal(gone, 2); assert.equal(volume.smokeLight, null);
   volume.setSmokeLook(true); assert.equal(volume.smokeLight, null);
+});
+
+test('C201: the clearing keeps the hearth flat and bare, and its trees away from the camera', () => {
+  for (let k = 0; k < 400; k += 1) { const a = k * 2.4, r = CLEARING.flat * (k / 400); assert.equal(groundHeight(Math.cos(a) * r, Math.sin(a) * r), 0); }
+  const blades = bladePlaces(), again = bladePlaces();
+  assert.deepEqual(blades, again); assert.equal(blades.length, CLEARING.blades);
+  for (const b of blades) { const r = Math.hypot(b.x, b.z); assert.ok(r > CLEARING.earth - 0.07 && r < CLEARING.meadow + 0.2 && b.tall > 0.01 && b.tall < 0.13, `${r} ${b.tall}`); }
+  for (const t of [...treePlaces(CLEARING.trunks, CLEARING.trees, 8, 23), ...treePlaces(CLEARING.firs, 4.6, CLEARING.forest, 131)]) assert.ok(Math.hypot(t.x, t.z) >= CLEARING.trees - 1e-9);
+  for (const geometry of [firGeometry(3), trunkGeometry(0)]) {
+    const p = geometry.getAttribute('position'); assert.ok(p.array.every(Number.isFinite)); assert.equal(geometry.getAttribute('normal').count, p.count);
+    geometry.computeBoundingBox(); assert.ok(geometry.boundingBox.max.y <= 1.001 && geometry.boundingBox.min.y > -0.2);
+  }
+});
+
+test('C201: the clearing replaces the studio floor, then gives everything back', () => {
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b0b0e);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 8), new THREE.MeshStandardNodeMaterial()), weather = new Weather(), ambience = new Ambience(scene, floor, weather);
+  assert.ok(AMBIENCES.some((entry) => entry.id === 'clairiere')); assert.equal(AMBIENCES[0].id, 'studio', 'le fond noir reste le premier choix');
+  ambience.apply('clairiere', 1.8);
+  assert.equal(floor.visible, false); assert.ok(scene.fog);
+  const owned = new Set(); let released = 0;
+  ambience.group.traverse((o) => { if (o.geometry) { owned.add(o.geometry); owned.add(o.material); } });
+  assert.ok(owned.size >= 12); for (const item of owned) item.addEventListener('dispose', () => { released += 1; });
+  // A new recipe rebuilds the décor at its size: nothing of the former one is left.
+  ambience.apply('clairiere', 3.6); assert.equal(released, owned.size);
+  ambience.apply('studio', 1.8);
+  assert.equal(floor.visible, true); assert.equal(scene.fog, null); assert.equal(ambience.group.children.length, 0); assert.equal(scene.background.getHex(), 0x0b0b0e);
+  ambience.apply('clairiere', 1.8); ambience.dispose(); assert.equal(floor.visible, true); assert.equal(scene.children.includes(ambience.group), false);
+  weather.dispose();
 });

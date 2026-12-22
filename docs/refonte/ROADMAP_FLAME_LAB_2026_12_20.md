@@ -2,7 +2,7 @@
 
 **Feuille de route du 20 décembre 2026** · Studio 0.7.0-alpha.1 · Base locale `refonte/p0-socle` à `0cca1075`. Proposition de travail. Les résultats passés sont sourcés, les budgets et seuils futurs sont des objectifs à éprouver. Tous les effets sont visuels.
 
-**Mise à jour du 22 décembre 2026.** C176.2 est livré sur le foyer expérimental ([journal](journal/C176.md)). L’ordre des lots suivants est repris dans [Faire mieux que FireyJS](PLAN_FACE_A_FIREYJS_2026_12_22.md) : C187 et C188 passent devant. C187 est livré et son bois retenu par l’utilisateur ([journal](journal/C187.md)). C188 est livré et retenu sur le foyer expérimental, Bois et Brasier ([journal](journal/C188.md)). C205 rend la flamme 2D lisible et plus légère ([journal](journal/C205.md)).
+**Mise à jour du 22 décembre 2026.** C176.2 est livré sur le foyer expérimental ([journal](journal/C176.md)). L’ordre des lots suivants est repris dans [Faire mieux que FireyJS](PLAN_FACE_A_FIREYJS_2026_12_22.md) : C187 et C188 passent devant. C187 est livré et son bois retenu par l’utilisateur ([journal](journal/C187.md)). C188 est livré et retenu sur le foyer expérimental, Bois et Brasier ([journal](journal/C188.md)). C201, la clairière de nuit, est livré, image à juger ([journal](journal/C201.md)). C205 rend la flamme 2D lisible et plus légère ([journal](journal/C205.md)).
 
 **La démonstration à viser.** Le feu est presque éteint. On pose une bûchette au croisement, on souffle deux fois et une langue de feu réapparaît du côté chaud. Un filet d’eau la coupe. Le son suit l’action. On recommence la même séquence, on la cadre verticalement et on en sort une boucle. Sur un appareil modeste, on retrouve le rythme du geste et la couleur du feu, même si les contacts et le volume sont simplifiés.
 

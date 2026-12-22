@@ -1,6 +1,6 @@
 /**
- * Ambiences around the fire (visual only): four « écrins » (studio, misty
- * moonlight, dark forge, wet ground) and weather (rain, snow) animated on the
+ * Ambiences around the fire (visual only): five « écrins » (studio, night
+ * clearing, misty moonlight, dark forge, wet ground) and weather (rain, snow) animated on the
  * GPU from a per-drop id and the time uniform: no CPU work per frame beyond
  * a few uniforms. Drops lean with the solver wind (CPU value, no readback),
  * take the fire's colour near it and vanish in the hot column above it. The
@@ -12,15 +12,17 @@ import {
   abs, attribute, clamp, float, floor as tslFloor, fract, hash, length, materialMetalness, materialRoughness, max, mix, mx_noise_float,
   positionGeometry, positionWorld, sin, smoothstep, uniform, vec2, vec3,
 } from 'three/tsl';
+import { buildClearing, NIGHT_HAZE } from './nightClearing.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TSL node typing, as in the other render files.
 type Node = any;
 
-export type AmbienceId = 'studio' | 'lune' | 'forge' | 'mouille';
+export type AmbienceId = 'studio' | 'clairiere' | 'lune' | 'forge' | 'mouille';
 export type WeatherId = 'aucune' | 'pluie' | 'neige';
 
 export const AMBIENCES: readonly { id: AmbienceId; label: string; hint: string }[] = [
   { id: 'studio', label: 'Studio', hint: 'Fond neutre du studio.' },
+  { id: 'clairiere', label: 'Clairière', hint: 'Herbe, sapins et étoiles, éclairés par le feu.' },
   { id: 'lune', label: 'Pleine lune', hint: 'Nuit bleutée, brume et lune froide.' },
   { id: 'forge', label: 'Forge', hint: 'Dalles et murs de pierre qui captent le feu.' },
   { id: 'mouille', label: 'Sol mouillé', hint: 'Sol brillant qui renvoie la lueur.' },
@@ -33,11 +35,13 @@ export const WEATHERS: readonly { id: WeatherId; label: string }[] = [
 interface FloorLook { color: number; roughness: number; metalness: number }
 const FLOORS: Record<AmbienceId, FloorLook> = {
   studio: { color: 0x1d1a18, roughness: 0.92, metalness: 0 },
+  // The clearing has its own ground (nightClearing.ts); the studio floor is hidden.
+  clairiere: { color: 0x1d1a18, roughness: 0.92, metalness: 0 },
   lune: { color: 0x1a1e25, roughness: 0.85, metalness: 0 },
   forge: { color: 0x231c18, roughness: 0.78, metalness: 0.05 },
   mouille: { color: 0x0b0d10, roughness: 0.1, metalness: 0.35 },
 };
-const BACKGROUNDS: Record<AmbienceId, number> = { studio: 0x0b0b0e, lune: 0x0b1322, forge: 0x110b09, mouille: 0x07080a };
+const BACKGROUNDS: Record<AmbienceId, number> = { studio: 0x0b0b0e, clairiere: 0x0b0b0e, lune: 0x0b1322, forge: 0x110b09, mouille: 0x07080a };
 
 /** Builds and swaps the décor of an ambience; owns its meshes and lights. */
 export class Ambience {
@@ -52,6 +56,8 @@ export class Ambience {
   private readonly wet = uniform(0);
   /** Size of the puddle pattern (world units per puddle). */
   private readonly puddleScale = uniform(1);
+  /** Shadow of the smoke on the studio floor (FlameCore.bindFloorShadow), for the décors with their own ground. */
+  floorShadow: Node | null = null;
 
   constructor(scene: THREE.Scene, floor: THREE.Mesh, weather: Weather) {
     this.scene = scene;
@@ -99,7 +105,12 @@ export class Ambience {
     this.puddleScale.value = h * 0.55;
     (this.scene.background as THREE.Color).setHex(BACKGROUNDS[id]);
     this.scene.fog = null;
-    if (id === 'lune') {
+    this.floor.visible = id !== 'clairiere';
+    if (id === 'clairiere') {
+      (this.scene.background as THREE.Color).copy(NIGHT_HAZE);
+      this.scene.fog = new THREE.Fog(NIGHT_HAZE, h * 5, h * 34);
+      this.owned.push(...buildClearing(this.group, h, { time: this.weather.time, slant: this.weather.slant, shadow: this.floorShadow }));
+    } else if (id === 'lune') {
       this.scene.fog = new THREE.Fog(BACKGROUNDS.lune, h * 3, h * 16);
       const moon = this.mesh(new THREE.SphereGeometry(h * 0.7, 32, 16), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(1.6, 1.7, 1.9), fog: false, toneMapped: false }));
       moon.position.set(-h * 7, h * 6, -h * 14);
@@ -162,6 +173,7 @@ export class Ambience {
     for (const item of this.owned) item.dispose();
     this.owned = [];
     this.scene.fog = null;
+    this.floor.visible = true;
   }
 
   dispose(): void {

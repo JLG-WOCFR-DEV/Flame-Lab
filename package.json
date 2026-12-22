@@ -35,6 +35,7 @@
     "c176:studio:browser": "node scripts/refonte/c176-studio.mjs",
     "c187:foyer:browser": "node scripts/refonte/c187-foyer.mjs",
     "c188:nappes:browser": "node scripts/refonte/c188-nappes.mjs",
+    "c201:clairiere:browser": "node scripts/refonte/c201-clairiere.mjs",
     "c205:planar:browser": "node scripts/refonte/c205-planar.mjs",
     "c176:buchette:browser": "node scripts/refonte/c176-buchette.mjs",
     "c171:studio:browser": "node scripts/refonte/c171-studio.mjs",

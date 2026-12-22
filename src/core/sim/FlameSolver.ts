@@ -258,6 +258,9 @@ export class FlameSolver {
   private readonly flowUniforms: Record<Exclude<keyof FlowParams, 'wind'>, Node> & { wind: Node };
   private readonly brushSlots: BrushSlot[];
   private readonly solidFuelUniforms: Record<keyof SolidFuelParams, Node>;
+  /** C176.3: local wood bellows jet (xyz = center, w = radius) and (x = softness, y = intensity). */
+  private readonly bellowsPosRadius = uniform(new THREE.Vector4(0, 0, 0, 0));
+  private readonly bellowsState = uniform(new THREE.Vector4(0, 0, 0, 0));
   private readonly woodNext: THREE.Storage3DTexture | null = null;
   private readonly woodInit: THREE.Data3DTexture | null = null;
   private readonly wetness: { readonly map: THREE.DataTexture; readonly wetness: WoodWetness } | null;
@@ -545,10 +548,22 @@ export class FlameSolver {
     this.solidDirty = true;
   }
 
+  /** C176.3: drive local bellows stoking on the wood pyrolysis pass (zero storage textures added). */
+  setWoodBellows(center: readonly [number, number, number] | null, radius = 0, softness = 0, intensity = 0): void {
+    if (!center || intensity <= 0 || radius <= 0) {
+      this.bellowsPosRadius.value.set(0, 0, 0, 0);
+      this.bellowsState.value.set(0, 0, 0, 0);
+      return;
+    }
+    this.bellowsPosRadius.value.set(center[0], center[1], center[2], Math.max(0, radius));
+    this.bellowsState.value.set(Math.max(0, softness), Math.min(1, Math.max(0, intensity)), 0, 0);
+  }
+
   /** Zero every field on the next step (scene reset). */
   reset(): void {
     this.clearPending = true;
     this.simulationTime = 0;
+    this.setWoodBellows(null);
     // C53: the effective solid follows the reset wood and fall flags.
     if (this.collapsePasses) { this.solidDirty = true; this.nextTick = 0; }
   }
@@ -1243,13 +1258,26 @@ export class FlameSolver {
         laplacian.addAssign(select(woodNeighbour, this.load(texture, nb.coord).y.sub(theta), float(0)));
       }
 
-      // heatWood: drive toward 1 above the ignition gate, conduction, quench.
+      // heatWood: drive toward 1 above the ignition gate, bellows stoke, conduction, quench.
       // C171.3: water left on the log holds the heating back and cools (wetness m).
+      const wood = prev.x;
       const p = this.worldOf(this.uvwOf(c, dims));
       const wet = this.wetness ? wetNearest(this.wetness.map, this.wetness.wetness, p) : float(0);
+      // C176.3: mirror of solidFuel.ts bellowsStoke() on hot exposed embers with reserve.
+      const bellowsDist = p.sub(this.bellowsPosRadius.xyz).length();
+      const bellowsFalloff = float(1).sub(smoothstep(this.bellowsPosRadius.w, this.bellowsPosRadius.w.add(this.bellowsState.x.max(1e-6)), bellowsDist));
+      const bellowsHotGate = smoothstep(k.bellowsMinTheta, k.bellowsMinTheta.add(0.14).min(1), theta);
+      const bellowsReserve = wood.div(k.depletion.max(1e-6)).min(1);
+      const bellowsEligible = k.bellowsBoost.greaterThan(0)
+        .and(this.bellowsState.y.greaterThan(0))
+        .and(faces.greaterThan(0))
+        .and(wood.greaterThan(0))
+        .and(theta.greaterThan(k.bellowsMinTheta));
+      const stoke = select(bellowsEligible, this.bellowsState.y.clamp(0, 1).mul(bellowsFalloff).mul(bellowsHotGate).mul(bellowsReserve).mul(float(1).sub(wet)), float(0));
       const drive = smoothstep(k.ignitionHeat, k.ignitionHeat.add(k.ignitionWidth), neighbourHeat).mul(float(1).sub(wet));
       const heated = theta.add(
         k.heatUpRate.mul(drive).mul(float(1).sub(theta))
+          .add(k.bellowsBoost.mul(stoke).mul(float(1).sub(theta)))
           .sub(k.coolDownRate.mul(hold).mul(float(1).sub(drive)).mul(theta))
           .sub(k.wetCooling.mul(wet).mul(theta)).mul(dt),
       ).toVar();
@@ -1264,10 +1292,9 @@ export class FlameSolver {
       const thetaOut = heated.clamp(0, 1);
 
       // pyrolyseWood: release tapered near depletion, only through open faces.
-      const wood = prev.x;
       const burning = smoothstep(k.pyrolysisOnset, k.pyrolysisOnset.add(k.pyrolysisWidth), thetaOut);
       const taper = wood.div(k.depletion.max(1e-6)).min(1);
-      const rate = select(faces.greaterThan(0), k.pyrolysisRate.mul(burning).mul(taper).mul(float(1).sub(wet)), float(0));
+      const rate = select(faces.greaterThan(0), k.pyrolysisRate.mul(burning).mul(taper).mul(float(1).sub(wet)).mul(float(1).add(k.bellowsPyrolysisGain.mul(stoke))), float(0));
       const released = wood.min(rate.mul(dt));
       const emission = released.div(dt.max(1e-6)).div(faces.max(1));
       const char = prev.w.add(k.charRate.mul(burning).mul(dt)).min(1);

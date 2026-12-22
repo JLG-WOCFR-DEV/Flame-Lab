@@ -129,7 +129,7 @@ import { GRID_TIERS, GRID_TIER_DIMS, createGridSpec, estimateSolverBytes } from 
 import { MAX_BRUSHES, BRUSH_VEC4_COUNT, FUEL_NOISE_SCALE, brushWeight, createBrush, estimateBrushPower, fuelBrushWeight, fuelProfileNoise, packBrushes } from '../src/core/sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids } from '../src/core/sim/solids.ts';
 import {
-  CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, conductionWeight, heatWood, injectWoodCpu, pyrolyseWood, resetWood, stepWoodCpu, woodBoxOf, woodInjection,
+  CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, bellowsStoke, conductionWeight, heatWood, injectWoodCpu, pyrolyseWood, resetWood, stepWoodCpu, woodBoxOf, woodInjection,
 } from '../src/core/sim/solidFuel.ts';
 import { brushSignedDistance as solidDistance, createBrush as solidProbe } from '../src/core/sim/emitters.ts';
 import {
@@ -1177,6 +1177,58 @@ for (const [label, dims, flags, solid] of [
 }
 
 console.log('core-sim: OK');
+
+// C176.3: local bellows stoking on solidFuel.ts (neutral default, hot recovery, cold/wet/spent/interior zero).
+{
+  const neutral = { ...DEFAULT_SOLID_FUEL };
+  const stoked = { ...DEFAULT_SOLID_FUEL, bellowsBoost: 1.4, bellowsMinTheta: 0.28, bellowsPyrolysisGain: 0.8 };
+  const bellows = { center: [0, 0.1, 0], radius: 0.2, softness: 0.1, intensity: 1 };
+  // Default bellowsBoost=0 is bit-identical.
+  assert.equal(bellowsStoke([0, 0.1, 0], 1, 0.5, 2, 0, bellows, neutral), 0);
+  assert.equal(heatWood(0.5, 0, 0, 1, neutral, 1 / 60, 0.014, 0, 1, 0), heatWood(0.5, 0, 0, 1, neutral, 1 / 60, 0.014, 0, 1));
+  assert.deepEqual(pyrolyseWood(0.5, 0.6, 0.5, 2, neutral, 1 / 60, 0, 0), pyrolyseWood(0.5, 0.6, 0.5, 2, neutral, 1 / 60, 0));
+  // Zero stoke on cold (0, 0.20), depleted (0), wet (1), interior (0 faces), and out of radius.
+  assert.equal(bellowsStoke([0, 0.1, 0], 1, 0, 2, 0, bellows, stoked), 0);
+  assert.equal(bellowsStoke([0, 0.1, 0], 1, 0.20, 2, 0, bellows, stoked), 0);
+  assert.equal(bellowsStoke([0, 0.1, 0], 0, 0.5, 2, 0, bellows, stoked), 0);
+  assert.equal(bellowsStoke([0, 0.1, 0], 1, 0.5, 2, 1, bellows, stoked), 0);
+  assert.equal(bellowsStoke([0, 0.1, 0], 1, 0.5, 0, 0, bellows, stoked), 0);
+  assert.equal(bellowsStoke([1, 0.1, 0], 1, 0.5, 2, 0, bellows, stoked), 0);
+  // Half effect at wet=0.5.
+  const sDry = bellowsStoke([0, 0.1, 0], 1, 0.5, 2, 0, bellows, stoked);
+  const sHalf = bellowsStoke([0, 0.1, 0], 1, 0.5, 2, 0.5, bellows, stoked);
+  assert.ok(sDry > 0.9 && Math.abs(sHalf - sDry * 0.5) < 1e-12);
+  // Hot ember recovers during bellows and decays after release; wood never increases.
+  const baseTheta = 0.45;
+  let theta = baseTheta, wood = 0.6;
+  for (let i = 0; i < 60; i += 1) {
+    const stoke = bellowsStoke([0, 0.1, 0], wood, theta, 2, 0, bellows, stoked);
+    theta = heatWood(theta, 0, 0, 1, stoked, 1 / 60, 0.014, 0, 1, stoke);
+    const cell = pyrolyseWood(wood, theta, 1, 2, stoked, 1 / 60, 0, stoke);
+    assert.ok(cell.wood <= wood);
+    wood = cell.wood;
+  }
+  assert.ok(theta > baseTheta + 0.15, `regain attendu : ${baseTheta} → ${theta}`);
+  const peakTheta = theta;
+  for (let i = 0; i < 120; i += 1) theta = heatWood(theta, 0, 0, 1, stoked, 1 / 60, 0.014, 0, 1, 0);
+  assert.ok(theta < peakTheta, `déclin attendu après relâchement : ${peakTheta} → ${theta}`);
+  // stepWoodCpu honours bellows argument identically to per-cell formulas.
+  const dims = [5, 5, 5], h = 0.02, solid = new Uint8Array(125);
+  solid[2 + 5 * (2 + 5 * 2)] = 1;
+  const box = woodBoxOf(dims, solid.map((v) => v * 255));
+  assert.ok(box);
+  const mk = () => ({ dims, h, solid, heat: new Float32Array(125), fuel: new Float32Array(125), box, wood: resetWood(box, stoked) });
+  const a = mk(), b = mk();
+  const centerIdx = ((2 - box.offset[0]) + box.dims[0] * ((2 - box.offset[1]) + box.dims[1] * (2 - box.offset[2]))) * 4;
+  a.wood[centerIdx + 1] = b.wood[centerIdx + 1] = 0.45;
+  a.wood[centerIdx + 3] = b.wood[centerIdx + 3] = 1;
+  const origin = [-(dims[0] * h) / 2, 0, -(dims[2] * h) / 2];
+  const cellPos = [origin[0] + 2.5 * h, origin[1] + 2.5 * h, origin[2] + 2.5 * h];
+  stepWoodCpu(a, stoked, 1 / 60, undefined, undefined, undefined, null, origin);
+  stepWoodCpu(b, stoked, 1 / 60, undefined, undefined, undefined, { center: cellPos, radius: 0.1, softness: 0.05, intensity: 1 }, origin);
+  assert.ok(b.wood[centerIdx + 1] > a.wood[centerIdx + 1] && b.wood[centerIdx + 2] > a.wood[centerIdx + 2]);
+  console.log('core-sim (C176.3 bellows): OK');
+}
 
 // Shared C140 inputs come from the production TS mirrors and are replayed by Rust and WGSL.
 await import('./refonte/c140-vectors.mjs');

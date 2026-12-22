@@ -71,6 +71,7 @@ export function AppShell() {
   const movingPaddle = paddleActive && tool === 'none';
   const toolHelp = floorMode === 'pour' ? 'Essence · glissez au sol pour verser une traînée jusqu’au feu' : floorMode === 'bidon' ? 'Bidons · cliquez au sol pour en poser (trois au plus), près du feu ou au bout d’une traînée' : tool === 'eau' ? 'Maintenez pour arroser le foyer ou le métal chaud · relâchez pour remplir l’arrosoir'
     : tool === 'souffle' && preset.id === 'brasier' ? 'Maintenez le souffle sur les braises encore rouges pour raviver le foyer'
+    : tool === 'souffle' && core?.foyerMode ? 'Maintenez le souffle sur les braises encore chaudes des bûches pour les raviver'
     : movingPaddle ? 'Saisissez la palette et glissez-la dans le feu'
     : grimoireOpen ? 'Choisissez un sort · cliquez dans la scène pour déplacer la cible'
     : tool === 'none' ? (firstPerson ? 'Pointez pour regarder · flèches ou ZQSD pour marcher' : 'Sans outil · au toucher, glissez pour tourner ou pincez pour zoomer')

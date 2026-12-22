@@ -70,6 +70,12 @@ export interface SolidFuelParams {
   wetCooling: number;
   /** C171.4: share of `coolDownRate` kept by fully charred wood (1: no change). */
   charCooling: number;
+  /** C176.3: local surface heating gain (1/s) when bellows air strikes hot embers (0: off). */
+  bellowsBoost: number;
+  /** C176.3: minimum surface heating θ required before bellows can stoke wood. */
+  bellowsMinTheta: number;
+  /** C176.3: fractional pyrolysis boost under full bellows stoke (0: off). */
+  bellowsPyrolysisGain: number;
 }
 
 export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
@@ -92,7 +98,35 @@ export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
   debrisCooling: 12,
   wetCooling: 1.5,
   charCooling: 1,
+  bellowsBoost: 0,
+  bellowsMinTheta: 0.28,
+  bellowsPyrolysisGain: 0,
 };
+
+export interface WoodBellows {
+  readonly center: readonly [number, number, number];
+  readonly radius: number;
+  readonly softness: number;
+  readonly intensity: number;
+}
+
+/** C176.3: dimensionless local bellows stoking factor (0…1), zero on cold/wet/spent/interior wood. */
+export function bellowsStoke(
+  pos: readonly [number, number, number],
+  wood: number,
+  theta: number,
+  fluidFaces: number,
+  wet: number,
+  bellows: WoodBellows | null | undefined,
+  params: SolidFuelParams,
+): number {
+  if (!bellows || params.bellowsBoost <= 0 || bellows.intensity <= 0 || fluidFaces <= 0 || wood <= 0 || theta <= params.bellowsMinTheta) return 0;
+  const d = Math.hypot(pos[0] - bellows.center[0], pos[1] - bellows.center[1], pos[2] - bellows.center[2]);
+  const falloff = 1 - smoothstep(bellows.radius, bellows.radius + Math.max(bellows.softness, 1e-6), d);
+  const hotGate = smoothstep(params.bellowsMinTheta, Math.min(1, params.bellowsMinTheta + 0.14), theta);
+  const reserve = Math.min(1, wood / Math.max(params.depletion, 1e-6));
+  return Math.min(1, Math.max(0, bellows.intensity)) * falloff * hotGate * reserve * (1 - wet);
+}
 
 export interface WoodCell {
   wood: number;
@@ -101,13 +135,15 @@ export interface WoodCell {
   char: number;
 }
 
-/** Steps 2–4: surface heating from the hottest fluid neighbour, conduction, quench factor. */
+/** Steps 2–4: surface heating from the hottest fluid neighbour, bellows stoke, conduction, quench factor. */
 export function heatWood(
   theta: number, neighbourHeat: number, laplacian: number, quench: number,
-  params: SolidFuelParams, dt: number, h: number, wet = 0, char = 0,
+  params: SolidFuelParams, dt: number, h: number, wet = 0, char = 0, stoke = 0,
 ): number {
   const drive = smoothstep(params.ignitionHeat, params.ignitionHeat + params.ignitionWidth, neighbourHeat) * (1 - wet);
-  let next = theta + (params.heatUpRate * drive * (1 - theta) - params.coolDownRate * charHold(params, char) * (1 - drive) * theta
+  let next = theta + (params.heatUpRate * drive * (1 - theta)
+    + params.bellowsBoost * stoke * (1 - theta)
+    - params.coolDownRate * charHold(params, char) * (1 - drive) * theta
     - params.wetCooling * wet * theta) * dt;
   next += conductionWeight(params, dt, h) * laplacian;
   next *= quench;
@@ -127,11 +163,11 @@ export function conductionWeight(params: SolidFuelParams, dt: number, h: number)
 /** Step 5: wood released by a heated cell with `fluidFaces` open faces. */
 export function pyrolyseWood(
   wood: number, theta: number, char: number, fluidFaces: number,
-  params: SolidFuelParams, dt: number, wet = 0,
+  params: SolidFuelParams, dt: number, wet = 0, stoke = 0,
 ): WoodCell {
   const burning = smoothstep(params.pyrolysisOnset, params.pyrolysisOnset + params.pyrolysisWidth, theta);
   const taper = Math.min(1, wood / Math.max(params.depletion, 1e-6));
-  const rate = fluidFaces > 0 ? params.pyrolysisRate * burning * taper * (1 - wet) : 0;
+  const rate = fluidFaces > 0 ? params.pyrolysisRate * burning * taper * (1 - wet) * (1 + params.bellowsPyrolysisGain * stoke) : 0;
   const released = Math.min(wood, rate * dt);
   return {
     wood: wood - released,
@@ -231,6 +267,9 @@ export function stepWoodCpu(
   collapse?: WoodCollapseContext,
   /** C171.3: wetness 0…1 of a grid cell (woodWetness.ts); absent: dry. */
   wet?: (x: number, y: number, z: number) => number,
+  /** C176.3: local bellows air jet aimed at a hot ember surface. */
+  bellows?: WoodBellows | null,
+  origin: readonly [number, number, number] = [0, 0, 0],
 ): void {
   const [nx, ny, nz] = domain.dims;
   const { offset, dims: bd, occupancy } = domain.box;
@@ -261,8 +300,10 @@ export function stepWoodCpu(
       if (isWood(bx + dx, by + dy, bz + dz)) laplacian += prev[(bx + dx + bd[0] * (by + dy + bd[1] * (bz + dz))) * 4 + 1] - theta;
     }
     const m = wet ? wet(gx, gy, gz) : 0;
-    const heated = heatWood(theta, neighbourHeat, laplacian, quench(gx, gy, gz), params, dt, domain.h, m, prev[i * 4 + 3]);
-    const cell = pyrolyseWood(prev[i * 4], heated, prev[i * 4 + 3], fluidFaces, params, dt, m);
+    const pos: readonly [number, number, number] = [origin[0] + (gx + 0.5) * domain.h, origin[1] + (gy + 0.5) * domain.h, origin[2] + (gz + 0.5) * domain.h];
+    const stoke = bellows ? bellowsStoke(pos, prev[i * 4], theta, fluidFaces, m, bellows, params) : 0;
+    const heated = heatWood(theta, neighbourHeat, laplacian, quench(gx, gy, gz), params, dt, domain.h, m, prev[i * 4 + 3], stoke);
+    const cell = pyrolyseWood(prev[i * 4], heated, prev[i * 4 + 3], fluidFaces, params, dt, m, stoke);
     domain.wood[i * 4] = cell.wood;
     domain.wood[i * 4 + 1] = cell.theta;
     domain.wood[i * 4 + 2] = cell.emission;

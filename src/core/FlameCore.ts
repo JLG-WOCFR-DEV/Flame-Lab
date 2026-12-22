@@ -1451,6 +1451,11 @@ export class FlameCore implements FlameEngine {
       const x = origin.x + direction.x*t, z = origin.z + direction.z*t;
       if (t >= 0 && Math.abs(x-bed.a[0]) <= bed.b[0] && Math.abs(z-bed.a[2]) <= bed.b[2]) return [x, bed.a[1], z];
     }
+    // C176.3: aim bellows onto the drawn log surface first when combustible wood is active.
+    if (bellows && this.solver?.woodField) {
+      const pick = this.pickSurface(ndcX, ndcY);
+      if (pick?.kind === 'bois') return pick.point;
+    }
     const normal = (this.pickNormal ??= new THREE.Vector3());
     this.camera.getWorldDirection(normal);
     normal.y = 0;
@@ -1762,6 +1767,18 @@ export class FlameCore implements FlameEngine {
     // the last release step must remove stale tool slots from the solver too.
     const previousCount = this.toolBrushes.length;
     const brushes = (playback?.tools ?? this.toolSession).updateReused(dt, input);
+    if (this.solver.woodField) {
+      const souffle = brushes.find((b) => b.id === 'outil-souffle' && b.enabled && b.strength > 0);
+      if (souffle) {
+        const h = this.preset.worldHeight;
+        const intensity = Math.min(1, souffle.strength / (h * 25));
+        this.solver.setWoodBellows?.(souffle.a, Math.min(souffle.radius, h * 0.25), Math.min(souffle.softness, h * 0.15), intensity);
+        this.foyerSession?.noteBellows(intensity, dt);
+      } else {
+        this.solver.setWoodBellows?.(null);
+        this.foyerSession?.noteBellows(0, dt);
+      }
+    }
     this.foyerSession?.depositWater(brushes, dt, (point) => this.pourFor(point)?.plan.impact);
     this.sessionBrushes = brushes;
     const runoff = this.runoff;

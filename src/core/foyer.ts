@@ -94,7 +94,8 @@ export function foyerPreset(base: FlamePreset, mode: FoyerMode): FlamePreset {
     // Cells of 1.4 cm in M (Cabane: 2.7 cm): with the conduction of C52, the cold core
     // drains the surface faster than the flame heats it and the log never holds.
     // C171.4: charred wood keeps 5 % of the cooling of fresh wood: a glowing reserve.
-    solidFuel: { conduction: 3e-5, heatUpRate: 0.8, pyrolysisRate: 0.008, fuelYield: 600, charCooling: 0.05 },
+    // C176.3: bellows stokes hot exposed embers locally without touching historical Bois.
+    solidFuel: { conduction: 3e-5, heatUpRate: 0.8, pyrolysisRate: 0.008, fuelYield: 600, charCooling: 0.05, bellowsBoost: 1.4, bellowsMinTheta: 0.28, bellowsPyrolysisGain: 0.8 },
   };
 }
 
@@ -116,6 +117,6 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     ...(preheated ? { preheat: FOYER_PREHEAT } : {}),
     solids,
     props: solids.map((solid) => ({ solid, color: '#3b2a1f', model: 'buche' as const })),
-    solidFuel: { conduction: 3e-5, heatUpRate: 0.8, pyrolysisRate: 0.008, fuelYield: 1000, charCooling: 0.05 },
+    solidFuel: { conduction: 3e-5, heatUpRate: 0.8, pyrolysisRate: 0.008, fuelYield: 1000, charCooling: 0.05, bellowsBoost: 1.4, bellowsMinTheta: 0.28, bellowsPyrolysisGain: 0.8 },
   };
 }

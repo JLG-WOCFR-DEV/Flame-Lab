@@ -26,6 +26,7 @@ export class FoyerSession {
   private lastPrimingLevel = Number.NaN;
   private _preheatSteps = 0;
   private wetnessState?: WetnessState;
+  private bellowsActivity = 0;
   private readonly dt: number;
   private readonly createMap: (wetness: WoodWetness) => THREE.DataTexture;
 
@@ -70,6 +71,7 @@ export class FoyerSession {
   configureForBuild(preset: FlamePreset, hasWoodBox: boolean): WetnessState | undefined {
     this.primedBrushes = undefined;
     this.lastPrimingLevel = Number.NaN;
+    this.bellowsActivity = 0;
     this.armPreheat(preset);
     this.dispose();
     const wetLogs = hasWoodBox
@@ -140,6 +142,21 @@ export class FoyerSession {
     if (wetness.sync()) map.needsUpdate = true;
   }
 
+  /** C176.3: CPU recovery envelope (no readback) feeding audio/HUD activity after bellows use. */
+  noteBellows(intensity: number, dt: number): void {
+    const clamped = Math.min(1, Math.max(0, Number.isFinite(intensity) ? intensity : 0));
+    if (clamped > this.bellowsActivity) {
+      this.bellowsActivity = Math.min(clamped, this.bellowsActivity + (clamped - this.bellowsActivity) * Math.min(1, dt * 8));
+    } else {
+      this.bellowsActivity = Math.max(0, this.bellowsActivity * Math.exp(-Math.max(0, dt) / 1.2));
+      if (this.bellowsActivity < 1e-4) this.bellowsActivity = 0;
+    }
+  }
+
+  get bellowsBoostActivity(): number {
+    return this.bellowsActivity;
+  }
+
   estimateFireActivity(
     preset: FlamePreset,
     simulationTime: number,
@@ -148,7 +165,7 @@ export class FoyerSession {
     rest: number,
   ): number {
     const curve = preset.burnCurve;
-    if (curve) return Math.min(2, burnLevel(curve, simulationTime) + (tools > 0 ? 1 : 0));
+    if (curve) return Math.min(2, burnLevel(curve, simulationTime) + this.bellowsActivity * 0.5 + (tools > 0 ? 1 : 0));
     if (rest > 0) return Math.min(2, (burning + tools) / rest);
     return Math.min(2, tools > 0 ? 1 : 0);
   }
@@ -160,6 +177,7 @@ export class FoyerSession {
     }
     this.primedBrushes = undefined;
     this.lastPrimingLevel = Number.NaN;
+    this.bellowsActivity = 0;
     this.armPreheat(preset);
   }
 

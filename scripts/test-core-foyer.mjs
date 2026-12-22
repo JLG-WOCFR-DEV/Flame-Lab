@@ -293,7 +293,22 @@ checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée
   session.dispose();
   session.dispose();
   assert.equal(disposed, 1);
-  checks.push('FoyerSession (C185a) : instants 8/60/180/240/420 s, isolation eau au croisement, reset, bascule torche et dispose idempotent');
+
+  // C176.3: bellows params enabled on foyer variants only, never on historical Bois; activity envelope decays.
+  assert.equal(bois.solidFuel, undefined);
+  assert.equal(temoin.solidFuel.bellowsBoost, 1.4);
+  assert.equal(buches.solidFuel.bellowsBoost, 1.4);
+  assert.equal(buches.solidFuel.bellowsMinTheta, 0.28);
+  assert.equal(buches.solidFuel.bellowsPyrolysisGain, 0.8);
+  session.noteBellows(1, 1 / 60);
+  const peak = session.bellowsBoostActivity;
+  assert.ok(peak > 0 && session.estimateFireActivity(preset, 180, 0, 0, 0) > burnLevel(LOGS_BURN_CURVE, 180));
+  for (let i = 0; i < 180; i += 1) session.noteBellows(0, 1 / 60);
+  assert.ok(session.bellowsBoostActivity < peak);
+  session.noteBellows(1, 0.1);
+  session.reset(preset);
+  assert.equal(session.bellowsBoostActivity, 0);
+  checks.push('FoyerSession (C185a) : instants 8/60/180/240/420 s, isolation eau au croisement, reset, bascule torche et dispose idempotent ; enveloppe souffle C176.3');
 }
 
 for (const check of checks) console.log(`✓ ${check}`);

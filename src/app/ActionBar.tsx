@@ -11,8 +11,9 @@ import { useClipRecording } from './useClipRecording.ts';
 import type { HistoryView } from './sceneHistory.ts';
 
 import { SpectacleButton, type SpectacleAction } from './SpectacleButton.tsx';
+import type { ActionCapability, ActionId } from './actionCapabilities.ts';
 
-export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause, history, onUndo, onRedo, spectacle, exportMount }: {
+export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause, history, onUndo, onRedo, spectacle, exportMount, capabilities, onExportingChange }: {
   ready: boolean; canvasRef: RefObject<HTMLCanvasElement | null>; coreRef: RefObject<FlameEngine | null>;
   snapshotDocument: () => SceneDocument; onReset: () => Promise<void>; notice: string;
   canRecoverDraft: boolean; onRecoverDraft: () => void;
@@ -21,6 +22,8 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   spectacle?: SpectacleAction;
   /** Where the export menu is drawn (top right of the header); inline without it. */
   exportMount?: HTMLElement | null;
+  capabilities?: Record<ActionId, ActionCapability>;
+  onExportingChange?: (exporting: boolean) => void;
 }) {
   const [speed, setSpeed] = useState(() => coreRef.current?.timeScale ?? 1);
   const canSpeed = typeof coreRef.current?.timeScale === 'number';
@@ -98,22 +101,31 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   };
   const clip = useClipRecording(ready, setMessage);
   const clipBusy = clip.busy;
-  const canCapture = ready && !capturing && !sheetOpen;
-  const canExport = canCapture && !clipBusy;
+  const localExporting = capturing || clipBusy || sheetOpen;
+  useEffect(() => { onExportingChange?.(localExporting); }, [localExporting, onExportingChange]);
+  const canCapture = ready && !localExporting;
+  const canPhoto = canCapture && (!capabilities || capabilities['export-photo'].state !== 'unavailable');
+  const canSheet = canCapture && (!capabilities || capabilities['export-sheet'].state !== 'unavailable') && Boolean(coreRef.current?.exportFrames);
+  const canExport = canCapture;
+  const canClip = ready && !capturing && !sheetOpen && (!capabilities || capabilities['export-clip'].state !== 'unavailable' || clipBusy);
   const toggleClip = () => {
     const canvas = canvasRef.current;
-    if (!canvas || !canCapture) return;
+    if (!canvas || !canClip) return;
     const preset = snapshotDocument().preset;
     clip.toggle(canvas, (blob) => download(blob, `flame-lab-${preset}`, 'webm'));
   };
   const openSheet = () => {
+    if (capabilities && capabilities['export-sheet'].state === 'unavailable') {
+      setMessage(capabilities['export-sheet'].reason ?? 'La planche n’est pas disponible avec ce moteur.');
+      return;
+    }
     if (coreRef.current?.exportFrames) { setMessage(''); setSheetOpen(true); }
     else setMessage('La planche n’est pas disponible avec ce moteur.');
   };
   const photo = async () => {
     const canvas = canvasRef.current;
     const core = coreRef.current;
-    if (!canvas || !core || !canExport) return;
+    if (!canvas || !core || !canPhoto) return;
     const preset = snapshotDocument().preset;
     setCapturing(true);
     try {
@@ -149,9 +161,9 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   const statusMessage = [notice, runState, clipBusy && ready ? 'Enregistrement du clip WebM en cours.' : '', message].filter(Boolean).join(' ');
   const exportMenu = <details className="export-menu"><summary className="surface" aria-label="Exporter la scène" title="Exporter : partager, photo, clip, planche"><Icon name="export" size={18} /></summary><div className="export-items surface">
       <button ref={shareTrigger} type="button" disabled={!ready} onClick={() => { void share(); }}><Icon name="share" size={16} />Partager</button>
-      <button type="button" disabled={!canExport} aria-busy={capturing} onClick={() => { void photo(); }}><Icon name="photo" size={16} />{capturing ? 'Photo…' : 'Photo'}</button>
-      <ClipButton clip={clip} disabled={!canCapture} onClick={toggleClip} />
-      <button type="button" disabled={!canExport || !coreRef.current?.exportFrames} aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={openSheet}><SheetIcon />Planche</button>
+      <button type="button" disabled={!canPhoto} aria-busy={capturing} title={capabilities?.['export-photo'].reason} onClick={() => { void photo(); }}><Icon name="photo" size={16} />{capturing ? 'Photo…' : 'Photo'}</button>
+      <ClipButton clip={clip} disabled={!canClip} onClick={toggleClip} />
+      <button type="button" disabled={!canSheet} aria-haspopup="dialog" aria-expanded={sheetOpen} title={capabilities?.['export-sheet'].reason} onClick={openSheet}><SheetIcon />Planche</button>
       </div></details>;
   const play = (wanted: boolean) => { if (ready && paused === wanted) { onTogglePause(); setMessage(''); } };
   return <aside className="scene-actions" aria-label="Actions de la scène">

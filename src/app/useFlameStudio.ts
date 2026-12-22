@@ -36,6 +36,9 @@ import { detectStartupTier, saveStartupTier, startupRenderProfile } from './star
 import type { RenderProfileId } from '../core/renderProfiles.ts';
 import { applyStudioScene, canDetectStudioProfile, initialStudioProfile, requestedStudioEngine, saveStudioProfile, studioRenderOverrides } from './studioProfiles.ts';
 import { acceptsStudioShortcut, isSettingControl, studioHistoryShortcut } from './keyboardShortcuts.ts';
+import { resolveAllActionCapabilities, type ActionId } from './actionCapabilities.ts';
+import { requestedPaper } from '../core/engine/select.ts';
+import { studioEngineForProfile } from './studioProfiles.ts';
 
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
 type CoreWindow = Window & { __FLAME_CORE__?: FlameEngine };
@@ -107,6 +110,7 @@ export function useFlameStudio() {
   const [paddleActive, setPaddleActive] = useState(false);
   const [paddleChange, setPaddleChange] = useState<PaddleChange | null>(null);
   const [paddleNotice, setPaddleNotice] = useState('');
+  const [exporting, setExporting] = useState(false);
   const paddleRequestRef = useRef<AbortController | null>(null);
   const values = parametersFromScene(sceneDocument);
   const simplePositions = useMemo(() => simpleControlPositions(sceneDocument), [sceneDocument]);
@@ -447,12 +451,32 @@ export function useFlameStudio() {
 
   // C66: a first-person recipe hands the carried tool; leaving it puts the tool away.
   const firstPerson = preset.firstPerson !== undefined;
+  const engine = coreRef.current?.engineId ?? studioEngineForProfile(requestedStudioEngine(presetId), profile);
+  const paperEnabled = requestedPaper(location.search) === 'on';
+  const livePaperSheets = typeof coreRef.current?.paperSheets === 'number' ? coreRef.current.paperSheets : 0;
+  const hasPositions = hasScenePositions(sceneDocument);
+  const capabilities = useMemo(() => resolveAllActionCapabilities({
+    engine,
+    preset: presetId,
+    profile,
+    phase,
+    hasPositions,
+    paddleActive,
+    exporting,
+    firstPerson,
+    paperEnabled,
+    paperSheets: livePaperSheets,
+  }), [engine, presetId, profile, phase, hasPositions, paddleActive, exporting, firstPerson, paperEnabled, livePaperSheets]);
   const grimoireActive = grimoireOpen && !firstPerson;
   const score = spectacleScore(presetId, paddleActive);
-  const spectacleAvailable = Boolean(score && coreRef.current?.setSimulationPlayback);
+  const spectacleAvailable = capabilities.spectacle.state !== 'unavailable' && Boolean(score && coreRef.current?.setSimulationPlayback);
   const toggleSpectacle = () => {
     if (spectacleRef.current) { stopSpectacle(); return; }
     const core = coreRef.current;
+    if (capabilities.spectacle.state === 'unavailable') {
+      if (capabilities.spectacle.reason) setToolNotice(capabilities.spectacle.reason);
+      return;
+    }
     if (!core?.setSimulationPlayback || !score || !ready || preparingRef.current || paddleRequestRef.current) return;
     stopPyroVj();
     spectacleRef.current = startStudioSpectacle(core, preset, score, documentRef.current.gust, setSpectacleCue, () => {
@@ -872,6 +896,10 @@ export function useFlameStudio() {
       setPaddleChange('cancelling');
       return;
     }
+    if (capabilities.palette.state === 'unavailable') {
+      if (capabilities.palette.reason) setToolNotice(capabilities.palette.reason);
+      return;
+    }
     void changePaddle(!paddleActive).then(changed => {
       if (!changed) return;
       rememberTool(paddleActive ? tool : 'palette');
@@ -879,6 +907,11 @@ export function useFlameStudio() {
     });
   };
   const selectTool = async (nextTool: ToolId) => {
+    const capId: ActionId | null = nextTool === 'eau' ? 'arrosoir' : nextTool === 'souffle' ? 'souffle' : null;
+    if (capId && capabilities[capId].state === 'unavailable') {
+      if (capabilities[capId].reason) setToolNotice(capabilities[capId].reason);
+      return;
+    }
     // A manual tool choice takes the controls back from Spectacle and Pyro-VJ alike.
     stopSpectacle();
     stopPyroVj();
@@ -896,6 +929,10 @@ export function useFlameStudio() {
   const toggleGrimoire = async () => {
     stopSpectacle();
     stopPyroVj();
+    if (capabilities.grimoire.state === 'unavailable') {
+      if (capabilities.grimoire.reason) setToolNotice(capabilities.grimoire.reason);
+      return;
+    }
     if (firstPerson || (paddleActive && !await changePaddle(false))) return;
     coreRef.current?.setToolInput(null);
     const next = !grimoireOpen;
@@ -924,13 +961,23 @@ export function useFlameStudio() {
       if (cinema && event.key === '?') return;
       if (event.key === '?') { event.preventDefault(); openHelp(); return; }
       if (!ready || event.shiftKey) return;
-      if (event.key.toLowerCase() === 'j' && coreRef.current?.setSimulationPlayback && (!cinema || pyroVj.view.phase === 'active' || pyroVj.view.phase === 'starting')) {
-        event.preventDefault();
-        pyroVj.toggle();
-        return;
+      if (event.key.toLowerCase() === 'j') {
+        if (capabilities.pyro.state === 'unavailable' && engine === 'wasm') {
+          if (capabilities.pyro.reason) setToolNotice(capabilities.pyro.reason);
+          return;
+        }
+        if (coreRef.current?.setSimulationPlayback && !exporting && (!cinema || pyroVj.view.phase === 'active' || pyroVj.view.phase === 'starting')) {
+          event.preventDefault();
+          pyroVj.toggle();
+          return;
+        }
       }
       if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePause(); return; }
-      if (event.key.toLowerCase() === 'g' && !firstPerson) { event.preventDefault(); void toggleGrimoire(); return; }
+      if (event.key.toLowerCase() === 'g') {
+        event.preventDefault();
+        void toggleGrimoire();
+        return;
+      }
       // C68: in the grimoire, keys 1 to 6 cast spells (useGrimoireInput); the tool keys rest.
       if (grimoireActive && /^[1-8]$/.test(event.key)) return;
       if (event.key === '8' && firstPerson) { event.preventDefault(); void selectTool('porte'); return; }
@@ -1035,7 +1082,8 @@ export function useFlameStudio() {
     if (url) history.replaceState(history.state, '', url);
   };
   const snapshotDocument = () => documentWithCamera(documentRef.current, cameraWatchRef.current?.peek());
-  return { saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice, historyNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: capabilities.grimoire.state !== 'unavailable', toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice, historyNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+    capabilities, setExporting, setToolNotice,
     spectacleAvailable, spectacleCue, toggleSpectacle, pyroVj, authoredWind: sceneDocument.flow.wind ?? preset.flow.wind ?? DEFAULT_FLOW.wind,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, floorMode, setFloorMode,
     history: historyView, undo: () => { void moveHistory('undo'); }, redo: () => { void moveHistory('redo'); },

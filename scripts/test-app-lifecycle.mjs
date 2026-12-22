@@ -28,6 +28,7 @@ import { ScenePaddle } from '../src/core/ScenePaddle.ts';
 import { createGridSpec, DEFAULT_DOMAIN_STEPS } from '../src/core/sim/gridSpec.ts';
 import { getPreset, presetSupportsPaddle } from '../src/core/presets.ts';
 import { spectacleScore, startStudioSpectacle } from '../src/app/studioSpectacle.ts';
+import { resolveAllActionCapabilities } from '../src/app/actionCapabilities.ts';
 import { WetFuel, STEAM_LIFETIME } from '../src/core/sim/emitters.ts';
 
 const deferred = () => {
@@ -467,6 +468,18 @@ async function withStudioTabs(run) {
       spectacle() {
         tab.preset = getPreset(tab.presetId);
         tab.score = spectacleScore(tab.presetId, tab.paddleActive);
+        tab.capabilities = resolveAllActionCapabilities({
+          engine: tab.coreRef.current?.engineId ?? 'tsl',
+          preset: tab.presetId,
+          profile: tab.profileRef.current,
+          phase: tab.phase,
+          hasPositions: hasScenePositions(tab.documentRef.current),
+          paddleActive: tab.paddleActive,
+          exporting: false,
+          firstPerson: Boolean(tab.preset.firstPerson),
+          paperEnabled: false,
+          paperSheets: 0,
+        });
         call('toggleSpectacle');
       },
       pause: () => call('togglePause'),

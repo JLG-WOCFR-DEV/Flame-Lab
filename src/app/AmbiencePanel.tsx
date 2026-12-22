@@ -10,7 +10,7 @@ export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabl
   /** C178: sculpted smoke toggle (null when the engine has none). */
   smoke?: { on: boolean; onToggle: () => void } | null;
   /** C171.5: logs that burn out, Bois only (null elsewhere). */
-  logs?: { on: boolean; onToggle: () => void } | null;
+  logs?: { on: boolean; onToggle: () => void; disabled?: boolean; reason?: string } | null;
 }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -53,8 +53,8 @@ export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabl
       {smoke && <button type="button" className={`cinema-look${smoke.on ? ' is-on' : ''}`} aria-pressed={smoke.on} disabled={disabled} onClick={smoke.onToggle}>
         <span>Fumée sculptée</span><small>Contre-jour froid, volume et bords effilochés</small>
       </button>}
-      {logs && <button type="button" className={`cinema-look${logs.on ? ' is-on' : ''}`} aria-pressed={logs.on} disabled={disabled} onClick={logs.onToggle}>
-        <span>Bûches qui se consument</span><small>Essai : le feu part du cœur, gagne les bouts, puis laisse des braises (4 min)</small>
+      {logs && <button type="button" className={`cinema-look${logs.on ? ' is-on' : ''}`} aria-pressed={logs.on} disabled={disabled || logs.disabled} title={logs.disabled ? logs.reason : undefined} onClick={logs.onToggle}>
+        <span>Bûches qui se consument</span><small>{logs.disabled && logs.reason ? logs.reason : 'Essai : le feu part du cœur, gagne les bouts, puis laisse des braises (4 min)'}</small>
       </button>}
       <p className="field-note">La pluie et la neige s’éclairent près du feu et font monter de la vapeur ; elles n’éteignent pas le foyer.</p>
     </section>

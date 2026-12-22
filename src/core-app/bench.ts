@@ -4,7 +4,7 @@
  * src/app (Codex lot). Query: ?preset=bougie&tier=L
  */
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
-import { ENGINE_PREFERENCE, requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedFoyer, requestedHeatHaze, requestedPaper, requestedSmokeLook, selectEngine } from '../core/engine/select.ts';
+import { ENGINE_PREFERENCE, requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedFoyer, requestedHeatHaze, requestedPaper, requestedSmokeLook, requestedWoodLook, selectEngine } from '../core/engine/select.ts';
 import { PRESETS, type PresetId } from '../core/presets.ts';
 import { GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
 import { TOOLS, type ToolId } from '../core/tools.ts';
@@ -47,6 +47,8 @@ export async function main(): Promise<void> {
       ...(requestedDetailNoise(location.search) ? { detailNoise: requestedDetailNoise(location.search)! } : {}),
       // C167: `?detailFlow=off|on`, likewise.
       ...(requestedDetailFlow(location.search) ? { detailFlow: requestedDetailFlow(location.search)! } : {}),
+      // C187: `?bois=c171|c187`, likewise.
+      ...(requestedWoodLook(location.search) ? { woodLook: requestedWoodLook(location.search)! } : {}),
       // C178: `?fumee=on|off`, likewise.
       ...(requestedSmokeLook(location.search) ? { smokeLook: requestedSmokeLook(location.search)! } : {}),
       // F01: `?papier=on`, likewise.

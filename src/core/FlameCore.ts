@@ -14,6 +14,7 @@ import {
 } from 'three/tsl';
 import { createPaddleHeat } from './render/heatedMetal.ts';
 import { createCoalBed } from './render/coalBed.ts';
+import { HearthLook, hasHearthLook, type WoodLook } from './render/hearthLook.ts';
 import { PaddleRunoff } from './paddleRunoff.ts';
 import { createRunoffMesh, createFireSteam, createWaterSpray, SPRAY_ROSE_HEIGHT } from './render/waterSpray.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -218,6 +219,9 @@ export class FlameCore implements FlameEngine {
   private readonly propAim: MutableVec3 = [1, 0, 0];
   private readonly lookPoint = new THREE.Vector3();
   private coalBed?: ReturnType<typeof createCoalBed>;
+  /** C187: logs, coals and stones of the hearths whose logs burn on their own wood; `?bois=c171` leaves it out. */
+  private hearth?: HearthLook;
+  private woodLook: WoodLook = 'c187';
   private wetFuel?: WetFuel;
   private toolBrushes: readonly FlameBrush[] = [];
   private readonly stepBrushes: FlameBrush[] = [];
@@ -333,6 +337,8 @@ export class FlameCore implements FlameEngine {
     if (options.waterJet === 'arrosoir') this.waterJet = options.waterJet;
     // C171.1: `?foyer=`, likewise.
     this.foyerSession.setMode(options.foyer ?? null);
+    // C187: `?bois=`, likewise.
+    this.woodLook = options.woodLook ?? 'c187';
     this.hazeStill = this.motionPreference.matches;
     this.qualityState = createQualityState(this.tier);
     const initialDprCap = options.maxPixelRatio ?? RENDER_PROFILES[this.renderProfileId].maxPixelRatio;
@@ -519,6 +525,8 @@ export class FlameCore implements FlameEngine {
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.coalBed?.dispose();
+    this.hearth?.dispose();
+    this.hearth = undefined;
     this.surfacePicker?.dispose();
     this.surfacePicker = undefined;
     this.foyerSession?.dispose();
@@ -863,6 +871,7 @@ export class FlameCore implements FlameEngine {
     // C171.3/C171.4: a reset dries the logs and re-arms any preheated recipe.
     const added = this.foyerSession?.feed.count ?? 0;
     this.foyerSession?.reset(this.preset);
+    this.hearth?.reset();
     if (added > 0) this.solver.removeAddedLogs(this.occupancyWith(0), this.preset.props.length);
     this.placeAddedLogs();
     this.solver.reset();
@@ -1616,6 +1625,8 @@ export class FlameCore implements FlameEngine {
     this.scenePaddle = null;
     this.wetFuel = undefined;
     this.coalBed?.dispose();
+    this.hearth?.dispose();
+    this.hearth = undefined;
     // C170.1: a rebuilt scene invalidates every earlier aim.
     this.surfacePicker?.dispose();
     this.surfacePicker = undefined;
@@ -1841,6 +1852,7 @@ export class FlameCore implements FlameEngine {
       }
     }
     this.foyerSession?.depositWater(brushes, dt, (point) => this.pourFor(point)?.plan.impact);
+    this.hearth?.step(dt, this.foyerSession.hearthLevel(this.preset, this.solver.simulationTime), brushes);
     this.sessionBrushes = brushes;
     const runoff = this.runoff;
     if (runoff && this.scenePaddle) runoff.step(this.scenePaddle.body, brushes.find(b => b.id === 'outil-eau'), dt, input.domainHeight);
@@ -1988,13 +2000,21 @@ export class FlameCore implements FlameEngine {
     const view = this.solver.collapseView;
     const groups = preset.collapse ?? [];
     const materials = new Map<string, THREE.MeshStandardNodeMaterial>();
+    // C187: the logs, their coals and the stones around them.
+    if (field && hasHearthLook(preset, this.woodLook)) {
+      this.hearth ??= new HearthLook(preset, this.solver.noise);
+      this.scene.add(this.hearth.bed.group);
+    }
     // C171.2: a C55 log keeps its model (vertex colours, veins) under its own variant.
     // C171.3: a log with its own wetness gets its own material (it reads its texels).
     const logMaterial = (color: string, fall?: LogFall, modelled = false, piece = -1) => {
       const wet = this.foyerSession?.wetLogForPiece(piece);
       const key = `${fall ? `${fall.kind}:${fall.index}` : 'log'}${modelled ? ':c55' : ''}${wet ? `:wet${wet.log}` : ''}`;
       let material = materials.get(key);
-      if (!material) { material = createLogMaterial(this.solver, field!, color, view, fall, modelled, wet); materials.set(key, material); }
+      if (!material) {
+        material = this.hearth && wet ? this.hearth.logMaterial(this.solver, wet.wetness, wet.map, wet.log) : createLogMaterial(this.solver, field!, color, view, fall, modelled, wet);
+        materials.set(key, material);
+      }
       return material;
     };
     for (const [piece, prop] of preset.props.entries()) {

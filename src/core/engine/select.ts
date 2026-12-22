@@ -117,6 +117,16 @@ export function requestedFoyer(search: string): FoyerMode | null {
 }
 
 /**
+ * C187: `?bois=c171` draws the logs that burn on their own wood as before this lot
+ * (no coal bed, no stones); `?bois=c187` or no parameter keeps the new look.
+ * Read once, when the engine is created; no interface, not saved in a scene.
+ */
+export function requestedWoodLook(search: string): 'c171' | 'c187' | null {
+  const query = new URLSearchParams(search).get('bois');
+  return query === 'c171' || query === 'c187' ? query : null;
+}
+
+/**
  * F01 trial: `?papier=on` lets the studio throw a sheet of paper in the Bois fire.
  * No parameter: nothing is created. Read once, not saved in a scene.
  */

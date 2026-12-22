@@ -28,6 +28,8 @@
 
 ### 1. Bois et braises · C187 · en premier
 
+**Livré le 22 décembre 2026 sur le foyer expérimental, image à juger** ([journal](journal/C187.md)).
+
 Le plus gros écart, et la condition pour que nos gestes donnent envie.
 
 - Écorce avec un vrai relief, fibres dans l’axe, bouts sciés décentrés et fendus.

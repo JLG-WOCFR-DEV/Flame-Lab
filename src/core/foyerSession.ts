@@ -181,7 +181,12 @@ export class FoyerSession {
 
   /** C176.2: the hearth is still hot enough to light a fresh log (estimate, no readback). */
   canLight(preset: FlamePreset, simulationTime: number): boolean {
-    return preset.burnCurve ? burnLevel(preset.burnCurve, simulationTime) + this.addedActivity(simulationTime) >= LOG_LIGHTS_ABOVE : false;
+    return preset.burnCurve ? this.hearthLevel(preset, simulationTime) >= LOG_LIGHTS_ABOVE : false;
+  }
+
+  /** Estimated strength of the hearth, its added logs included (no readback); 0 without a burn curve. */
+  hearthLevel(preset: FlamePreset, simulationTime: number): number {
+    return preset.burnCurve ? burnLevel(preset.burnCurve, simulationTime) + this.addedActivity(simulationTime) : 0;
   }
 
   /** C176.2: estimated share of the added logs, each after its own landing. */

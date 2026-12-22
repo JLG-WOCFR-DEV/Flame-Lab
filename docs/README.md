@@ -194,6 +194,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C181](refonte/journal/C181.md) — Inventaire des 13 recettes × 3 moteurs, réconciliation de `project-status.json`, métriques de vitesse simulée/qualité effective, latence de geste et base M4 (24 fenêtres budget GPU + 20 fenêtres profils 40 s).
 - [C182](refonte/journal/C182.md) — Témoin d'observation de fumée froide, 4 contre-exemples unitaires (32/32), surveillance des recettes hors C37 et relecture temporelle 2 s fixe + 2 s orbite sur Fumée et Bois.
 - [C183](refonte/journal/C183.md) — C183a : 5 contrats CPU vérifiables inspirés de Rattle avec contre-exemples de mutation intégrés à `core:check`, verdict Rattle et bilan d’étape A (objectifs recalibrés et machines manquantes).
+- [C187](refonte/journal/C187.md) — écorce, charbon, lit de braises et cercle de pierres du foyer expérimental, avec le coût mesuré.
 - [C176](refonte/journal/C176.md) — souffler sur les braises (C176.3, table corrigée) et ajouter une bûche sans réinitialiser (C176.2) sur le foyer expérimental, plus la lecture des bancs corrigée.
 - [C186a](refonte/journal/C186a.md) — Correctif `outil-souffle` (`brush.strength`) et profilage CPU opt-in zéro allocation de `ApproxFlameEngine` (`c186:profile`, 430–545 dégradés/image, verdict `indéterminé` sur M4).
 - [Feuille de route C132–C165](refonte/FEUILLE_DE_ROUTE_TOUT_2026_12_02.md) — Studio natif Rust/wgpu dans GPUI et effets visuels, trois vagues.

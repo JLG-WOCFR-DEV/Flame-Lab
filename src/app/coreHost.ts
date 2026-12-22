@@ -1,6 +1,6 @@
 import type { FlameEngine, FlameCoreOptions } from '../core/engine/FlameEngine.ts';
 import { validateSceneDocument } from '../core/persistence/sceneDocument.ts';
-import { requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedHeatHaze, requestedFoyer, requestedPaper, requestedSmokeLook, requestedWaterJet } from '../core/engine/select.ts';
+import { requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedHeatHaze, requestedFoyer, requestedPaper, requestedSmokeLook, requestedWoodLook, requestedWaterJet } from '../core/engine/select.ts';
 import { requestedStudioEngine, studioEngineForProfile } from './studioProfiles.ts';
 import { hasScenePositions, preparePlacedRecipe } from './placedRecipe.ts';
 import { DEFAULT_DOMAIN_STEPS } from '../core/sim/gridSpec.ts';
@@ -35,6 +35,8 @@ export async function createStudioEngine(options: FlameCoreOptions, document?: i
     ...(requestedWaterJet(location.search) ? { waterJet: requestedWaterJet(location.search)! } : {}),
     // C171.1: `?foyer=` (foyer.ts), likewise.
     ...(requestedFoyer(location.search) ? { foyer: requestedFoyer(location.search)! } : {}),
+    // C187: `?bois=c171|c187`, likewise.
+    ...(requestedWoodLook(location.search) ? { woodLook: requestedWoodLook(location.search)! } : {}),
     // C178: `?fumee=on|off`, likewise.
     ...(requestedSmokeLook(location.search) ? { smokeLook: requestedSmokeLook(location.search)! } : {}),
     // F01: `?papier=on`, likewise.

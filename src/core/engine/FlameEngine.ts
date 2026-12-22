@@ -73,6 +73,8 @@ export interface FlameCoreOptions {
   waterJet?: 'bec' | 'arrosoir';
   /** C171.1: development variant of Bois (`?foyer=`, see foyer.ts). Other engines ignore it. */
   foyer?: FoyerMode;
+  /** C187: drawing of the logs that burn on their own wood (`?bois=`, see engine/select.ts). Other engines ignore it. */
+  woodLook?: 'c171' | 'c187';
   /** F01 trial: paper thrown in the Bois fire (`?papier=on`, see engine/select.ts). Other engines ignore it. */
   paper?: 'on';
   /** Cancels initialization too; partially created resources are released. */

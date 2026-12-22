@@ -480,8 +480,8 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 /* Tool rail on the left (wide screens); the bottom stack stays centred without a transform. */
 .studio-bottom { left: 0; right: 0; margin-inline: auto; transform: none; }
 @media (min-width: 641px) {
-  .bottom-row { position: fixed; z-index: 3; left: max(16px, env(safe-area-inset-left)); top: 50%; transform: translateY(-50%); width: auto; max-height: calc(100dvh - 240px); }
-  .bottom-row .tool-dock { flex-direction: column; max-height: inherit; overflow-y: auto; scrollbar-width: none; }
+  .bottom-row { position: fixed; z-index: 3; left: max(16px, env(safe-area-inset-left)); top: 150px; bottom: 24px; align-items: center; width: auto; }
+  .bottom-row .tool-dock { flex-direction: column; max-height: calc(100dvh - 174px); overflow-y: auto; scrollbar-width: none; }
   .bottom-row .tool-dock button { min-width: 72px; min-height: 52px; }
   .bottom-row .dock-divider { width: 28px; height: 1px; margin: 3px 0; }
   .bottom-row .extra-tools { bottom: auto; top: 0; right: auto; left: calc(100% + 10px); }

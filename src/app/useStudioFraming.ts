@@ -26,12 +26,18 @@ export function framingTop(bottom: HTMLElement): number {
 /**
  * Lowest edge of the header controls standing over the middle of the canvas,
  * where the hearth is drawn; on a wide screen they sit at the sides and the
- * middle stays free up to the top.
+ * middle stays free up to the top. A panel opened from the header floats over
+ * the scene: its controls do not count, or changing a setting that rebuilds the
+ * scene would push the camera away.
  */
 function headerBottom(viewport: DOMRect): number {
   const left = viewport.left + viewport.width * 0.35, right = viewport.left + viewport.width * 0.65;
   let bottom = viewport.top;
+  const panels = [...document.querySelectorAll('.studio-header [aria-expanded="true"][aria-controls]')]
+    .flatMap((trigger) => document.getElementById(trigger.getAttribute('aria-controls')!) ?? []);
   for (const control of document.querySelectorAll<HTMLElement>('.studio-header button, .studio-header a, .studio-header .surface')) {
+    const details = control.closest('details');
+    if (panels.some((panel) => panel.contains(control)) || (details && !control.closest('summary'))) continue;
     const rect = control.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0 && rect.right > left && rect.left < right) bottom = Math.max(bottom, rect.bottom);
   }

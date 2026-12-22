@@ -235,6 +235,42 @@ try {
     approx.resetSimulation();
     approx.renderFrame();
     approx.dispose(); approx.dispose();
+
+    // C186a: outil-souffle genuinely deflects puff velocities in ApproxFlameEngine (strength > 0, speed === 0)
+    // and opt-in profiling returns finite coherent counters.
+    const runSouffle = (active) => {
+      const engCanvas = {
+        clientWidth: 320, clientHeight: 240, width: 320, height: 240,
+        getContext: () => null, addEventListener() {}, removeEventListener() {},
+        setPointerCapture() {}, releasePointerCapture() {}, getRootNode: () => docStub,
+        ownerDocument: docStub, style: {},
+      };
+      return ApproxFlameEngine.create({ canvas: engCanvas, preset: 'bois', tier: 'S' }).then((eng) => {
+        eng.setProfiling(true);
+        for (let i = 0; i < 15; i += 1) eng.stepSimulation();
+        if (active) eng.setToolInput({ tool: 'souffle', active: true, point: [0, 0.25, 0], cameraForward: [1, 0, 0] });
+        for (let i = 0; i < 20; i += 1) eng.stepSimulation();
+        let sumVx = 0, activeCount = 0;
+        for (let i = 0; i < eng.puffActive.length; i += 1) {
+          if (!eng.puffActive[i]) continue;
+          activeCount += 1; sumVx += eng.puffVx[i];
+        }
+        const prof = eng.readProfile();
+        eng.setProfiling(false);
+        const off = eng.readProfile();
+        eng.dispose();
+        return { sumVx, activeCount, prof, off };
+      });
+    };
+    const rest = await runSouffle(false);
+    const blown = await runSouffle(true);
+    assert.ok(rest.activeCount > 0 && blown.activeCount > 0);
+    assert.ok(blown.sumVx > rest.sumVx + 50, `outil-souffle doit dévier vx : repos=${rest.sumVx.toFixed(2)}, souffle=${blown.sumVx.toFixed(2)}`);
+    assert.equal(blown.prof.enabled, true);
+    assert.ok(Number.isFinite(blown.prof.updateMs) && blown.prof.updateMs >= 0);
+    assert.ok(Number.isFinite(blown.prof.unaccountedMs) && blown.prof.unaccountedMs >= 0);
+    assert.equal(blown.off.enabled, false);
+    assert.equal(blown.off.frames, 0);
   } finally {
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNav });
   }

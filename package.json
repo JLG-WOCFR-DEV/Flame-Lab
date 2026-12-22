@@ -16,6 +16,7 @@
     "c181:inventory": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c181-inventory.mjs",
     "c181:latency": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c181-gesture-latency.mjs",
     "c182:check": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c182-smoke-temporal.mjs",
+    "c186:profile": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c186-approx-profile.mjs",
     "perf:studio:check": "node scripts/refonte/test-studio.mjs",
     "perf:studio:startup:build": "node scripts/refonte/startup-build.mjs",
     "perf:studio:startup": "node scripts/refonte/startup-campaign.mjs",

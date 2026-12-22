@@ -74,6 +74,21 @@ export function approxFlameRgb(heat: number, params: Pick<FlameRenderParams, 'ke
   return [toSrgb(r), toSrgb(g), toSrgb(b)];
 }
 
+export interface ApproxFrameProfile {
+  readonly enabled: boolean;
+  readonly frames: number;
+  readonly updateMs: number;
+  readonly projectionMs: number;
+  readonly sortMs: number;
+  readonly gradientMs: number;
+  readonly fillMs: number;
+  readonly totalDrawMs: number;
+  readonly unaccountedMs: number;
+  readonly activePuffs: number;
+  readonly activeEmbers: number;
+  readonly gradientsCreated: number;
+}
+
 export class ApproxFlameEngine implements FlameEngine {
   readonly engineId = 'approx' as const;
   readonly scene = new THREE.Scene();
@@ -114,6 +129,19 @@ export class ApproxFlameEngine implements FlameEngine {
   private lastTime = 0;
   private framingOffset = 0;
   private rngState = 0x5eed1234;
+  // C186a: opt-in zero-allocation CPU profiling accumulators (no overhead when disabled).
+  private profiling = false;
+  private profDrawFrames = 0;
+  private profUpdateSteps = 0;
+  private profUpdateMs = 0;
+  private profProjectionMs = 0;
+  private profSortMs = 0;
+  private profGradientMs = 0;
+  private profFillMs = 0;
+  private profTotalDrawMs = 0;
+  private profActivePuffs = 0;
+  private profActiveEmbers = 0;
+  private profGradients = 0;
 
   // Pre-allocated puff pool (struct-of-arrays, zero allocations in step/draw).
   private readonly puffActive = new Uint8Array(MAX_PUFFS);
@@ -622,7 +650,51 @@ export class ApproxFlameEngine implements FlameEngine {
     return session.update(dt, input);
   }
 
+  /** C186a: enable or disable opt-in CPU profiling (zero allocations during step/draw). */
+  setProfiling(enabled: boolean): void {
+    this.profiling = Boolean(enabled);
+    this.profDrawFrames = 0;
+    this.profUpdateSteps = 0;
+    this.profUpdateMs = 0;
+    this.profProjectionMs = 0;
+    this.profSortMs = 0;
+    this.profGradientMs = 0;
+    this.profFillMs = 0;
+    this.profTotalDrawMs = 0;
+    this.profActivePuffs = 0;
+    this.profActiveEmbers = 0;
+    this.profGradients = 0;
+  }
+
+  /** C186a: snapshot averaged per-step/per-frame CPU timings and counts. */
+  readProfile(): ApproxFrameProfile {
+    const df = this.profDrawFrames;
+    const us = this.profUpdateSteps;
+    const updateMs = us > 0 ? this.profUpdateMs / us : 0;
+    const projectionMs = df > 0 ? this.profProjectionMs / df : 0;
+    const sortMs = df > 0 ? this.profSortMs / df : 0;
+    const gradientMs = df > 0 ? this.profGradientMs / df : 0;
+    const fillMs = df > 0 ? this.profFillMs / df : 0;
+    const totalDrawMs = df > 0 ? this.profTotalDrawMs / df : 0;
+    const unaccountedMs = Math.max(0, totalDrawMs - (projectionMs + sortMs + gradientMs + fillMs));
+    return {
+      enabled: this.profiling,
+      frames: df,
+      updateMs,
+      projectionMs,
+      sortMs,
+      gradientMs,
+      fillMs,
+      totalDrawMs,
+      unaccountedMs,
+      activePuffs: df > 0 ? this.profActivePuffs / df : 0,
+      activeEmbers: df > 0 ? this.profActiveEmbers / df : 0,
+      gradientsCreated: df > 0 ? this.profGradients / df : 0,
+    };
+  }
+
   private stepSimulation(): void {
+    const profT0 = this.profiling ? performance.now() : 0;
     const dt = SIMULATION_DT;
     const brushes = this.advanceTools(dt);
     const hScale = this.preset.worldHeight;
@@ -682,9 +754,14 @@ export class ApproxFlameEngine implements FlameEngine {
           heat *= Math.max(0, 1 - falloff * 12 * dt);
           soot = Math.min(2, soot + falloff * 0.6 * dt);
         } else {
-          vx += brush.direction[0] * brush.speed * falloff * 6 * dt;
-          vy += brush.direction[1] * brush.speed * falloff * 6 * dt;
-          vz += brush.direction[2] * brush.speed * falloff * 6 * dt;
+          // C186a: outil-souffle puts its force in brush.strength (speed === 0).
+          const forceScale = brush.strength > 0 ? brush.strength * 0.25 : brush.speed * 6;
+          vx += brush.direction[0] * forceScale * falloff * dt;
+          vy += brush.direction[1] * forceScale * falloff * dt;
+          vz += brush.direction[2] * forceScale * falloff * dt;
+          if (brush.id === 'outil-souffle' && heat > 0.25) {
+            heat = Math.min(2.2, heat + falloff * 0.65 * dt);
+          }
         }
       }
 
@@ -722,6 +799,10 @@ export class ApproxFlameEngine implements FlameEngine {
     }
 
     this.simulationTime += dt;
+    if (this.profiling) {
+      this.profUpdateMs += performance.now() - profT0;
+      this.profUpdateSteps += 1;
+    }
   }
 
   private spawnPuff(brush: FlameBrush, hScale: number): void {
@@ -785,30 +866,42 @@ export class ApproxFlameEngine implements FlameEngine {
     const w = this.canvas.width, h = this.canvas.height;
     if (w <= 0 || h <= 0) return;
 
+    const prof = this.profiling;
+    const drawStart = prof ? performance.now() : 0;
+    let projAcc = 0, sortAcc = 0, gradAcc = 0, fillAcc = 0, gradCount = 0;
+
     this.camera.updateMatrixWorld();
     this.camera.updateProjectionMatrix();
 
     // 1. Dark studio backdrop + warm ground glow.
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = '#0b0b0e';
+    const bgT0 = prof ? performance.now() : 0;
     ctx.fillRect(0, 0, w, h);
+    if (prof) fillAcc += performance.now() - bgT0;
 
     const focalPx = (h * 0.5) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
     const flicker = 0.88 + 0.08 * Math.sin(this.simulationTime * 11.3) + 0.04 * Math.sin(this.simulationTime * 23.1);
 
     // Projected floor warm glow at origin.
+    let t0 = prof ? performance.now() : 0;
     this.projVec.set(0, 0, 0).project(this.camera);
+    if (prof) projAcc += performance.now() - t0;
     if (this.projVec.z >= -1 && this.projVec.z <= 1) {
       const gx = (this.projVec.x * 0.5 + 0.5) * w;
       const gy = (0.5 - this.projVec.y * 0.5) * h;
       const dist = Math.max(0.1, this.camera.position.length());
       const gr = Math.min(w * 0.75, (this.preset.worldHeight * 0.75 * focalPx) / dist);
+      t0 = prof ? performance.now() : 0;
       const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(8, gr));
       grad.addColorStop(0, `rgba(255, 118, 38, ${(0.22 * flicker).toFixed(3)})`);
       grad.addColorStop(0.45, `rgba(120, 48, 16, ${(0.1 * flicker).toFixed(3)})`);
       grad.addColorStop(1, 'rgba(11, 11, 14, 0)');
+      if (prof) { gradAcc += performance.now() - t0; gradCount += 1; }
+      t0 = prof ? performance.now() : 0;
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
+      if (prof) fillAcc += performance.now() - t0;
     }
 
     for (const [i,coal] of this.coals.entries()) {
@@ -862,6 +955,7 @@ export class ApproxFlameEngine implements FlameEngine {
     }
 
     // 3. Collect and depth-sort active puffs (back-to-front).
+    t0 = prof ? performance.now() : 0;
     let count = 0;
     const camX = this.camera.position.x, camY = this.camera.position.y, camZ = this.camera.position.z;
     for (let i = 0; i < MAX_PUFFS; i += 1) {
@@ -883,6 +977,7 @@ export class ApproxFlameEngine implements FlameEngine {
       this.sortIndices[j + 1] = idx;
       this.sortDepths[j + 1] = d;
     }
+    if (prof) sortAcc += performance.now() - t0;
 
     const rParams = this._render;
     // 4a. Smoke pass (source-over).
@@ -892,7 +987,9 @@ export class ApproxFlameEngine implements FlameEngine {
       const soot = this.puffSoot[i];
       if (soot < 0.03) continue;
       const depth = Math.sqrt(Math.max(1e-4, this.sortDepths[k]));
+      t0 = prof ? performance.now() : 0;
       this.projVec.set(this.puffX[i], this.puffY[i], this.puffZ[i]).project(this.camera);
+      if (prof) projAcc += performance.now() - t0;
       if (this.projVec.z < -1 || this.projVec.z > 1) continue;
       const sx = (this.projVec.x * 0.5 + 0.5) * w;
       const sy = (0.5 - this.projVec.y * 0.5) * h;
@@ -902,13 +999,17 @@ export class ApproxFlameEngine implements FlameEngine {
       if (alpha < 0.01) continue;
       const shade = Math.round(28 + rParams.smokeAlbedo * 48);
       const warmLift = rParams.fireGlow > 0 ? Math.min(60, Math.round(rParams.fireGlow * 90 * life)) : 0;
+      t0 = prof ? performance.now() : 0;
       const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad);
       grad.addColorStop(0, `rgba(${Math.min(255, shade + warmLift)}, ${Math.min(255, shade + Math.round(warmLift * 0.45))}, ${shade}, ${alpha.toFixed(3)})`);
       grad.addColorStop(1, `rgba(${shade}, ${shade}, ${shade}, 0)`);
+      if (prof) { gradAcc += performance.now() - t0; gradCount += 1; }
+      t0 = prof ? performance.now() : 0;
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(sx, sy, rad, 0, Math.PI * 2);
       ctx.fill();
+      if (prof) fillAcc += performance.now() - t0;
     }
 
     // 4b. Additive incandescent flame + blue base pass.
@@ -918,7 +1019,9 @@ export class ApproxFlameEngine implements FlameEngine {
       const heat = this.puffHeat[i];
       if (heat <= rParams.heatFloor * 0.7 && this.puffReaction[i] < 0.08) continue;
       const depth = Math.sqrt(Math.max(1e-4, this.sortDepths[k]));
+      t0 = prof ? performance.now() : 0;
       this.projVec.set(this.puffX[i], this.puffY[i], this.puffZ[i]).project(this.camera);
+      if (prof) projAcc += performance.now() - t0;
       if (this.projVec.z < -1 || this.projVec.z > 1) continue;
       const sx = (this.projVec.x * 0.5 + 0.5) * w;
       const sy = (0.5 - this.projVec.y * 0.5) * h;
@@ -929,42 +1032,67 @@ export class ApproxFlameEngine implements FlameEngine {
         const [cr, cg, cb] = approxFlameRgb(heat, rParams);
         const alpha = Math.min(0.85, Math.pow(Math.max(0, heat - rParams.heatFloor * 0.65), 1.35) * rParams.exposure * 0.14 * life);
         if (alpha >= 0.01) {
+          t0 = prof ? performance.now() : 0;
           const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad);
           grad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${alpha.toFixed(3)})`);
           grad.addColorStop(0.5, `rgba(${cr}, ${Math.round(cg * 0.65)}, ${Math.round(cb * 0.3)}, ${(alpha * 0.42).toFixed(3)})`);
           grad.addColorStop(1, `rgba(${cr}, 0, 0, 0)`);
+          if (prof) { gradAcc += performance.now() - t0; gradCount += 1; }
+          t0 = prof ? performance.now() : 0;
           ctx.fillStyle = grad;
           ctx.beginPath();
           ctx.arc(sx, sy, rad, 0, Math.PI * 2);
           ctx.fill();
+          if (prof) fillAcc += performance.now() - t0;
         }
       }
       const blue = this.puffReaction[i] * rParams.blueStrength;
       if (blue > 0.05 && this.puffAge[i] < 0.14) {
         const bAlpha = Math.min(0.45, blue * 0.08 * (1 - this.puffAge[i] / 0.14));
         const bRad = rad * 0.7;
+        t0 = prof ? performance.now() : 0;
         const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, bRad);
         grad.addColorStop(0, `rgba(60, 130, 255, ${bAlpha.toFixed(3)})`);
         grad.addColorStop(1, 'rgba(30, 80, 255, 0)');
+        if (prof) { gradAcc += performance.now() - t0; gradCount += 1; }
+        t0 = prof ? performance.now() : 0;
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(sx, sy, bRad, 0, Math.PI * 2);
         ctx.fill();
+        if (prof) fillAcc += performance.now() - t0;
       }
     }
 
     // 5. Additive glowing embers.
+    let activeEmbers = 0;
     for (let i = 0; i < MAX_EMBERS; i += 1) {
       if (!this.emberActive[i]) continue;
+      activeEmbers += 1;
+      t0 = prof ? performance.now() : 0;
       this.projVec.set(this.emberX[i], this.emberY[i], this.emberZ[i]).project(this.camera);
+      if (prof) projAcc += performance.now() - t0;
       if (this.projVec.z < -1 || this.projVec.z > 1) continue;
       const sx = (this.projVec.x * 0.5 + 0.5) * w;
       const sy = (0.5 - this.projVec.y * 0.5) * h;
       const life = 1 - this.emberAge[i] / this.emberMaxAge[i];
+      t0 = prof ? performance.now() : 0;
       ctx.fillStyle = `rgba(255, ${Math.round(110 + life * 110)}, 40, ${(life * 0.85).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(sx, sy, 1.4 + life * 1.2, 0, Math.PI * 2);
       ctx.fill();
+      if (prof) fillAcc += performance.now() - t0;
+    }
+    if (prof) {
+      this.profProjectionMs += projAcc;
+      this.profSortMs += sortAcc;
+      this.profGradientMs += gradAcc;
+      this.profFillMs += fillAcc;
+      this.profTotalDrawMs += performance.now() - drawStart;
+      this.profActivePuffs += count;
+      this.profActiveEmbers += activeEmbers;
+      this.profGradients += gradCount;
+      this.profDrawFrames += 1;
     }
     ctx.globalCompositeOperation = 'source-over';
     for (const puff of this.wetFuel?.steam ?? []) {

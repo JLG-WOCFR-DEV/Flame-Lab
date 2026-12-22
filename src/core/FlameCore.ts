@@ -34,9 +34,9 @@ import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createG
 import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type SteamPuff, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
-import { FOYER_WATER, burnLevel, foyerPreset, primingLevel, type FoyerMode } from './foyer.ts';
-import { WoodWetness, logFrame } from './sim/woodWetness.ts';
-import { createWetnessTexture, wetAt } from './render/woodWetnessNode.ts';
+import { type FoyerMode } from './foyer.ts';
+import { FoyerSession, type LogWetnessBinding, type WetnessState } from './foyerSession.ts';
+import { wetAt } from './render/woodWetnessNode.ts';
 import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
 import { DEFAULT_DECOR_LIGHT, DEFAULT_HEAT_HAZE, getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
 import { ScenePaddle, type MetalShape, type PaddlePose } from './ScenePaddle.ts';
@@ -163,15 +163,8 @@ export class FlameCore implements FlameEngine {
   private smokeLookChoice: boolean | null = null;
   /** C170.3: drawing of the water (`?jet=`); `arrosoir` keeps the vertical pour of C170. */
   private waterJet: 'bec' | 'arrosoir' = 'bec';
-  /** C171.1: development variant of Bois (`?foyer=`), applied at every build of Bois. */
-  private foyer: FoyerMode | null = null;
-  /** C171.1: the recipe brushes after the priming envelope; undefined without priming. */
-  private primedBrushes?: readonly FlameBrush[];
-  private primingLevel = Number.NaN;
-  /** C171.4: fixed steps still to run before the recipe is shown (`preheat`, foyer.ts). */
-  private preheatSteps = 0;
-  /** C171.3: water left on the C55 logs of a combustible recipe (development variants only). */
-  private wetness?: { readonly wetness: WoodWetness; readonly map: THREE.DataTexture };
+  /** C171.1/C185a: development variant of Bois (`?foyer=`), priming, preheat and log wetness. */
+  private readonly foyerSession = new FoyerSession(null, SIMULATION_DT);
   /** C170.3: recent arcs, newest first, found again by the point a tool input carries. */
   private pourPlans: PourPlan[] = [];
   private drawnPour?: { plan: PourPlan; lanes: PourLanes };
@@ -337,7 +330,7 @@ export class FlameCore implements FlameEngine {
     // C170.3: `?jet=`, likewise.
     if (options.waterJet === 'arrosoir') this.waterJet = options.waterJet;
     // C171.1: `?foyer=`, likewise.
-    this.foyer = options.foyer ?? null;
+    this.foyerSession.setMode(options.foyer ?? null);
     this.hazeStill = this.motionPreference.matches;
     this.qualityState = createQualityState(this.tier);
     const initialDprCap = options.maxPixelRatio ?? RENDER_PROFILES[this.renderProfileId].maxPixelRatio;
@@ -526,8 +519,7 @@ export class FlameCore implements FlameEngine {
     this.coalBed?.dispose();
     this.surfacePicker?.dispose();
     this.surfacePicker = undefined;
-    this.wetness?.map.dispose();
-    this.wetness = undefined;
+    this.foyerSession?.dispose();
     this.fireSteam?.dispose();
     this.waterSpray?.mesh.dispose();
     this.dropFlowArrows();
@@ -806,10 +798,13 @@ export class FlameCore implements FlameEngine {
   get paddle(): FlameEngine['paddle'] { return this.scenePaddle; }
 
   /** C171.5: the variant of Bois on screen, null on the historical recipe. */
-  get foyerMode(): FoyerMode | null { return this.preset.priming ? this.foyer : null; }
+  get foyerMode(): FoyerMode | null { return this.foyerSession?.activeMode(this.preset) ?? null; }
 
   /** C171.5: variant of Bois used from the next build on (setPreset, configurePaddle); nothing changes before. */
-  setFoyer(mode: FoyerMode | null): void { this.foyer = mode; }
+  setFoyer(mode: FoyerMode | null): void { this.foyerSession?.setMode(mode); }
+
+  /** C171.3/C185a: bench accessor kept for `c171-buches.mjs`. */
+  get wetness(): WetnessState | undefined { return this.foyerSession?.wetness; }
 
   setMetalShape(shape: MetalShape) {
     const paddle = this.scenePaddle;
@@ -851,10 +846,8 @@ export class FlameCore implements FlameEngine {
     const exporting = this.exportRun;
     this.cancelExport('Planche annulée : la scène a été réinitialisée.');
     if (this.wetFuel) { this.wetFuel = undefined; this.solver.setWetBed(); this.syncBrushes(); }
-    // C171.3: a reset dries the logs.
-    if (this.wetness) { this.wetness.wetness.clear(); this.wetness.map.needsUpdate = true; }
-    // C171.4: a preheated recipe starts again already burning.
-    this.preheatSteps = preheatStepsOf(this.preset);
+    // C171.3/C171.4: a reset dries the logs and re-arms any preheated recipe.
+    this.foyerSession?.reset(this.preset);
     this.solver.reset();
     this.pyro?.reset();
     this.trail?.clear();
@@ -1575,7 +1568,7 @@ export class FlameCore implements FlameEngine {
     if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
     // C171.1: a placed document keeps its own recipe; otherwise `?foyer=` replaces Bois.
     // C171.5: so does a scene with the paddle (not combined with burning wood).
-    const preset = this.foyer && !prepared && !paddleEnabled ? foyerPreset(requested, this.foyer) : requested;
+    const preset = this.foyerSession ? this.foyerSession.resolvePreset(requested, Boolean(prepared), paddleEnabled) : requested;
     const grid = prepared?.grid ?? createGridSpec(this.tier, preset.worldHeight * (this.domainScale ?? 1), preset.aspect, this.domainSteps);
     // C62: an invalid score throws here, before anything is released or allocated.
     const showSession = preset.show
@@ -1610,9 +1603,6 @@ export class FlameCore implements FlameEngine {
       this.scene.add(this.coalBed.mesh);
     }
     this.preset = preset;
-    this.primedBrushes = undefined;
-    this.primingLevel = Number.NaN;
-    this.preheatSteps = preheatStepsOf(preset);
     // C52: only recipes with combustible solids get a wood box (and its passes).
     // C53: collapse groups bring their own layout, whose box includes the debris.
     const layout = prepared?.fuel ? prepared.fuel.collapse : preset.solidFuel && preset.collapse
@@ -1623,15 +1613,8 @@ export class FlameCore implements FlameEngine {
       : null;
     const collapse = layout && preset.collapse ? { layout, groups: preset.collapse } : null;
     // C171.3: one wetness grid per C55 log of a combustible recipe (none in the catalogue).
-    this.wetness?.map.dispose();
-    this.wetness = undefined;
-    const wetLogs = woodBox ? preset.props.flatMap((prop, piece) =>
-      prop.model === 'buche' && prop.solid.combustible && prop.solid.shape === 'capsule' ? [{ piece, frame: logFrame(prop.solid) }] : []) : [];
-    if (wetLogs.length > 0) {
-      const wetness = new WoodWetness(wetLogs);
-      this.wetness = { wetness, map: createWetnessTexture(wetness) };
-    }
-    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, collapse, movingObstacle: paddleEnabled, wetness: this.wetness,
+    const wetness = this.foyerSession?.configureForBuild(preset, Boolean(woodBox));
+    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, collapse, movingObstacle: paddleEnabled, wetness,
       emptyPressureDomain: preset.id === 'brasier' && this.tier === 'M' });
     this.solver.setEmptyPressureEnabled(this.renderProfileId === 'detailed' || this.renderProfileId === 'ultra');
     if (paddleEnabled) {
@@ -1745,40 +1728,14 @@ export class FlameCore implements FlameEngine {
     this.metrics = { ...this.metrics, carried: this.carried?.state ?? null, spells: this.spellBook.state, show: showSession?.locate(0, { step: 0, beat: 0, tableau: '', ended: false }) ?? null, preset: preset.id, tier: this.tier, dims: grid.dims, dispatchesPerStep: this.solver.dispatchesPerStep, quality: this.qualityState };
   }
 
-  /**
-   * C171.3: the water of this step lands where its arc ends (C170.3): on a C55
-   * log, it stays there (woodWetness.ts). The GPU copy is refreshed only when a
-   * byte changes. Without an arc (`?jet=arrosoir`), nothing is left.
-   */
-  private depositWater(brushes: readonly FlameBrush[], dt: number): void {
-    const { wetness, map } = this.wetness!;
-    const water = brushes.find((b) => b.id === 'outil-eau' && b.enabled && b.strength > 0);
-    const impact = water ? this.pourFor(water.a)?.plan.impact : undefined;
-    // C171.3b: the trace keeps the footprint of the full brush; only its cooling shrinks.
-    if (water && impact) wetness.deposit(wetness.logOf(impact.id), impact.point, impact.normal, water.strength, water.radius / FOYER_WATER.quenchScale, dt);
-    if (wetness.sync()) map.needsUpdate = true;
-  }
-
-  /** C171.1: the recipe brushes of this step (the preset's own array without priming). */
+  /** C171.1/C185a: the recipe brushes of this step (the preset's own array without priming). */
   private get recipeBrushes(): readonly FlameBrush[] {
-    return this.primedBrushes ?? this.preset.brushes;
-  }
-
-  /** C171.1: apply the priming envelope of this step to the recipe brushes; true when they changed. */
-  private updatePriming(): boolean {
-    const priming = this.preset.priming;
-    if (!priming) return false;
-    const level = primingLevel(priming, this.solver.simulationTime);
-    if (level === this.primingLevel) return false;
-    this.primingLevel = level;
-    this.primedBrushes = this.preset.brushes.map((b) => b.id !== priming.id ? b
-      : level > 0 ? { ...b, fuelRate: b.fuelRate * level, heat: b.heat * level } : { ...b, enabled: false });
-    return true;
+    return this.foyerSession ? this.foyerSession.recipeBrushes(this.preset) : this.preset.brushes;
   }
 
   private advanceTools(dt: number): void {
-    const primed = this.updatePriming();
-    this.wetness?.wetness.dry(dt);
+    const primed = this.foyerSession?.updatePriming(this.preset, this.solver.simulationTime) ?? false;
+    this.foyerSession?.dry(dt);
     const scriptedAim = this.playback?.sample(dt);
     // The sample may end playback. Resume manual inputs on that same step.
     const playback = this.playback;
@@ -1787,7 +1744,7 @@ export class FlameCore implements FlameEngine {
     input.tool = aim?.tool ?? 'none';
     input.radiusScale = playback ? undefined : this.toolRadiusScales?.[input.tool];
     // C171.3b: on a log with a water trace, the water cools only around its impact.
-    input.waterQuench = this.wetness ? FOYER_WATER.quenchScale : undefined;
+    input.waterQuench = this.foyerSession?.waterQuenchScale;
     input.active = aim?.active ?? false;
     input.point = aim?.point ?? IDLE_POINT;
     input.cameraForward = aim?.cameraForward ?? IDLE_FORWARD;
@@ -1805,7 +1762,7 @@ export class FlameCore implements FlameEngine {
     // the last release step must remove stale tool slots from the solver too.
     const previousCount = this.toolBrushes.length;
     const brushes = (playback?.tools ?? this.toolSession).updateReused(dt, input);
-    if (this.wetness) this.depositWater(brushes, dt);
+    this.foyerSession?.depositWater(brushes, dt, (point) => this.pourFor(point)?.plan.impact);
     this.sessionBrushes = brushes;
     const runoff = this.runoff;
     if (runoff && this.scenePaddle) runoff.step(this.scenePaddle.body, brushes.find(b => b.id === 'outil-eau'), dt, input.domainHeight);
@@ -1956,9 +1913,8 @@ export class FlameCore implements FlameEngine {
     // C171.2: a C55 log keeps its model (vertex colours, veins) under its own variant.
     // C171.3: a log with its own wetness gets its own material (it reads its texels).
     const logMaterial = (color: string, fall?: LogFall, modelled = false, piece = -1) => {
-      const log = this.wetness?.wetness.pieces.indexOf(piece) ?? -1;
-      const wet = log >= 0 ? { ...this.wetness!, log } : undefined;
-      const key = `${fall ? `${fall.kind}:${fall.index}` : 'log'}${modelled ? ':c55' : ''}${wet ? `:wet${log}` : ''}`;
+      const wet = this.foyerSession?.wetLogForPiece(piece);
+      const key = `${fall ? `${fall.kind}:${fall.index}` : 'log'}${modelled ? ':c55' : ''}${wet ? `:wet${wet.log}` : ''}`;
       let material = materials.get(key);
       if (!material) { material = createLogMaterial(this.solver, field!, color, view, fall, modelled, wet); materials.set(key, material); }
       return material;
@@ -2024,10 +1980,9 @@ export class FlameCore implements FlameEngine {
     const rawIntervalMs = now - this.lastTime;
     this.lastTime = now;
     // C171.4: preheat in fixed steps, a simulated second per frame; the governor waits.
-    if (this.preheatSteps > 0 && !this.paused && !this.exportRun) {
-      const count = Math.min(this.preheatSteps, PREHEAT_STEPS_PER_FRAME);
-      for (let step = 0; step < count; step += 1) this.stepSimulation();
-      this.preheatSteps -= count;
+    const preheatBatch = !this.paused && !this.exportRun ? (this.foyerSession?.takePreheatBatch(PREHEAT_STEPS_PER_FRAME) ?? 0) : 0;
+    if (preheatBatch > 0) {
+      for (let step = 0; step < preheatBatch; step += 1) this.stepSimulation();
       this.accumulator = 0;
       this.qualityState = resetQualityTiming(this.qualityState);
       this.metrics.simulationTime = this.solver.simulationTime;
@@ -2156,8 +2111,7 @@ export class FlameCore implements FlameEngine {
     for (let i = 0; i < this.toolBrushes.length; i += 1) tools += estimateBrushPower(this.toolBrushes[i]);
     const burning = this.wetFuel ? this.recipeBrushes.reduce((sum, b) =>
       sum + estimateBrushPower(this.wetFuel!.effective(b)), 0) : rest;
-    const curve = this.preset.burnCurve;
-    const fire = curve ? Math.min(2, burnLevel(curve, this.solver.simulationTime) + (tools > 0 ? 1 : 0)) : rest > 0 ? Math.min(2, (burning + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0);
+    const fire = this.foyerSession ? this.foyerSession.estimateFireActivity(this.preset, this.solver.simulationTime, burning, tools, rest) : (rest > 0 ? Math.min(2, (burning + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0));
     const held = (this.toolInput?.active === true && (this.toolInput.tool === 'lance' || this.toolInput.tool === 'gaz'))
       || this.carried?.state.firing === true;
     this.metrics.activity.fire = Number.isFinite(fire) ? fire : 0;
@@ -2422,7 +2376,6 @@ const LOG_STATES = {
 
 /** C171.4: fixed steps of preheat per displayed frame (one simulated second). */
 const PREHEAT_STEPS_PER_FRAME = 60;
-const preheatStepsOf = (preset: FlamePreset) => Math.max(0, Math.round((preset.preheat ?? 0) / SIMULATION_DT));
 
 /** C171.3b: sheen of wet bark (linear emissive): the room seen in a water film, stronger at grazing angles. */
 const WET_SHEEN = { color: [0.42, 0.5, 0.6] as [number, number, number], base: 0.02, grazing: 0.14 };
@@ -2438,7 +2391,7 @@ const WET_SHEEN = { color: [0.42, 0.5, 0.6] as [number, number, number], base: 0
  */
 function createLogMaterial(
   solver: FlameSolver, field: WoodField, color: string, view: CollapseView | null, fall?: LogFall, modelled = false,
-  wet?: { readonly wetness: WoodWetness; readonly map: THREE.DataTexture; readonly log: number },
+  wet?: LogWetnessBinding,
 ): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial({ roughness: modelled ? 0.95 : 0.9, metalness: 0 });
   const h = solver.grid.cellSize;

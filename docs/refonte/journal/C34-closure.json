@@ -271,6 +271,7 @@
     "src/core/engine/diagnostics.ts",
     "src/core/engine/select.ts",
     "src/core/foyer.ts",
+    "src/core/foyerSession.ts",
     "src/core/fx/pyro.ts",
     "src/core/noise.ts",
     "src/core/obstacles/contracts.ts",

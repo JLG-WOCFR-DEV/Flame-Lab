@@ -1,0 +1,172 @@
+/**
+ * C185a: encapsulates the « Foyer » lifecycle (development variants of Bois,
+ * priming envelope, preheat batching, per-log wetness texture and activity
+ * estimation) outside FlameCore. Strictly structural: zero visual change.
+ */
+import type * as THREE from 'three';
+import { FOYER_WATER, burnLevel, foyerPreset, primingLevel, type FoyerMode } from './foyer.ts';
+import type { FlamePreset } from './presets.ts';
+import { createWetnessTexture } from './render/woodWetnessNode.ts';
+import type { FlameBrush } from './sim/emitters.ts';
+import { WoodWetness, logFrame } from './sim/woodWetness.ts';
+import type { SurfacePick } from './pick/surfacePick.ts';
+
+export interface WetnessState {
+  readonly wetness: WoodWetness;
+  readonly map: THREE.DataTexture;
+}
+
+export interface LogWetnessBinding extends WetnessState {
+  readonly log: number;
+}
+
+export class FoyerSession {
+  private _mode: FoyerMode | null;
+  private primedBrushes?: readonly FlameBrush[];
+  private lastPrimingLevel = Number.NaN;
+  private _preheatSteps = 0;
+  private wetnessState?: WetnessState;
+  private readonly dt: number;
+  private readonly createMap: (wetness: WoodWetness) => THREE.DataTexture;
+
+  constructor(
+    initialMode: FoyerMode | null,
+    dt: number,
+    createMap: (wetness: WoodWetness) => THREE.DataTexture = createWetnessTexture,
+  ) {
+    this._mode = initialMode;
+    this.dt = dt;
+    this.createMap = createMap;
+  }
+
+  get mode(): FoyerMode | null {
+    return this._mode;
+  }
+
+  setMode(mode: FoyerMode | null): void {
+    this._mode = mode;
+  }
+
+  activeMode(preset: FlamePreset): FoyerMode | null {
+    return preset.priming ? this._mode : null;
+  }
+
+  get preheatSteps(): number {
+    return this._preheatSteps;
+  }
+
+  get wetness(): WetnessState | undefined {
+    return this.wetnessState;
+  }
+
+  get waterQuenchScale(): number | undefined {
+    return this.wetnessState ? FOYER_WATER.quenchScale : undefined;
+  }
+
+  resolvePreset(requested: FlamePreset, hasPrepared: boolean, paddleEnabled: boolean): FlamePreset {
+    return this._mode && !hasPrepared && !paddleEnabled ? foyerPreset(requested, this._mode) : requested;
+  }
+
+  configureForBuild(preset: FlamePreset, hasWoodBox: boolean): WetnessState | undefined {
+    this.primedBrushes = undefined;
+    this.lastPrimingLevel = Number.NaN;
+    this.armPreheat(preset);
+    this.dispose();
+    const wetLogs = hasWoodBox
+      ? preset.props.flatMap((prop, piece) =>
+        prop.model === 'buche' && prop.solid.combustible && prop.solid.shape === 'capsule'
+          ? [{ piece, frame: logFrame(prop.solid) }]
+          : [])
+      : [];
+    if (wetLogs.length > 0) {
+      const wetness = new WoodWetness(wetLogs);
+      this.wetnessState = { wetness, map: this.createMap(wetness) };
+    }
+    return this.wetnessState;
+  }
+
+  armPreheat(preset: FlamePreset): void {
+    this._preheatSteps = Math.max(0, Math.round((preset.preheat ?? 0) / this.dt));
+  }
+
+  takePreheatBatch(maxSteps: number): number {
+    if (this._preheatSteps <= 0) return 0;
+    const count = Math.min(this._preheatSteps, maxSteps);
+    this._preheatSteps -= count;
+    return count;
+  }
+
+  recipeBrushes(preset: FlamePreset): readonly FlameBrush[] {
+    return this.primedBrushes ?? preset.brushes;
+  }
+
+  updatePriming(preset: FlamePreset, simulationTime: number): boolean {
+    const priming = preset.priming;
+    if (!priming) return false;
+    const level = primingLevel(priming, simulationTime);
+    if (level === this.lastPrimingLevel) return false;
+    this.lastPrimingLevel = level;
+    this.primedBrushes = preset.brushes.map((b) => (b.id !== priming.id
+      ? b
+      : level > 0 ? { ...b, fuelRate: b.fuelRate * level, heat: b.heat * level } : { ...b, enabled: false }));
+    return true;
+  }
+
+  wetLogForPiece(piece: number): LogWetnessBinding | undefined {
+    const state = this.wetnessState;
+    if (!state) return undefined;
+    const log = state.wetness.pieces.indexOf(piece);
+    return log >= 0 ? { ...state, log } : undefined;
+  }
+
+  dry(dt: number): void {
+    this.wetnessState?.wetness.dry(dt);
+  }
+
+  depositWater(
+    brushes: readonly FlameBrush[],
+    dt: number,
+    impactFor: (point: readonly number[]) => SurfacePick | undefined,
+  ): void {
+    const state = this.wetnessState;
+    if (!state) return;
+    const { wetness, map } = state;
+    const water = brushes.find((b) => b.id === 'outil-eau' && b.enabled && b.strength > 0);
+    const impact = water ? impactFor(water.a) : undefined;
+    // C171.3b: the trace keeps the footprint of the full brush; only its cooling shrinks.
+    if (water && impact) {
+      wetness.deposit(wetness.logOf(impact.id), impact.point, impact.normal, water.strength, water.radius / FOYER_WATER.quenchScale, dt);
+    }
+    if (wetness.sync()) map.needsUpdate = true;
+  }
+
+  estimateFireActivity(
+    preset: FlamePreset,
+    simulationTime: number,
+    burning: number,
+    tools: number,
+    rest: number,
+  ): number {
+    const curve = preset.burnCurve;
+    if (curve) return Math.min(2, burnLevel(curve, simulationTime) + (tools > 0 ? 1 : 0));
+    if (rest > 0) return Math.min(2, (burning + tools) / rest);
+    return Math.min(2, tools > 0 ? 1 : 0);
+  }
+
+  reset(preset: FlamePreset): void {
+    if (this.wetnessState) {
+      this.wetnessState.wetness.clear();
+      this.wetnessState.map.needsUpdate = true;
+    }
+    this.primedBrushes = undefined;
+    this.lastPrimingLevel = Number.NaN;
+    this.armPreheat(preset);
+  }
+
+  dispose(): void {
+    const state = this.wetnessState;
+    if (!state) return;
+    this.wetnessState = undefined;
+    state.map.dispose();
+  }
+}

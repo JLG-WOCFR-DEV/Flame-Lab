@@ -1,6 +1,7 @@
 // C171.1: « Foyer » development variants of Bois (src/core/foyer.ts), CPU only.
 import assert from 'node:assert/strict';
 import { FOYER_PREHEAT, FOYER_PRIMING, FOYER_WATER, LOGS_BURN_CURVE, burnLevel, foyerPreset, primingLevel } from '../src/core/foyer.ts';
+import { FoyerSession } from '../src/core/foyerSession.ts';
 import { WATER_BRUSH, createToolBrushes } from '../src/core/tools.ts';
 import { requestedFoyer } from '../src/core/engine/select.ts';
 import { getPreset, PRESETS } from '../src/core/presets.ts';
@@ -215,6 +216,85 @@ for (const [time, level] of LOGS_BURN_CURVE) assert.ok(Math.abs(burnLevel(LOGS_B
 assert.equal(burnLevel(LOGS_BURN_CURVE, -1), LOGS_BURN_CURVE[0][1]); assert.equal(burnLevel(LOGS_BURN_CURVE, 1e6), 0);
 assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, 150) - (0.82 + 0.23) / 2) < 1e-12);
 checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée par la seule bûche visée, même au croisement');
+
+// 14. C185a characterization: FoyerSession lifecycle, priming timeline, crossing water isolation, reset, scene switch & idempotent dispose.
+{
+  let disposed = 0;
+  let created = 0;
+  const fakeMap = () => {
+    created += 1;
+    let alive = true;
+    return {
+      needsUpdate: false,
+      dispose() {
+        if (!alive) return;
+        alive = false;
+        disposed += 1;
+      },
+    };
+  };
+  const session = new FoyerSession('buches-chaud', 1 / 60, fakeMap);
+  const preset = session.resolvePreset(bois, false, false);
+  assert.equal(session.activeMode(preset), 'buches-chaud');
+  assert.equal(session.activeMode(bois), null);
+  assert.equal(session.resolvePreset(getPreset('torche'), false, false).id, 'torche');
+  assert.equal(session.resolvePreset(bois, true, false), bois);
+  assert.equal(session.resolvePreset(bois, false, true), bois);
+
+  const wetState = session.configureForBuild(preset, true);
+  assert.ok(wetState && created === 1);
+  assert.equal(session.preheatSteps, Math.round(FOYER_PREHEAT * 60));
+  assert.equal(session.takePreheatBatch(60), 60);
+  assert.equal(session.preheatSteps, Math.round(FOYER_PREHEAT * 60) - 60);
+  assert.equal(session.waterQuenchScale, FOYER_WATER.quenchScale);
+  assert.ok(session.wetLogForPiece(0)?.log === 0);
+  assert.equal(session.wetLogForPiece(99), undefined);
+
+  // Timeline at 8, 60, 180, 240, 420 s.
+  const expected = [
+    [8, true, burnLevel(LOGS_BURN_CURVE, 8)],
+    [60, false, burnLevel(LOGS_BURN_CURVE, 60)],
+    [180, false, burnLevel(LOGS_BURN_CURVE, 180)],
+    [240, false, burnLevel(LOGS_BURN_CURVE, 240)],
+    [420, false, 0],
+  ];
+  for (const [time, primingActive, activity] of expected) {
+    session.updatePriming(preset, time);
+    const active = session.recipeBrushes(preset).some((b) => b.enabled && b.fuelRate > 0);
+    assert.equal(active, primingActive, `amorce à ${time} s`);
+    assert.ok(Math.abs(session.estimateFireActivity(preset, time, 0, 0, 0) - activity) < 1e-12, `activité à ${time} s`);
+  }
+
+  // Water isolation at crossing of logs 0 and 1.
+  const { point, normal } = texelSurface(wetState.wetness.frames[0], WET.rings + (WET.segments >> 1), 4);
+  const waterBrush = createToolBrushes('eau', { point, cameraForward: [0, 0, -1], domainHeight: bois.worldHeight, waterQuench: FOYER_WATER.quenchScale })[0];
+  session.depositWater([waterBrush], 1 / 60, () => ({ id: 'piece-0', point, normal }));
+  assert.equal(wetState.map.needsUpdate, true);
+  assert.ok(wetState.wetness.sample(0, point) > 0);
+  assert.equal(wetState.wetness.sample(1, point), 0);
+  assert.equal(wetState.wetness.sample(2, point), 0);
+
+  // Reset dries logs and re-arms preheat.
+  wetState.map.needsUpdate = false;
+  session.reset(preset);
+  assert.equal(wetState.map.needsUpdate, true);
+  assert.ok(wetState.wetness.values.every((v) => v === 0));
+  assert.equal(session.preheatSteps, Math.round(FOYER_PREHEAT * 60));
+
+  // Scene switch to torche disposes previous texture and allocates none.
+  const torche = session.resolvePreset(getPreset('torche'), false, false);
+  assert.equal(session.configureForBuild(torche, false), undefined);
+  assert.equal(disposed, 1);
+  assert.equal(session.wetness, undefined);
+  assert.equal(session.waterQuenchScale, undefined);
+  assert.equal(session.activeMode(torche), null);
+
+  // Idempotent dispose.
+  session.dispose();
+  session.dispose();
+  assert.equal(disposed, 1);
+  checks.push('FoyerSession (C185a) : instants 8/60/180/240/420 s, isolation eau au croisement, reset, bascule torche et dispose idempotent');
+}
 
 for (const check of checks) console.log(`✓ ${check}`);
 console.log(`[core:foyer] ${checks.length} vérifications`);

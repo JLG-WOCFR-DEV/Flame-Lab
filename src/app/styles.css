@@ -653,7 +653,7 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 .pyro-panel { position: fixed; z-index: 6; left: 112px; top: 50%; transform: translateY(-50%); width: min(300px, calc(100vw - 32px)); padding: 0 12px 12px; border-radius: 20px; background: var(--glass-strong); }
 .pyro-panel .inspector-heading { display: flex; align-items: center; justify-content: space-between; padding: 12px 2px 8px; }
 .pyro-panel .inspector-heading button { min-width: 36px; min-height: 36px; border-radius: 12px; }
-.pyro-detonate, .detonate-cta { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 48px; border-radius: 14px; border: 0; font-size: 14px; font-weight: 700; color: #1b0d05; background: linear-gradient(135deg, #ffb347, #ff5a1f); box-shadow: 0 0 22px rgb(255 110 40 / 45%); cursor: pointer; }
+.pyro-detonate, .detonate-cta { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 48px; border-radius: 14px; border: 0; font-size: 14px; font-weight: 700; color: #1b0d05; background: #ff8a33 linear-gradient(135deg, #ffb347, #ff5a1f); box-shadow: 0 0 22px rgb(255 110 40 / 45%); cursor: pointer; }
 .pyro-detonate kbd, .detonate-cta kbd { padding: 1px 6px; border-radius: 6px; background: rgb(0 0 0 / 18%); font: 11px ui-monospace, monospace; }
 .pyro-detonate:disabled { opacity: .5; }
 .pyro-caption { margin: 12px 2px 6px; color: var(--muted); font-size: 11px; }

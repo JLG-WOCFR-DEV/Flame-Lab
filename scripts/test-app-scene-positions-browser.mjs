@@ -41,7 +41,7 @@ try {
       return mask[x + grid.dims[0] * (y + grid.dims[1] * z)];
     };
     return { emitter: core.preset.brushes.find(brush => brush.id === 'meche').a,
-      meshX: core.propGroup.children[0].position.x, oldCell: at([0, 0.032, 0]), newCell: at([0.035, 0.032, 0]),
+      meshX: core.scene.getObjectByName('core/candle').position.x, oldCell: at([0, 0.032, 0]), newCell: at([0.035, 0.032, 0]),
       admission: window.admission };
   });
   assert.deepEqual(state.emitter, source.emitters.meche, 'foyer au point auteur');

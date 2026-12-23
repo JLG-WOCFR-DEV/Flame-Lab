@@ -455,6 +455,24 @@ export class FlameVolumeRenderer {
 
   /** Half-resolution light volume (R = key transmittance), exposed for studio floor shadow. */
   get lightVolumeTexture(): THREE.Storage3DTexture { return this.lightVolume; }
+
+  /** C202: simulated time, as a node for the materials of the scene. */
+  get simulationClock(): Node { return this.u.time; }
+
+  /**
+   * C202: emission of the fire at a world position (radiance per metre), as the march shades it but
+   * without detail, sheets nor smoke in front. For a surface that mirrors the flame of this image.
+   */
+  fireRadiance(position: Node): Node {
+    const { min, size } = this.solver.bounds, u = this.u;
+    const uvw: Node = position.sub(vec3(min.x, min.y, min.z)).div(vec3(size.x, size.y, size.z)).toVar();
+    const inside = uvw.x.greaterThan(0).and(uvw.x.lessThan(1)).and(uvw.y.greaterThan(0)).and(uvw.y.lessThan(1)).and(uvw.z.greaterThan(0)).and(uvw.z.lessThan(1));
+    const s: Node = texture3D(this.solver.scalars, uvw, 0).toVar(), heat = s.y.max(0), soot = s.z.max(0);
+    const lut = u.kelvinBase.add(heat.mul(u.kelvinPerHeat)).sub(BLACKBODY_TEMPERATURE_MIN_K).div(BLACKBODY_TEMPERATURE_MAX_K - BLACKBODY_TEMPERATURE_MIN_K).clamp(0, 1);
+    const body = u.exposure.mul(pow(heat.sub(u.heatFloor).max(0), u.emissionGamma)).mul(u.sootExtinction.mul(soot).mul(float(1).sub(u.smokeAlbedo)).add(u.gasGlow));
+    const blue = u.blueColor.mul(u.blueStrength.mul(s.w.max(0)).mul(float(1).sub(smoothstep(0, u.blueSootCut, soot))));
+    return select(inside, (texture(this.blackbodyLut, vec2(lut, 0.5)) as Node).level(float(0)).rgb.mul(body).add(blue), vec3(0));
+  }
   /** Uniform controlling volumetric smoke shadow strength on the floor (0 = off). */
   get floorShadowUniform(): Node { return this.u.floorShadow; }
 

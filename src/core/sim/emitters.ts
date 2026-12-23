@@ -312,6 +312,13 @@ export class WetFuel {
 
   private readonly sources = new Map<string, { dose: number; brush: FlameBrush }>();
 
+  /** C202: a source that burns by itself dries (the wick of a candle). The steam already in the air stays. */
+  dry(): void {
+    if (this.sources.size === 0) return;
+    this.sources.clear(); this.doses.fill(0); this.bed.fill(255);
+    this.revision++;
+  }
+
   effective(source: FlameBrush): FlameBrush {
     return this.sources.get(source.id)?.brush ?? source;
   }

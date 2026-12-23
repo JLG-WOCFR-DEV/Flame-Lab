@@ -47,7 +47,7 @@ export const PARAMETERS: readonly ParameterDescriptor[] = [
   render('heatFloor', 'Seuil de lueur', 0, 3, 0.01),
   render('emissionGamma', 'Contraste de la flamme', 0.5, 5, 0.05),
   render('gasGlow', 'Lueur du gaz', 0, 25, 0.05),
-  render('blueStrength', 'Intensité de la base bleue', 0, 15, 0.01),
+  render('blueStrength', 'Intensité de la base bleue', 0, 50, 0.01),
   render('blueSootCut', 'Visibilité de la base bleue', 0.01, 2, 0.01),
   render('sootExtinction', 'Opacité de la fumée', 0, 60, 0.5),
   render('smokeAlbedo', 'Éclat de la fumée', 0, 1, 0.01),

@@ -5,6 +5,7 @@
  * shaped by `aspect` (default 1 : 2 : 1) and centred on the origin at floor
  * level: keep brushes and solids inside the box.
  */
+import type { CandleSpec } from './candle.ts';
 import type { CombustionParams } from './sim/combustion.ts';
 import { createBrush, type FlameBrush, type Vec3 } from './sim/emitters.ts';
 import type { FlowParams } from './sim/FlameSolver.ts';
@@ -95,6 +96,8 @@ export interface FlamePreset {
   readonly flameSheets?: boolean | Partial<FlameSheetParams>;
   /** C201 décor (render/ambience.ts) this recipe opens on; absent: the studio. Recipe data only, like `embers`. */
   readonly ambience?: AmbienceId;
+  /** C202 candle with a wick that can be blown out and lit again (candle.ts, render/candleLook.ts). Recipe data only, like `embers`; TSL only. */
+  readonly candle?: CandleSpec;
   /** C66 scene light intensities; default hemisphere 0.25 and key 0.35. */
   readonly sceneLight?: { readonly hemisphere: number; readonly key: number };
 }
@@ -250,21 +253,27 @@ export const PRESETS: readonly FlamePreset[] = [
     // 1.25 mm cells in M: the blue base spans several cells above the wax.
     worldHeight: 0.16,
     boundary: OPEN,
-    combustion: { burnRate: 55, heatRelease: 2.6, sootYield: 0.1, sootOxidation: 35, sootOxidationFuelCut: 4, sootDissipation: 2, linearCooling: 6, radiativeCooling: 1.6, fuelDissipation: 1, expansion: 0.3 },
+    // C202: slower gas and more expansion swell the flame in its middle, a real teardrop.
+    combustion: { burnRate: 28, heatRelease: 2.6, sootYield: 0.1, sootOxidation: 35, sootOxidationFuelCut: 4, sootDissipation: 2, linearCooling: 7.5, radiativeCooling: 1.6, fuelDissipation: 1, expansion: 1.1 },
     flow: { buoyancy: 0.7, turbulence: 0.025, vorticity: 0.025, vorticityFlameBoost: 0.2, turbulenceScale: 35, turbulenceRise: 0.04, drag: 2, sootWeight: 0 },
-    render: { exposure: 7, gasGlow: 20, emissionGamma: 1.8, kelvinPerHeat: 950, blueStrength: 12, blueSootCut: 0.15, blueColor: [0.01, 0.18, 1], sootExtinction: 40, detailAmplitude: 0.15, detailScale: 55, detailRise: 0.05, raySteps: 128, bloomStrength: 0.25, bloomThreshold: 0.8 },
+    render: { exposure: 7, gasGlow: 20, emissionGamma: 1.1, kelvinBase: 1500, kelvinPerHeat: 350, blueStrength: 40, blueSootCut: 0.01, blueColor: [0.04, 0.22, 1], sootExtinction: 40, detailAmplitude: 0.15, detailScale: 55, detailRise: 0.05, raySteps: 128, bloomStrength: 0.25, bloomThreshold: 0.8 },
     brushes: [
       // Two visual source zones: a cool blue foot, then the luminous body.
       createBrush('base-meche', { kind: 'fuel', shape: 'capsule', a: [0, 0.0585, 0], b: [0, 0.063, 0], radius: 0.003, softness: 0.002, fuelRate: 2.5, heat: 0.42, speed: 0.08, velocityResponse: 10, direction: [0, 1, 0], flicker: 0.04 }),
       createBrush('meche', { kind: 'fuel', shape: 'capsule', a: [0, 0.065, 0], b: [0, 0.068, 0], radius: 0.0028, softness: 0.003, fuelRate: 32, heat: 0.75, speed: 0.06, velocityResponse: 6, direction: [0, 1, 0], flicker: 0.04 }),
     ],
     solids: [
-      { shape: 'capsule', a: [0, 0, 0], b: [0, 0.035, 0], radius: 0.022 },
+      // C202: a hair lower than the drawn wax, so the light of the fire is read above the pool.
+      { shape: 'capsule', a: [0, 0, 0], b: [0, 0.0305, 0], radius: 0.022 },
     ],
     props: [
       { solid: { shape: 'capsule', a: [0, -0.02, 0], b: [0, 0.035, 0], radius: 0.022 }, color: '#efe6d6' },
     ],
-    camera: { position: [0.2, 0.105, 0.27], target: [0, 0.074, 0], fov: 32 },
+    candle: {
+      radius: 0.022, rim: 0.0565, pool: 0.0535, poolRadius: 0.0172,
+      wick: [[0, 0.049, 0], [0.0002, 0.0555, 0], [0.0009, 0.0605, 0.0003], [0.0026, 0.0636, 0.0009], [0.0044, 0.0641, 0.0014]],
+    },
+    camera: { position: [0.113, 0.112, 0.181], target: [0, 0.068, 0], fov: 32 },
     lightGain: 1200,
     decorLight: 10,
     heatHaze: 1,

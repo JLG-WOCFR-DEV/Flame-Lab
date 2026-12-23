@@ -64,6 +64,8 @@ Un seul décor, très soigné : sol de terre et d’herbe éclairé par le feu, 
 
 ### 5. La bougie en gros plan · C202
 
+**Livrée le 23 décembre 2026, image à juger par l’utilisateur** ([journal](journal/C202.md)).
+
 Cire translucide, bassin qui reflète la flamme, mèche courbe, base bleue. Petite scène, gros effet, et le souffle peut l’éteindre pour de vrai.
 
 ### 6. Une propagation qu’on combat · C203

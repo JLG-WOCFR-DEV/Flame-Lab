@@ -93,7 +93,7 @@ for (const scene of STUDIO_SCENES) {
   const { scene: model } = await new GLTFLoader().parseAsync(
     await readFile(new URL('../../public' + scene.asset, import.meta.url), 'utf8'), '',
   );
-  const { meshes } = assembleDecor(model, scene);
+  const { meshes } = assembleDecor(model, scene, true);
   const props = meshes.map(meshSnapshot);
   const obstacles = props.map(({ world, indices }, i) => {
     const positions = meshes[i].geometry.getAttribute('position');

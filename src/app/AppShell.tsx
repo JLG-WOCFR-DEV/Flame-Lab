@@ -72,6 +72,10 @@ export function AppShell() {
   const relight = core?.logFeed?.lit === false;
   const addLog = () => { if (!canAddLog) return; if (coreRef.current?.logFeed?.lit === false) coreRef.current.resetSimulation(); else coreRef.current?.addLog?.(); };
   useActionKey('b', canAddLog && shortcutsEnabled, addLog);
+  // C202: the same button blows the candle out, then lights it again.
+  const candle = ready ? core?.candle : null;
+  const toggleCandle = () => { const engine = coreRef.current; if (engine?.candle?.lit) engine.blowCandle?.(); else engine?.lightCandle?.(); };
+  useActionKey('b', Boolean(candle) && shortcutsEnabled, toggleCandle);
   useActionKey('x', ready && shortcutsEnabled && capabilities.pyro.state !== 'unavailable' && Boolean(core?.detonate), detonate);
   useEffect(() => { if (ready) core?.setDebugField?.(field, fieldScale); }, [core, ready, field, fieldScale]);
   const effectiveWind = core?.effectiveWind ?? core?.flow.wind;
@@ -191,11 +195,12 @@ export function AppShell() {
     <div className="studio-bottom" ref={bottomRef} data-spectacle={Boolean(spectacleCue) || undefined}>
       <p id="viewport-help" className={`tool-help${toolHint && tool !== 'none' && !grimoireOpen && !movingPaddle ? ' tool-help--hint' : ''}`}>{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
       <p className="spectacle-status" role="status" aria-atomic="true">{spectacleCue && `${paused ? 'En pause · ' : ''}${spectacleCue}`}</p>
-      {!preset.show && <WetFireNotice soaked={hud.soaked} preset={presetId} tool={tool} disabled={!ready} onDry={() => coreRef.current?.resetSimulation()} />}
+      {!preset.show && candle?.lit !== false && <WetFireNotice soaked={hud.soaked} preset={presetId} tool={tool} disabled={!ready} onDry={() => coreRef.current?.resetSimulation()} />}
       <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} exportMount={exportMount}
         history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} capabilities={capabilities} onExportingChange={setExporting} />
       {presetId === 'explosion' && ready && <button type="button" className="detonate-cta" aria-keyshortcuts="X" disabled={capabilities.pyro.state === 'unavailable'} title={capabilities.pyro.reason} onClick={detonate}>Détoner <kbd>X</kbd></button>}
       {ready && core?.logFeed && <button type="button" className="detonate-cta" aria-keyshortcuts="B" disabled={!canAddLog} title={capabilities.buches.reason} onClick={addLog}>{relight ? 'Rallumer le feu' : 'Ajouter une bûche'} <kbd>B</kbd></button>}
+      {candle && <button type="button" className="detonate-cta" aria-keyshortcuts="B" onClick={toggleCandle}>{candle.lit ? 'Souffler la bougie' : 'Rallumer la bougie'} <kbd>B</kbd></button>}
       {ready && typeof core?.paperSheets === 'number' && <button type="button" className="detonate-cta" disabled={capabilities.papier.state === 'unavailable'} title={capabilities.papier.reason} onClick={() => { if (capabilities.papier.state === 'unavailable') { if (capabilities.papier.reason) setToolNotice(capabilities.papier.reason); return; } coreRef.current?.throwPaper?.(); }}>Jeter une feuille</button>}
       <div className="bottom-row" data-framing-anchor>
         <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson} spectacle={spectacle}

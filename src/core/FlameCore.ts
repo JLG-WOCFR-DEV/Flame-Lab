@@ -15,6 +15,8 @@ import {
 import { createPaddleHeat } from './render/heatedMetal.ts';
 import { createCoalBed } from './render/coalBed.ts';
 import { HearthLook, hasHearthLook, type WoodLook } from './render/hearthLook.ts';
+import { CandleLook } from './render/candleLook.ts';
+import { CANDLE_WICK, CandleWick, SMOULDER } from './candle.ts';
 import { PaddleRunoff } from './paddleRunoff.ts';
 import { createRunoffMesh, createFireSteam, createWaterSpray, SPRAY_ROSE_HEIGHT } from './render/waterSpray.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -226,6 +228,14 @@ export class FlameCore implements FlameEngine {
   /** C187: logs, coals and stones of the hearths whose logs burn on their own wood; `?bois=c171` leaves it out. */
   private hearth?: HearthLook;
   private woodLook: WoodLook = 'c187';
+  /** C202: the wick and the drawing of a recipe with a candle. */
+  private wick?: CandleWick;
+  private candleLook?: CandleLook;
+  /** Combustion of the scene while the blown wick smokes with its own (candle.ts SMOULDER). */
+  private keptCombustion?: Partial<CombustionParams>;
+  private readonly puffForward = new THREE.Vector3();
+  /** Simulated seconds since the last drop of water on a scene with a wick. */
+  private wickDrops = 0;
   private wetFuel?: WetFuel;
   private toolBrushes: readonly FlameBrush[] = [];
   private readonly stepBrushes: FlameBrush[] = [];
@@ -533,6 +543,8 @@ export class FlameCore implements FlameEngine {
     this.coalBed?.dispose();
     this.hearth?.dispose();
     this.hearth = undefined;
+    this.candleLook?.dispose();
+    this.candleLook = undefined;
     this.surfacePicker?.dispose();
     this.surfacePicker = undefined;
     this.foyerSession?.dispose();
@@ -697,6 +709,7 @@ export class FlameCore implements FlameEngine {
       : recipe * (this.fireLightOverride === 'field' ? Math.max(spec.decorLight, 1) : spec.decorLight);
     const on = gain > 0;
     this.fireModel = on ? 'field' : 'point';
+    if (this.candleLook) this.candleLook.gain.value = gain;
     field.visible = on;
     field.intensity = gain;
     this.fireLight.visible = !on || Boolean(this.preset.firstPerson);
@@ -893,6 +906,8 @@ export class FlameCore implements FlameEngine {
     const added = this.foyerSession?.feed.count ?? 0;
     this.foyerSession?.reset(this.preset);
     this.hearth?.reset();
+    this.wick?.reset();
+    this.smoulder(false);
     if (added > 0) this.solver.removeAddedLogs(this.occupancyWith(0), this.preset.props.length);
     this.placeAddedLogs();
     this.solver.reset();
@@ -1451,12 +1466,42 @@ export class FlameCore implements FlameEngine {
     if (patch.lightDirection) this.updateKeyLight();
   }
 
-  setCombustion(patch: Partial<CombustionParams>): void { this.solver.setCombustion(patch); }
+  setCombustion(patch: Partial<CombustionParams>): void {
+    // C202: a setting changed while the wick smokes waits for the flame.
+    if (this.keptCombustion) this.keptCombustion = { ...this.keptCombustion, ...patch };
+    this.solver.setCombustion(this.keptCombustion ? { ...patch, ...SMOULDER } : patch);
+  }
+
+  /** C202: the blown wick smokes with its own combustion, then gives the scene's back. */
+  private smoulder(on: boolean): void {
+    if (on === Boolean(this.keptCombustion)) return;
+    if (on) {
+      const own = this.solver.combustion;
+      this.keptCombustion = Object.fromEntries(Object.keys(SMOULDER).map((key) => [key, own[key as keyof CombustionParams]]));
+      this.solver.setCombustion(SMOULDER);
+    } else {
+      this.solver.setCombustion(this.keptCombustion!);
+      this.keptCombustion = undefined;
+    }
+  }
+
+  /** C202: whether the candle of the scene burns; null when the recipe has none. */
+  get candle(): { readonly lit: boolean } | null { return this.wick ? { lit: this.wick.lit } : null; }
+
+  /** C202: a breath on the wick, from the camera. False without a lit candle. */
+  blowCandle(): boolean { return !this.disposed && !this.warming && !this.exportRun && (this.wick?.blow() ?? false); }
+
+  /** C202: light the wick again, dry. False without a candle or when it burns. */
+  lightCandle(): boolean {
+    if (this.disposed || this.warming || this.exportRun || !this.wick?.light(this.solver.simulationTime)) return false;
+    this.wetFuel?.dry();
+    return true;
+  }
   setGust(gust?: WindGust) { this.solver.gust = gust; }
   get effectiveWind() { return this.solver.effectiveWind; }
   setFlow(patch: Partial<FlowParams>): void { this.solver.setFlow(patch); }
   get renderParams(): Readonly<FlameRenderParams> { return this.volume.params; }
-  get combustion(): Readonly<CombustionParams> { return this.solver.combustion; }
+  get combustion(): Readonly<CombustionParams> { return this.keptCombustion ? { ...this.solver.combustion, ...this.keptCombustion } : this.solver.combustion; }
   get flow(): Readonly<FlowParams> { return this.solver.flow; }
 
   /**
@@ -1650,6 +1695,10 @@ export class FlameCore implements FlameEngine {
     this.coalBed?.dispose();
     this.hearth?.dispose();
     this.hearth = undefined;
+    this.candleLook?.dispose();
+    this.candleLook = undefined;
+    this.keptCombustion = undefined;
+    this.wick = preset.candle ? new CandleWick(preset.brushes, preset.worldHeight) : undefined;
     // C170.1: a rebuilt scene invalidates every earlier aim.
     this.surfacePicker?.dispose();
     this.surfacePicker = undefined;
@@ -1791,6 +1840,7 @@ export class FlameCore implements FlameEngine {
 
   /** C171.1/C185a: the recipe brushes of this step (the preset's own array without priming). */
   private get recipeBrushes(): readonly FlameBrush[] {
+    if (this.wick) return this.wick.brushes;
     return this.foyerSession ? this.foyerSession.recipeBrushes(this.preset) : this.preset.brushes;
   }
 
@@ -1851,6 +1901,12 @@ export class FlameCore implements FlameEngine {
     input.point = aim?.point ?? IDLE_POINT;
     input.cameraForward = aim?.cameraForward ?? IDLE_FORWARD;
     input.domainHeight = this.preset.worldHeight;
+    // C202: the breath of the button, on the wick, unless the hand already does something.
+    if (this.wick?.puffing && !input.active) {
+      this.camera.getWorldDirection(this.puffForward);
+      input.tool = 'souffle'; input.active = true; input.point = this.wick.point; input.radiusScale = undefined;
+      input.cameraForward = [this.puffForward.x, this.puffForward.y, this.puffForward.z];
+    }
     // C62: the score goes first; tools get what it leaves on this step.
     const show = this.advanceShow();
     // C67: then the spells, in the slots the score leaves (reserved at cast time).
@@ -1881,7 +1937,7 @@ export class FlameCore implements FlameEngine {
     this.sessionBrushes = brushes;
     const runoff = this.runoff;
     if (runoff && this.scenePaddle) runoff.step(this.scenePaddle.body, brushes.find(b => b.id === 'outil-eau'), dt, input.domainHeight);
-    if (!primed && !runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && fx.length === 0 && previousCount === 0) return;
+    if (!primed && !this.wick && !runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && fx.length === 0 && previousCount === 0) return;
     let transient = brushes;
     if (show.length > 0 || spells.length > 0 || carried.length > 0 || fx.length > 0) {
       // Light and activity read toolBrushes: the score and the spells count as transient brushes.
@@ -1896,19 +1952,30 @@ export class FlameCore implements FlameEngine {
       transient = merged;
     }
     this.toolBrushes = transient;
+    // C202: breath, sparks and flames of every origin act on the wick.
+    if (this.wick) {
+      const lit = this.wick.lit;
+      this.wick.step(dt, this.solver.simulationTime, transient);
+      this.wickDrops = transient.some((b) => b.kind === 'quench' && b.enabled) ? 0 : this.wickDrops + dt;
+      // The wick itself remembers that it is out; lit, it dries soon after the last drop.
+      if (!lit || !this.wick.lit || this.wickDrops >= CANDLE_WICK.dry) this.wetFuel?.dry();
+      this.smoulder(!this.wick.lit && this.wick.smoking(this.solver.simulationTime));
+    }
     const combined = this.stepBrushes;
     let count = 0;
     if (!this.wetFuel && brushes.some(b => b.kind === 'quench')) this.wetFuel = new WetFuel();
     const reachingFire = runoff?.intercepted ? NO_BRUSHES : brushes;
     const water = runoff?.impacts.length ? [...reachingFire, ...runoff.impacts] : reachingFire;
     for (const source of this.recipeBrushes) {
-      combined[count++] = this.wetFuel?.apply(source, water, this.preset.worldHeight, dt, this.solver.simulationTime) ?? source;
+      // C202: a wick that is out has nothing left to wet; its smoke is not the wetted flame.
+      combined[count++] = this.wick && !this.wick.lit ? source : this.wetFuel?.apply(source, water, this.preset.worldHeight, dt, this.solver.simulationTime) ?? source;
     }
     for (const brush of transient) {
       if (runoff?.intercepted && brush.id.startsWith('outil-eau')) continue;
       combined[count++] = brush;
     }
     combined.length = count;
+    if (this.wick?.lit && this.wetFuel && !this.wetFuel.effective(this.preset.brushes[this.preset.brushes.length - 1]).enabled) this.wick.drown();
     if (this.wetFuel?.revision) this.solver.setWetBed(this.wetFuel);
     this.solver.setBrushes(combined);
   }
@@ -2042,6 +2109,13 @@ export class FlameCore implements FlameEngine {
       }
       return material;
     };
+    if (preset.candle) {
+      // C202: the candle draws itself; the first solid tells where it stands (scene positions move it).
+      this.candleLook = new CandleLook(preset.candle, preset.solids[0].a, this.volume, this.solver.noise);
+      this.candleLook.gain.value = this.fireModel === 'field' ? this.fireField?.intensity ?? 0 : 0;
+      this.scene.add(this.candleLook.group);
+      return;
+    }
     for (const [piece, prop] of preset.props.entries()) {
       if (field && prop.solid.combustible) {
         const index = view ? groups.findIndex((group) => prop.solid.tag !== undefined && group.members.includes(prop.solid.tag)) : -1;
@@ -2237,12 +2311,14 @@ export class FlameCore implements FlameEngine {
 
   private activity(): void {
     let rest = 0, tools = 0;
+    // C202: against the whole flame of the candle, not what is left of it.
+    const whole = this.wick ? this.preset.brushes : this.recipeBrushes;
     // C171.1: after the priming of a development variant, the wood burns on the GPU only and is
     // not counted here (no readback): the gauge reads the tools alone, or the recipe's `burnCurve`.
-    for (let i = 0; i < this.recipeBrushes.length; i += 1) rest += estimateBrushPower(this.recipeBrushes[i]);
+    for (let i = 0; i < whole.length; i += 1) rest += estimateBrushPower(whole[i]);
     for (let i = 0; i < this.toolBrushes.length; i += 1) tools += estimateBrushPower(this.toolBrushes[i]);
-    const burning = this.wetFuel ? this.recipeBrushes.reduce((sum, b) =>
-      sum + estimateBrushPower(this.wetFuel!.effective(b)), 0) : rest;
+    const burning = this.wetFuel || this.wick ? this.recipeBrushes.reduce((sum, b) =>
+      sum + estimateBrushPower(this.wetFuel?.effective(b) ?? b), 0) * (this.wick && !this.wick.lit ? 0 : 1) : rest;
     const fire = this.foyerSession ? this.foyerSession.estimateFireActivity(this.preset, this.solver.simulationTime, burning, tools, rest) : (rest > 0 ? Math.min(2, (burning + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0));
     const held = (this.toolInput?.active === true && (this.toolInput.tool === 'lance' || this.toolInput.tool === 'gaz'))
       || this.carried?.state.firing === true;
@@ -2264,6 +2340,10 @@ export class FlameCore implements FlameEngine {
    * at the aim point, and a fan upwind of the domain that spins with the wind.
    */
   private placeGuideProps(): void {
+    if (this.candleLook && this.wick) {
+      this.candleLook.ember.value = this.wick.ember(this.solver.simulationTime);
+      this.candleLook.lit.value = this.wick.lit ? 1 : 0;
+    }
     const lance = this.lanceProp, fan = this.fanProp;
     if (!lance || !fan) return;
     const now = this.solver.simulationTime;

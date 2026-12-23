@@ -197,6 +197,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C187](refonte/journal/C187.md) — écorce, charbon, lit de braises et cercle de pierres du foyer expérimental, avec le coût mesuré.
 - [C188](refonte/journal/C188.md) — cause du grain des flammes, gaz du bois étalé et feu dessiné en nappes minces, avec la combustion et le coût mesurés.
 - [C201](refonte/journal/C201.md) — clairière de nuit autour du feu, au choix dans Ambiance, dessinée par le code, avec son coût.
+- [C202](refonte/journal/C202.md) — bougie en gros plan : cire translucide, bassin qui reflète la flamme, mèche qu’on souffle, qui fume et se rallume.
 - [C172](refonte/journal/C172.md) — les bûches dans la clairière en scène d’accueil : ce que chaque adresse ouvre, choix gardé, temps d’ouverture.
 - [C205](refonte/journal/C205.md) — flamme 2D : noms des curseurs lisibles de nouveau, calcul GPU réduit de plus d’un tiers à simulation égale.
 - [C176](refonte/journal/C176.md) — souffler sur les braises (C176.3, table corrigée) et ajouter une bûche sans réinitialiser (C176.2) sur le foyer expérimental, plus la lecture des bancs corrigée.

@@ -11,7 +11,8 @@ function box(root: Group, name: string, size: [number, number, number], position
   root.add(mesh);
 }
 
-export function assembleDecor(model: Group, scene: StudioScene): { root: Group; meshes: Mesh[] } {
+/** `modelCandle`: keep the candle of the model, for the native catalogue whose engine does not draw one (C202). */
+export function assembleDecor(model: Group, scene: StudioScene, modelCandle = false): { root: Group; meshes: Mesh[] } {
   const root = new Group();
   root.name = `studio-scene/${scene.id}`;
   model.scale.set(...scene.scale);
@@ -40,6 +41,11 @@ export function assembleDecor(model: Group, scene: StudioScene): { root: Group; 
   }
   root.updateMatrixWorld(true);
   const meshes: Mesh[] = [];
-  root.traverse((object) => { if ((object as Mesh).isMesh) meshes.push(object as Mesh); });
+  root.traverse((object) => {
+    if (!(object as Mesh).isMesh) return;
+    // C202: the recipe draws its own candle and holds its own solid; the model keeps the table only.
+    if (!modelCandle && scene.id === 'bougie' && model.getObjectById(object.id)) { object.visible = false; return; }
+    meshes.push(object as Mesh);
+  });
   return { root, meshes };
 }

@@ -307,6 +307,10 @@ export interface FlameEngine {
   /** C176.2 (TSL engine): places for logs added to the fire on screen (null: none), and the drop of one log. */
   readonly logFeed?: { readonly count: number; readonly capacity: number; readonly falling: boolean; readonly lit: boolean } | null;
   addLog?(): boolean;
+  /** C202 (TSL engine): whether the candle on screen burns (null: no candle), a breath on its wick, and a match. */
+  readonly candle?: { readonly lit: boolean } | null;
+  blowCandle?(): boolean;
+  lightCandle?(): boolean;
   /** C178 (TSL engine): whether the smoke is sculpted (render/smokeLook.ts), and the hot switch. */
   readonly smokeLook?: boolean;
   setSmokeLook?(choice: boolean | null): void;

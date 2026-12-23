@@ -225,7 +225,7 @@ if (process.argv.includes('--browser')) {
       const gltf = await new GLTFLoader().parseAsync(await readFile(new URL(`../public${scene.asset}`, import.meta.url), 'utf8'), '');
       let replacedCeilingDisposals = 0;
       gltf.scene.getObjectByName('Plafond_coupe')?.geometry.addEventListener('dispose', () => replacedCeilingDisposals++);
-      const { root, meshes } = assembleDecor(gltf.scene, scene);
+      const { root, meshes } = assembleDecor(gltf.scene, scene, true);
       const releases = new Map([...new Set(meshes.map((mesh) => mesh.geometry))].map((geometry) => [geometry, 0]));
       for (const geometry of releases.keys()) geometry.addEventListener('dispose', () => releases.set(geometry, releases.get(geometry) + 1));
       try {
@@ -264,6 +264,15 @@ if (process.argv.includes('--browser')) {
             assert.equal(sample(mask, grid, [0.015, 0.04, 0]), 255, `${tier}: wax`);
             assert.equal(sample(mask, grid, [0, 0.075, 0]), 0, `${tier}: air above wick`);
           }
+        }
+        if (scene.id === 'bougie') {
+          // C202: in the studio the recipe draws and holds its own candle; only the table is left of the model.
+          root.remove(gltf.scene);
+          const table = assembleDecor(gltf.scene, scene);
+          assert.deepEqual(table.meshes.map((mesh) => mesh.name), ['Table/plateau', ...Array(4).fill('Table/pied')]);
+          for (const name of ['Socle', 'Cire', 'MecheSombre', 'Meche']) assert.equal(table.root.getObjectByName(name).visible, false, name);
+          for (const mesh of table.meshes) { mesh.geometry.dispose(); mesh.material.dispose(); mesh.removeFromParent(); }
+          root.add(gltf.scene);
         }
       } finally {
         disposeDecor(root); disposeDecor(root);

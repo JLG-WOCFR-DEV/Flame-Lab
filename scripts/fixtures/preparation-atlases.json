@@ -457,20 +457,20 @@
       "label": "Cabane",
       "preset": "cabane",
       "scene": null,
-      "warmupSeconds": 8,
+      "warmupSeconds": 32,
       "toolInput": null,
       "camera": {
         "position": [
-          1.9499999999999995,
-          1.15,
-          2.4499999999999993
+          1.8,
+          0.9499999999999997,
+          2.3
         ],
         "target": [
           0,
-          0.55,
+          0.58,
           0
         ],
-        "fov": 42
+        "fov": 38
       },
       "grid": [
         64,
@@ -487,16 +487,16 @@
         "isFallbackAdapter": false
       },
       "cardCrop": [
-        0.43,
-        0.63,
-        0.85
+        0.5,
+        0.42,
+        1
       ],
-      "firstStep": 480,
-      "lastStep": 686,
-      "cardStep": 596,
+      "firstStep": 1920,
+      "lastStep": 2126,
+      "cardStep": 2036,
       "src": "/effect-library/cabane-atlas.webp",
-      "byteLength": 142368,
-      "sha256": "4283477f21be9154556e4d77b9fb636aab370f9709eda6d8710e120a12b41f55",
+      "byteLength": 427130,
+      "sha256": "9be31bd170d0d77bec37ede3a69ae369b53fa7d76aa0c3d204fbcf4bcf7da24c",
       "dimensions": [
         3072,
         2304
@@ -508,8 +508,8 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/cabane-card.webp",
-        "byteLength": 4240,
-        "sha256": "c752e576a90aacbfa583a69ed8b0d0c73cca8dffe9b840ffa67b509b0035e955",
+        "byteLength": 8742,
+        "sha256": "4aa6ef88e2068a10d645c149d0acb7ab833756ace620e6abd3818b3ec282c81e",
         "dimensions": [
           480,
           160

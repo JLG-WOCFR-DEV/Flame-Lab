@@ -839,8 +839,8 @@
       "lastStep": 506,
       "cardStep": 416,
       "src": "/effect-library/scene-bougie-atlas.webp",
-      "byteLength": 75972,
-      "sha256": "5d7d47fce9c08d3093fbca56847cfc8210b24f7f13afc224a6a26006c14e8e07",
+      "byteLength": 302418,
+      "sha256": "5dc699cadcbb9cad3ee75a9fa78877047900c813fdcdaa739d2316697d836fa5",
       "dimensions": [
         3072,
         2304
@@ -852,8 +852,8 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/scene-bougie-card.webp",
-        "byteLength": 1588,
-        "sha256": "e8a3e719409012fb615ef9d9717963e9135aa9fb326798794423169126a12ea8",
+        "byteLength": 5924,
+        "sha256": "65b9ee444b8beff4b021ae76e2a38204b6158bb0fd86b12b7ad6c09118e698be",
         "dimensions": [
           480,
           160

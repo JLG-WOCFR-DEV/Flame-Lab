@@ -223,8 +223,8 @@
       "lastStep": 506,
       "cardStep": 416,
       "src": "/effect-library/torche-atlas.webp",
-      "byteLength": 60066,
-      "sha256": "a4cf54f82777c23c1161ce775ba9548f97fcfaecf5d875dcbccc9359930c58ea",
+      "byteLength": 68446,
+      "sha256": "12f041398b09b0eb1e9e89fe1108314ef9c68d248bd9748a232340be696e1d86",
       "dimensions": [
         3072,
         2304
@@ -236,13 +236,17 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/torche-card.webp",
-        "byteLength": 956,
-        "sha256": "b87224844e203300928ffe050744d3ef51e6812dd3e88232fe81a51b3b0e8743",
+        "byteLength": 1052,
+        "sha256": "749b2ac617140aa04da222451614d7c0eb4e339145ae8d075de39e731551f4ea",
         "dimensions": [
           480,
           160
         ]
-      }
+      },
+      "capturedOn": "2026-12-23",
+      "commit": "5f122dcf387faadb72ca826b16d0b22be841d078",
+      "browserVersion": "159.0.8154.113",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },
     {
       "id": "brasier",

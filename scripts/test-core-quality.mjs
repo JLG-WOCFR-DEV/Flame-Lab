@@ -211,8 +211,12 @@ function harness(compute = async () => {}, compile = async () => {}) {
   const calls = [];
   const renderer = {
     computeAsync: async (nodes) => { calls.push(['computeAsync', nodes]); await compute(); },
+    compileComputeAsync: async (nodes) => { calls.push(['compileComputeAsync', nodes]); await compute(); },
+    // What PassNode.compileAsync() reads and sets: the target its scene is compiled for.
+    samples: 0, target: null, getRenderTarget: () => renderer.target, setRenderTarget: (target) => { renderer.target = target; },
+    getMRT: () => null, setMRT() {}, getOutputBufferType: () => THREE.HalfFloatType, getDrawingBufferSize: (size) => size.set(64, 64),
     compute: (nodes) => calls.push(['compute', nodes]),
-    compileAsync: async (scene) => { calls.push(['compileAsync', scene]); await compile(scene); },
+    compileAsync: async (scene) => { calls.push(['compileAsync', scene, renderer.target]); await compile(scene); },
     backend: { device: { queue: { onSubmittedWorkDone: async () => { calls.push(['fence']); } } } },
     setAnimationLoop: (callback) => { renderer.animationLoop = callback; },
     dispose: () => calls.push(['dispose-renderer']),
@@ -415,9 +419,14 @@ function harness(compute = async () => {}, compile = async () => {}) {
   assert.equal(core.warmup(), first, 'warmup is shared by concurrent callers');
   await first;
   assert.equal(core.warmup(), first, 'warmup is idempotent');
-  const warmed = calls.find(([name]) => name === 'computeAsync')[1];
+  // C206: compiled, never run, and each kernel once.
+  const warmed = calls.find(([name]) => name === 'compileComputeAsync')[1];
+  assert.ok(!calls.some(([name]) => name === 'computeAsync')); assert.equal(new Set(warmed).size, warmed.length);
+  for (const pass of volume.warmupPasses()) assert.ok(warmed.includes(pass), `missing ${pass.name}`);
   for (const pass of Object.values(solver.passes).flat()) assert.ok(warmed.includes(pass), `missing ${pass.name}`);
   assert.deepEqual(calls.filter(([name]) => name === 'compileAsync').map(([, scene]) => scene), [core.scene, volume.volumeScene]);
+  // For the target of its own pass, not for the screen: otherwise the first image compiles everything again.
+  assert.deepEqual(calls.filter(([name]) => name === 'compileAsync').map(([, , target]) => target), [volume.scenePass.renderTarget, volume.volumePass.renderTarget]);
   assert.equal(calls.filter(([name]) => name === 'render').length, 2, 'pipeline warmup then clean seed frame');
   assert.equal(solver.simulationTime, 1 / 60, 'warmup scratch does not advance live time');
   assert.deepEqual(jitterFrames, [0, 0], 'reduced motion freezes temporal jitter');
@@ -528,7 +537,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
   const compute = deferred(), compile = deferred();
   const { core, calls } = harness(() => compute.promise, () => compile.promise);
   const pending = core.warmup();
-  assert.ok(calls.some(([name]) => name === 'computeAsync'));
+  assert.ok(calls.some(([name]) => name === 'compileComputeAsync'));
   assert.ok(calls.some(([name]) => name === 'compileAsync'), 'render compilation starts before compute finishes');
   assert.equal(calls.filter(([name]) => name === 'render').length, 0);
   compute.resolve();

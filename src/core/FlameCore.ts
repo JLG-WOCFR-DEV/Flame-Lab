@@ -446,34 +446,25 @@ export class FlameCore implements FlameEngine {
   private async preparePipelines(): Promise<void> {
     const preparationStart = performance.now();
     this.updateFireLight();
-    // r185 computeAsync encodes synchronously, then the queue fence can
-    // overlap async render compilation. Keep render compilations sequential:
-    // they use the same renderer's render-object/node caches.
-    // Drain BOTH branches even on failure before warmup releases resources.
+    // C206: every kernel is compiled in parallel and none is run, so a first visit no longer
+    // waits for them one after the other. Render passes are compiled for the target they
+    // draw to: the first image finds them ready instead of compiling them again.
+    // Drain EVERY branch even on failure before warmup releases resources.
+    const kernels = [...new Set([
+      ...this.solver.warmupPasses(SIMULATION_DT), ...(this.embers?.warmupPasses(SIMULATION_DT) ?? []), ...this.volume.warmupPasses(),
+    ])];
     const prepared = await Promise.allSettled([
-      this.measureStartup('solver-compute', async () => {
-        await this.renderer.computeAsync(this.embers
-          ? [...this.solver.warmupPasses(SIMULATION_DT), ...this.embers.warmupPasses(SIMULATION_DT)]
-          : this.solver.warmupPasses(SIMULATION_DT));
-        await this.waitForSubmission();
-      }),
-      (async () => {
-        await this.measureStartup('scene-compile', () => this.renderer.compileAsync(this.scene, this.camera));
-        await this.measureStartup('volume-compile', () => this.renderer.compileAsync(this.volume.volumeScene, this.camera));
-        if (this.embers) await this.measureStartup('embers-compile', () => this.renderer.compileAsync(this.embers!.scene, this.camera));
-        // C126: the deviation pass, when this build draws the heat haze.
-        const haze = this.volume.heatHazeField;
-        if (haze && this.volume.heatHazeGain > 0) await this.measureStartup('haze-compile', () => this.renderer.compileAsync(haze.scene, this.camera));
-      })(),
+      this.measureStartup('solver-compute', () => this.renderer.compileComputeAsync(kernels)),
+      this.measureStartup('scene-compile', () => this.volume.compileScene()),
+      this.measureStartup('volume-compile', () => this.volume.compileVolume()),
+      // C126: the deviation pass, when this build draws the heat haze.
+      ...(this.volume.heatHazeGain > 0 ? [this.measureStartup('haze-compile', () => this.volume.compileHaze())] : []),
     ]);
     for (const result of prepared) if (result.status === 'rejected') throw result.reason;
     // Individual phase durations overlap; this measure is elapsed wall time.
     performance.measure(`${this.performancePrefix}:parallel-preparation`, { start: preparationStart, end: performance.now() });
     await this.measureStartup('render-pipeline', async () => {
-      await this.renderer.computeAsync(this.volume.lightComputePass);
-      if (this.volume.smokeComputePass) await this.renderer.computeAsync(this.volume.smokeComputePass);
-      // C125: the dispatches of the decor light, when this build uses them.
-      if (this.volume.decorLightEnabled) await this.renderer.computeAsync([...this.volume.decorLight.passes]);
+      this.solver.step(SIMULATION_DT);
       this.renderVolume();
       await this.waitForSubmission();
     });

@@ -670,11 +670,22 @@ export class FlameVolumeRenderer {
   /** C126: the deviation pass while the haze is drawn (benches and parity checks); null otherwise. */
   get heatHazeField(): HeatHazeField | null { return this.heatHaze; }
 
-  /** Light-volume compute pass, exposed for pipeline warm-up. */
-  get lightComputePass(): Node {
-    return this.lightPass;
+  /** Light-volume compute pass, exposed to the benches. */
+  get lightComputePass(): Node { return this.lightPass; }
+
+  /** C206: every compute pass an image may encode, for pipeline warm-up. */
+  warmupPasses(): Node[] {
+    return [
+      this.lightPass, this.occupancyPass, this.dilationPass, ...(this.smokeLight ? [this.smokeLight.pass] : []),
+      // C125: the dispatches of the decor light, when this build uses them.
+      ...(this.decorLightOn ? this.decorLight.passes : []),
+    ];
   }
 
+  /** C206: compile what each pass draws, for the target it draws to. */
+  compileScene(): Promise<void> { return this.scenePass.compileAsync(this.renderer); }
+  compileVolume(): Promise<void> { return this.volumePass.compileAsync(this.renderer); }
+  async compileHaze(): Promise<void> { await this.heatHaze?.pass.compileAsync(this.renderer); }
   /**
    * C72: restart the jitter sequence and drop the temporal history, so the
    * images after a scene reset do not depend on the frames rendered before it.

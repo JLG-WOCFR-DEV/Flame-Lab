@@ -41,7 +41,7 @@ const chromeArgs = ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'];
 // Centre x/y, largeur et hauteur facultative, en fractions du rendu carré.
 // Les recadrages plus hauts sont centrés dans la carte 3:1 avec des marges noires.
 const cardCrops = {
-  bougie: [0.5, 0.65, 1, 0.56], bois: [0.5, 0.64, 0.90], torche: [0.5, 0.60, 1, 0.48],
+  bougie: [0.5, 0.53, 1, 0.68], bois: [0.5, 0.64, 0.90], torche: [0.5, 0.60, 1, 0.48],
   brasier: [0.5, 0.69, 1], lance: [0.43, 0.59, 0.85], fumee: [0.5, 0.53, 1, 0.62],
   cabane: [0.5, 0.42, 1], festival: [0.5, 0.46, 1, 0.64], couloir: [0.5, 0.62, 1],
   arene: [0.5, 0.58, 1], tornade: [0.52, 0.6, 0.7, 0.36], chalumeau: [0.45, 0.55, 0.9],

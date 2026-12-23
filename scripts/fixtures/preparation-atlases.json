@@ -55,13 +55,13 @@
       "toolInput": null,
       "camera": {
         "position": [
-          0.11300000000000002,
-          0.11200000000000002,
-          0.181
+          0.113,
+          0.11199999999999996,
+          0.18099999999999994
         ],
         "target": [
           0,
-          0.068,
+          0.06099999999999999,
           0
         ],
         "fov": 32
@@ -82,16 +82,16 @@
       },
       "cardCrop": [
         0.5,
-        0.65,
+        0.53,
         1,
-        0.56
+        0.68
       ],
       "firstStep": 300,
       "lastStep": 506,
       "cardStep": 416,
       "src": "/effect-library/bougie-atlas.webp",
-      "byteLength": 121990,
-      "sha256": "6e010d641f01bf2969c393e71a69facef6474bc5c4f9a0124bb1101046c3991a",
+      "byteLength": 120794,
+      "sha256": "0a1e758d74687cdf0dae3b8723928073fc3bc016b3895f73ce625771988765ea",
       "dimensions": [
         3072,
         2304
@@ -103,16 +103,13 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/bougie-card.webp",
-        "byteLength": 1650,
-        "sha256": "b04be403bf7a31afeb1c976d0c0cccf83305f512de34c5de77e41d708e6cfe81",
+        "byteLength": 1374,
+        "sha256": "ac87667f87382e6ef2d0b6ecb7609378c49159124caef5c6e172d0a874fed5b9",
         "dimensions": [
           480,
           160
         ]
-      },
-      "capturedOn": "2026-12-23",
-      "commit": "37da2b5ea0f646adfb90634a0ef0ec93b3d4cdcb",
-      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
+      }
     },
     {
       "id": "bois",
@@ -842,8 +839,8 @@
       "lastStep": 506,
       "cardStep": 416,
       "src": "/effect-library/scene-bougie-atlas.webp",
-      "byteLength": 81034,
-      "sha256": "d80571ff4398a969a48555b5672115680bbd521834e7582a5cf208cc685f744d",
+      "byteLength": 75972,
+      "sha256": "5d7d47fce9c08d3093fbca56847cfc8210b24f7f13afc224a6a26006c14e8e07",
       "dimensions": [
         3072,
         2304
@@ -855,16 +852,13 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/scene-bougie-card.webp",
-        "byteLength": 1564,
-        "sha256": "856bff0e167d466bab9754b7df9a87c2d67f767273c6de478afd5e8b1a2392a1",
+        "byteLength": 1588,
+        "sha256": "e8a3e719409012fb615ef9d9717963e9135aa9fb326798794423169126a12ea8",
         "dimensions": [
           480,
           160
         ]
-      },
-      "capturedOn": "2026-12-23",
-      "commit": "37da2b5ea0f646adfb90634a0ef0ec93b3d4cdcb",
-      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
+      }
     },
     {
       "id": "tornade",

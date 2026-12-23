@@ -55,13 +55,13 @@
       "toolInput": null,
       "camera": {
         "position": [
-          0.19999999999999998,
-          0.10499999999999998,
-          0.27
+          0.11300000000000002,
+          0.11200000000000002,
+          0.181
         ],
         "target": [
           0,
-          0.074,
+          0.068,
           0
         ],
         "fov": 32
@@ -90,8 +90,8 @@
       "lastStep": 506,
       "cardStep": 416,
       "src": "/effect-library/bougie-atlas.webp",
-      "byteLength": 48718,
-      "sha256": "6f2178bd4035edeba47f12a423a5245496ad69fbac57189b261c65ec5862445b",
+      "byteLength": 121990,
+      "sha256": "6e010d641f01bf2969c393e71a69facef6474bc5c4f9a0124bb1101046c3991a",
       "dimensions": [
         3072,
         2304
@@ -103,13 +103,16 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/bougie-card.webp",
-        "byteLength": 804,
-        "sha256": "ed6d2d6dc3a66e17fee975332efad54e931a0f4740e6e2cc8c92d26534750fad",
+        "byteLength": 1650,
+        "sha256": "b04be403bf7a31afeb1c976d0c0cccf83305f512de34c5de77e41d708e6cfe81",
         "dimensions": [
           480,
           160
         ]
-      }
+      },
+      "capturedOn": "2026-12-23",
+      "commit": "37da2b5ea0f646adfb90634a0ef0ec93b3d4cdcb",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },
     {
       "id": "bois",
@@ -839,8 +842,8 @@
       "lastStep": 506,
       "cardStep": 416,
       "src": "/effect-library/scene-bougie-atlas.webp",
-      "byteLength": 63612,
-      "sha256": "b770cbd1e8292d27a6b4cd48a6eaea624e5970c21de29cb07349ba4e88fc02cb",
+      "byteLength": 81034,
+      "sha256": "d80571ff4398a969a48555b5672115680bbd521834e7582a5cf208cc685f744d",
       "dimensions": [
         3072,
         2304
@@ -852,13 +855,16 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/scene-bougie-card.webp",
-        "byteLength": 1228,
-        "sha256": "bd27774ed39520534dc3846dac4645d052250e87ffdad69744415e52c87acd17",
+        "byteLength": 1564,
+        "sha256": "856bff0e167d466bab9754b7df9a87c2d67f767273c6de478afd5e8b1a2392a1",
         "dimensions": [
           480,
           160
         ]
-      }
+      },
+      "capturedOn": "2026-12-23",
+      "commit": "37da2b5ea0f646adfb90634a0ef0ec93b3d4cdcb",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },
     {
       "id": "tornade",

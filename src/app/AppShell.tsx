@@ -45,7 +45,8 @@ export function AppShell() {
   const [pyroOpen, setPyroOpen] = useState(false);
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const closeWorkshop = () => { setWorkshopOpen(false); setFloorMode(null); };
-  const [ambience, setAmbience] = useState<AmbienceId>('studio');
+  // C201: the recipe decides (the clearing around the logs that burn out) until a décor is picked, then for every recipe.
+  const [ambienceChoice, setAmbienceChoice] = useState<AmbienceId | null>(null);
   const [weather, setWeather] = useState<WeatherId>('aucune');
   const [cinemaLook, setCinemaLook] = useState(false);
   // C178: the recipe decides (Fumée, Explosion) until `?fumee=` or the button does, then for every recipe.
@@ -63,8 +64,8 @@ export function AppShell() {
     if (ready) coreRef.current?.detonate?.();
   };
   const core = coreRef.current;
-  // A rebuilt engine starts on the studio décor: replay the chosen ambience and weather.
-  useEffect(() => { if (ready) { core?.setAmbience?.(ambience); core?.setWeather?.(weather); core?.setCinemaLook?.(cinemaLook); core?.setSmokeLook?.(smokeChoice); core?.setFlameSheets?.(sheetChoice); } }, [core, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A rebuilt engine starts on the décor of its recipe: replay the chosen ambience and weather.
+  useEffect(() => { if (ready) { core?.setAmbience?.(ambienceChoice); core?.setWeather?.(weather); core?.setCinemaLook?.(cinemaLook); core?.setSmokeLook?.(smokeChoice); core?.setFlameSheets?.(sheetChoice); } }, [core, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   // C176.2: a log on the burning hearth; the core ignores it while another one is falling. On a hearth
   // too cold to light it, the same button starts the fire again.
   const canAddLog = ready && Boolean(core?.logFeed) && capabilities.buches.state === 'available';
@@ -136,8 +137,8 @@ export function AppShell() {
           debugField={null}
         />
         {core?.setDebugField && <FieldViews field={field} scale={fieldScale} onField={setField} onScale={setFieldScale} disabled={!ready} />}
-        {core?.setAmbience && <AmbiencePanel ambience={ambience} weather={weather} disabled={!ready}
-          onAmbience={id => { setAmbience(id); core.setAmbience?.(id); }} onWeather={id => { setWeather(id); core.setWeather?.(id); }}
+        {core?.setAmbience && <AmbiencePanel ambience={ambienceChoice ?? core.ambienceId ?? 'studio'} weather={weather} disabled={!ready}
+          onAmbience={id => { setAmbienceChoice(id); core.setAmbience?.(id); }} onWeather={id => { setWeather(id); core.setWeather?.(id); }}
           cinema={core.setCinemaLook ? { on: cinemaLook, onToggle: () => { const next = !cinemaLook; setCinemaLook(next); core.setCinemaLook?.(next); } } : null}
           smoke={core.setSmokeLook ? { on: smokeLook, onToggle: () => { const next = !smokeLook; setSmokeChoice(next); core.setSmokeLook?.(next); } } : null}
           sheets={core.setFlameSheets && typeof core.flameSheets === 'boolean' ? { on: core.flameSheets, onToggle: () => { const next = !core.flameSheets; setSheetChoice(next); core.setFlameSheets?.(next); } } : null}

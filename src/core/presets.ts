@@ -11,6 +11,7 @@ import type { FlowParams } from './sim/FlameSolver.ts';
 import type { BoundaryFlags } from './sim/multigrid.ts';
 import type { SolidShape } from './sim/solids.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
+import type { AmbienceId } from './render/ambience.ts';
 import type { SolidFuelParams } from './sim/solidFuel.ts';
 import type { CollapseGroup } from './sim/collapse.ts';
 import { FESTIVAL_SCORE } from './show/festival.ts';
@@ -91,6 +92,8 @@ export interface FlamePreset {
   readonly smokeLook?: boolean;
   /** C188 luminous sheets (render/flameSheets.ts) drawn by default on this recipe. Recipe data only, like `embers`. */
   readonly flameSheets?: boolean;
+  /** C201 décor (render/ambience.ts) this recipe opens on; absent: the studio. Recipe data only, like `embers`. */
+  readonly ambience?: AmbienceId;
   /** C66 scene light intensities; default hemisphere 0.25 and key 0.35. */
   readonly sceneLight?: { readonly hemisphere: number; readonly key: number };
 }

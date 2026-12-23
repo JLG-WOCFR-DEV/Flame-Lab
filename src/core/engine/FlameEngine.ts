@@ -67,6 +67,8 @@ export interface FlameCoreOptions {
   smokeLook?: 'off' | 'on';
   /** C188: luminous sheets (`?nappes=`, see engine/select.ts). Absent: what the recipe says (`flameSheets` in presets.ts); 'off': the image of before. Other engines ignore it. */
   flameSheets?: 'off' | 'on';
+  /** C201: décor held on every recipe. Absent: what the recipe says (`ambience` in presets.ts). Other engines ignore it. */
+  ambience?: import('../render/ambience.ts').AmbienceId;
   /**
    * C170.3: how the water is drawn (`?jet=`, see engine/select.ts). Absent: `bec`,
    * a spout entering from the side; `seul`, the water alone; `arrosoir`, the can
@@ -212,8 +214,9 @@ export interface FlameEngine {
   stepOnce?(): void;
   /** Visual detonation at a point (default: the fire), with flash, shock ring and shake (TSL only). */
   detonate?(point?: readonly [number, number, number]): void;
-  /** Décor around the fire and weather (TSL only, visual). */
-  setAmbience?(id: import('../render/ambience.ts').AmbienceId): void;
+  /** Décor around the fire (null: the one of the recipe) and weather (TSL only, visual). */
+  readonly ambienceId?: import('../render/ambience.ts').AmbienceId;
+  setAmbience?(choice: import('../render/ambience.ts').AmbienceId | null): void;
   setWeather?(id: import('../render/ambience.ts').WeatherId): void;
   /** Chemical powder thrown in the fire: a coloured flare (TSL only). */
   throwPowder?(id: import('../fx/pyro.ts').PowderId): void;

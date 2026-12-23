@@ -1,6 +1,7 @@
 // C171.1: « Foyer » development variants of Bois (src/core/foyer.ts), CPU only.
 import assert from 'node:assert/strict';
 import { FOYER_PREHEAT, FOYER_PRIMING, FOYER_WATER, LOGS_BURN_CURVE, RESERVE_LOGS, burnLevel, foyerPreset, primingLevel } from '../src/core/foyer.ts';
+import { FlameCore } from '../src/core/FlameCore.ts';
 import { FoyerSession } from '../src/core/foyerSession.ts';
 import { ADDED_LOG_CURVE, LOG_DROP, LogFeed } from '../src/core/logFeed.ts';
 import { WATER_BRUSH, createToolBrushes } from '../src/core/tools.ts';
@@ -196,6 +197,13 @@ checks.push(`réserve : sans flamme, le charbon garde θ = ${charAfter.toFixed(2
 
 // 13. C171.5: the three logs of Bois on their own wood, same places; the log brushes are gone.
 const buches = foyerPreset(bois, 'buches');
+// C201: only the logs that burn out open in the clearing; a décor picked by hand wins, null gives the hand back to the recipe.
+assert.equal(buches.ambience, 'clairiere'); assert.deepEqual(PRESETS.filter((preset) => preset.ambience), []); assert.equal(foyerPreset(bois, 'temoin').ambience, undefined);
+{
+  const seen = [], core = Object.assign(Object.create(FlameCore.prototype), { disposed: false, paused: false, preset: buches, ambienceChoice: null, ambience: { id: 'studio', apply(id) { this.id = id; seen.push(id); } } });
+  core.setAmbience(null); core.setAmbience(null); core.setAmbience('studio'); core.setAmbience('forge'); core.preset = bois; core.setAmbience('forge'); core.setAmbience(null);
+  assert.deepEqual(seen, ['clairiere', 'studio', 'forge', 'studio'], 'un décor déjà là n’est pas reconstruit');
+}
 assert.equal(requestedFoyer('?foyer=buches'), 'buches'); assert.equal(requestedFoyer('?foyer=buches-chaud'), 'buches-chaud');
 assert.deepEqual(buches.solids.map(({ combustible, ...solid }) => { assert.equal(combustible, true); return solid; }), bois.solids, 'places et tailles des bûches inchangées');
 assert.ok(buches.props.length === 3 && buches.props.every((prop) => prop.model === 'buche' && prop.solid.combustible && !prop.emissiveHeat));

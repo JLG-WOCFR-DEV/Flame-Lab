@@ -15,7 +15,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 800 } }); 
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 const ready = () => page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready');
-const state = () => page.evaluate(() => { const core = window.__FLAME_CORE__; return { mode: core.foyerMode ?? null, wood: Boolean(core.solverForTools.woodField), brushes: core.preset.brushes.length, paddle: Boolean(core.paddle), fire: core.metrics.activity.fire }; });
+const state = () => page.evaluate(() => { const core = window.__FLAME_CORE__; return { mode: core.foyerMode ?? null, ambience: core.ambienceId, wood: Boolean(core.solverForTools.woodField), brushes: core.preset.brushes.length, paddle: Boolean(core.paddle), fire: core.metrics.activity.fire }; });
 const button = page.getByRole('button', { name: /Bûches qui se consument/ });
 const toggle = async () => {
   if (!await button.isVisible()) await page.getByRole('button', { name: /^Ambiance/ }).click();
@@ -40,6 +40,9 @@ try {
   report.ms.buches.push(await timed());
   await toggle(); report.off = await state(); report.ms.historique.push(await timed());
   await toggle(); report.ms.buches.push(await timed());
+  // C201: the clearing comes with the logs and leaves with them, unless a décor was picked by hand.
+  const decor = page.getByRole('radio', { name: /^Clairière/ }); report.decors = [await decor.getAttribute('aria-checked')];
+  await page.getByRole('radio', { name: /^Forge/ }).click(); await toggle(); report.decors.push((await state()).ambience); await toggle(); report.decors.push((await state()).ambience, await decor.getAttribute('aria-checked'));
   // The paddle is not combined with burning wood: the historical Bois comes back with it, no error.
   await page.keyboard.press('Escape');
   await page.evaluate(() => { const core = window.__FLAME_CORE__; core.stop(); core.configurePaddle('bois', 'M', true, null); });
@@ -55,4 +58,6 @@ assert.ok(report.burning.fire > 0.5, 'force estimée après l’amorce');
 assert.deepEqual([report.off.mode, report.off.wood, report.off.brushes], [null, false, 3]);
 assert.deepEqual([report.paddle.mode, report.paddle.wood, report.paddle.paddle], [null, false, true]);
 assert.equal(report.torche, 0);
+assert.deepEqual([report.before.ambience, report.on.ambience, report.off.ambience], ['studio', 'clairiere', 'studio']);
+assert.deepEqual(report.decors, ['true', 'forge', 'forge', 'false']);
 console.log('[C171.5] studio PASS');

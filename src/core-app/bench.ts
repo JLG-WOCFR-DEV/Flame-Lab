@@ -51,6 +51,8 @@ export async function main(): Promise<void> {
       ...(requestedWoodLook(location.search) ? { woodLook: requestedWoodLook(location.search)! } : {}),
       // C178: `?fumee=on|off`, likewise.
       ...(requestedSmokeLook(location.search) ? { smokeLook: requestedSmokeLook(location.search)! } : {}),
+      // C201: the bench compares fires, so every recipe keeps the studio floor there.
+      ambience: 'studio',
     ...(requestedFlameSheets(location.search) ? { flameSheets: requestedFlameSheets(location.search)! } : {}),
       // F01: `?papier=on`, likewise.
       ...(requestedPaper(location.search) ? { paper: 'on' as const } : {}),

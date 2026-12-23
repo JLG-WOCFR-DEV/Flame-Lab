@@ -125,6 +125,7 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     priming: FOYER_PRIMING,
     burnCurve: LOGS_BURN_CURVE,
     flameSheets: true,
+    ambience: 'clairiere',
     ...(preheated ? { preheat: FOYER_PREHEAT } : {}),
     solids,
     reserveLogs: RESERVE_LOGS,

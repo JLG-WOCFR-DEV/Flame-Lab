@@ -164,6 +164,8 @@ export class FlameCore implements FlameEngine {
   /** C178: sculpted smoke asked for (`?fumee=`, or its button); null: what the recipe says. Kept across rebuilds of the volume renderer. */
   private smokeLookChoice: boolean | null = null;
   private flameSheetsChoice: boolean | null = null;
+  /** C201: décor chosen by hand, kept across recipes; null follows the recipe. */
+  private ambienceChoice: AmbienceId | null = null;
   /** C170.3: drawing of the water (`?jet=`); `arrosoir` keeps the vertical pour of C170. */
   private waterJet: 'bec' | 'arrosoir' = 'bec';
   /** C171.1/C185a: development variant of Bois (`?foyer=`), priming, preheat and log wetness. */
@@ -336,6 +338,7 @@ export class FlameCore implements FlameEngine {
     // C178: `?fumee=`, likewise.
     this.smokeLookChoice = options.smokeLook ? options.smokeLook === 'on' : null;
     this.flameSheetsChoice = options.flameSheets ? options.flameSheets === 'on' : null;
+    this.ambienceChoice = options.ambience ?? null;
     // C170.3: `?jet=`, likewise.
     if (options.waterJet === 'arrosoir') this.waterJet = options.waterJet;
     // C171.1: `?foyer=`, likewise.
@@ -1080,9 +1083,12 @@ export class FlameCore implements FlameEngine {
   get ambienceId(): AmbienceId { return this.ambience?.id ?? 'studio'; }
   get weatherId(): WeatherId { return this.weather?.id ?? 'aucune'; }
 
-  /** Décor around the fire (visual only); kept across recipe changes. */
-  setAmbience(id: AmbienceId): void {
+  /** Décor around the fire (visual only); a choice is kept across recipe changes, null follows the recipe. */
+  setAmbience(choice: AmbienceId | null): void {
+    this.ambienceChoice = choice;
     if (this.disposed || !this.ambience) return;
+    const id = choice ?? this.preset.ambience ?? 'studio';
+    if (id === this.ambience.id) return;
     this.ambience.apply(id, this.preset.worldHeight);
     if (this.paused && !this.warming) this.renderFrame();
   }
@@ -1704,7 +1710,7 @@ export class FlameCore implements FlameEngine {
     if (this.weather && this.weather.id !== 'aucune') this.weather.set(this.weather.id, this.solver.bounds, preset.worldHeight);
     if (this.floorMesh) this.bindFloorShadow();
     // Ambience and weather follow the new recipe's size (the clearing reads the shadow bound above).
-    if (this.ambience) this.ambience.apply(this.ambience.id, preset.worldHeight);
+    if (this.ambience) this.ambience.apply(this.ambienceChoice ?? preset.ambience ?? 'studio', preset.worldHeight);
     // C125: a new field, so a new light (guarded: CPU harnesses build a core without the constructor).
     if (this.fireLight) {
       if (this.fireField) this.scene.remove(this.fireField);

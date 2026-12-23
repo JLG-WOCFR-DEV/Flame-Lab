@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PRESETS, type PresetId } from '../core/presets.ts';
 import { getStudioScene, STUDIO_SCENES, studioSceneUrl } from './scenes/catalogue.ts';
+import { urlWithFire } from './welcomeFire.ts';
 import type { GridTier } from '../core/sim/gridSpec.ts';
 import './scenes/scenes.css';
 
@@ -51,7 +52,7 @@ export function PresetBar({ selected, tier, disabled, onSelect }: {
               history.replaceState(null, '');
             }
           }}
-          href={studioSceneUrl(location.href, entry, entry.preset, tier)} title={entry.description}>
+          href={urlWithFire(studioSceneUrl(location.href, entry, entry.preset, tier), null)} title={entry.description}>
           <span className={`recipe-art recipe-art--${entry.preset}`} aria-hidden="true" />
           <span className="preset-name">{entry.label}</span>
         </a>)}

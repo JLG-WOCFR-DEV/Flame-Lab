@@ -56,9 +56,11 @@ Un seul décor, très soigné : sol de terre et d’herbe éclairé par le feu, 
 
 ### 4. Le Foyer devient l’accueil · C172
 
+**Accueil livré le 23 décembre 2026 : l’app s’ouvre sur les bûches, dans la clairière** ([journal](journal/C172.md)).
+
 - « Ajouter une bûche » est fait ([C176.2](journal/C176.md)), ainsi que le souffle sur les braises (C176.3).
 - Reste la première minute sans mode d’emploi : allumette, feu qui prend, bûche, souffle, eau.
-- Les bûches qui se consument deviennent la scène par défaut **après** les étapes 1 et 2, et après ton jugement sur l’image.
+- Les bûches qui se consument sont la scène par défaut depuis le 23 décembre, à la demande de l’utilisateur.
 
 ### 5. La bougie en gros plan · C202
 

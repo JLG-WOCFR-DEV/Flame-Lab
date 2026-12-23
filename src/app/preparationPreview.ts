@@ -9,6 +9,8 @@ export const PREVIEW_ATLAS: Readonly<Record<PresetId, string>> = {
 export const PREVIEW_SCENE_ATLAS = {
   piece: { preset: 'bois', atlas: 'scene-piece' },
   bougie: { preset: 'bougie', atlas: 'scene-bougie' },
+  // C172: not a catalogue scene, the logs that burn out in their clearing (welcomeFire.ts).
+  buches: { preset: 'bois', atlas: 'scene-buches' },
 };
 export const PREVIEW_COLUMNS = 8;
 export const PREVIEW_ROWS = 6;
@@ -166,9 +168,9 @@ export function createPreparationPreview(parent: HTMLElement, preset: PresetId, 
 let initialPreview: PreparationPreview | undefined;
 
 /** Bootstrap before importing React/Three; the shell then adopts this same DOM. */
-export function mountInitialPreview(preset: PresetId): PreparationPreview {
+export function mountInitialPreview(preset: PresetId, sceneId: string | null = new URLSearchParams(location.search).get('scene')): PreparationPreview {
   initialPreview?.dispose();
-  initialPreview = createPreparationPreview(document.body, preset, true, new URLSearchParams(location.search).get('scene'));
+  initialPreview = createPreparationPreview(document.body, preset, true, sceneId);
   return initialPreview;
 }
 

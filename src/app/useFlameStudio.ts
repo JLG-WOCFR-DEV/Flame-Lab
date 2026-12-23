@@ -25,6 +25,9 @@ import { hasEntryFraming } from './entryFraming.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
 import { usePyroVj } from './audio/usePyroVj.ts';
+import { requestedFoyer } from '../core/engine/select.ts';
+import type { FoyerMode } from '../core/foyer.ts';
+import { LOGS_PREVIEW, openingFire, rememberWelcomeFire, showsLogs, urlWithFire } from './welcomeFire.ts';
 import { movedStudioScene, studioSceneUrl, withoutStudioDecorAnchor } from './scenes/catalogue.ts';
 import { createSceneSaves, sceneSlotKey, slotRevision, type SceneSaveView } from './sceneSaves.ts';
 import { createSceneHistory, settingsNeedRebuild, type HistoryDirection } from './sceneHistory.ts';
@@ -73,6 +76,10 @@ export function useFlameStudio() {
     settingsHistory.focus(sceneSlotKey(initial.document.preset, initial.scene));
     return { initial, saves, settingsHistory };
   });
+  const [initialFires] = useState(() => {
+    const fire = openingFire(location.href);
+    return initial.scene ? { recipe: openingFire(urlWithFire(new URL('.', location.href).href, null)), decor: requestedFoyer(location.search) } : { recipe: fire, decor: null };
+  });
   const [historyView, setHistoryView] = useState(settingsHistory.view);
   const [historyNotice, setHistoryNotice] = useState('');
   const [profile, setProfile] = useState(() => initialStudioProfile(requestedStudioEngine(initial.document.preset), location.search));
@@ -89,6 +96,11 @@ export function useFlameStudio() {
   const studioSceneRef = useRef(initial.scene);
   const decorRef = useRef<ReturnType<typeof createSceneSession> | null>(null);
   const decorReadyRef = useRef(false);
+  // C172: fire of « Feu de bois », alone or in a decor (which keeps the historical fire until asked).
+  const fires = useRef<{ recipe: FoyerMode | null; decor: FoyerMode | null }>(initialFires);
+  const fireIn = (scene: { readonly id: string } | null | undefined) => scene ? fires.current.decor : fires.current.recipe;
+  const addressOf = (scene: typeof studioSceneRef.current, document: SceneDocument) =>
+    urlWithFire(studioSceneUrl(location.href, scene, document.preset, document.tier), document.preset === 'bois' ? fireIn(scene) : null);
   const { preset: presetId, tier } = sceneDocument;
   const [toolSelection, setToolSelection] = useState(0);
   const [tool, setTool] = useState<ToolId>('none');
@@ -200,7 +212,7 @@ export function useFlameStudio() {
       });
       return 'conflict';
     }
-    commitDocument(next, location.hash ? studioSceneUrl(location.href, scene, next.preset, next.tier) : undefined);
+    commitDocument(next, location.hash ? addressOf(scene, next) : undefined);
     saves.accept(result.view);
     showSaveFeedback(result.view);
     recordHistory(result.view, previous, next, entry);
@@ -326,7 +338,7 @@ export function useFlameStudio() {
         stagedDecor = undefined;
         try {
           const core = await createStudioEngine({ canvas, renderProfile: profileRef.current, preset: document.preset, tier: document.tier, domainScale: document.domainScale, domainSteps: document.domainSteps,
-            preparedRecipe: restored?.recipe, signal, onDeviceLost: (message) => fail(new Error(message)) }, document);
+            preparedRecipe: restored?.recipe, foyer: fireIn(scene) ?? undefined, signal, onDeviceLost: (message) => fail(new Error(message)) }, document);
           if (pausedRef.current) core.setPaused(true);
           const decor = createSceneSession(core);
           decorRef.current = decor;
@@ -359,7 +371,7 @@ export function useFlameStudio() {
           const { scene, view } = restored;
           let { message } = restored;
           studioSceneRef.current = scene;
-          const url = studioSceneUrl(location.href, scene, document.preset, document.tier);
+          const url = addressOf(scene, document);
           commitDocument(document, view?.linked ? createShareUrl(document, url) : url);
           if (view) {
             const latest = saves.inspect(document.preset, scene);
@@ -380,7 +392,7 @@ export function useFlameStudio() {
           const scene = studioSceneRef.current;
           if (scene && !location.hash && new URL(location.href).searchParams.get('scene') !== scene.id) {
             const document = documentRef.current;
-            history.replaceState(history.state, '', studioSceneUrl(location.href, scene, document.preset, document.tier));
+            history.replaceState(history.state, '', addressOf(scene, document));
           }
           initialSlotRef.current = undefined;
         }
@@ -600,6 +612,7 @@ export function useFlameStudio() {
         host.current.setToolInput(null);
         let reattached = false;
         const built = await host.rebuild((core) => {
+          core.setFoyer?.(fireIn(newScene));
           const saved = target.paddleSettings;
           const savedPose = saved && { shape: saved.shape, target: saved.target, center: saved.target, targetAngle: saved.angle, angle: saved.angle };
           if (placed && core.configurePlacedRecipe) core.configurePlacedRecipe(placed, withPaddle, pose ?? savedPose ?? null, target.domainScale ?? 1, target.domainSteps ?? DEFAULT_DOMAIN_STEPS);
@@ -710,7 +723,7 @@ export function useFlameStudio() {
           paddleMessage = `Palette rangée pour ouvrir ${getPreset(document.preset).label}. Activez-la pour passer à Brasier.`;
         }
         if (next !== previous || scene !== previousScene || view) {
-          const url = studioSceneUrl(location.href, scene, document.preset, document.tier);
+          const url = addressOf(scene, document);
           commitDocument(document, view?.linked ? createShareUrl(document, url) : url);
         }
         // A reloaded revision first drops a pile built on another one, then is accepted.
@@ -852,6 +865,16 @@ export function useFlameStudio() {
     setToolNotice(`${undo ? 'Annulé' : 'Rétabli'} : ${move.step.label}.`);
     return true;
   };
+  /** C172: the logs that burn out or the historical fire, remembered for the next opening. */
+  const toggleLogs = async () => {
+    const scene = studioSceneRef.current, before = fires.current;
+    if (!ready || preparingRef.current) return;
+    const next: FoyerMode | null = coreRef.current?.foyerMode ? null : 'buches';
+    fires.current = scene ? { ...before, decor: next } : { ...before, recipe: next };
+    if (!await rebuild(presetId, tier)) { fires.current = before; return; }
+    if (!scene) rememberWelcomeFire(next !== null);
+    history.replaceState(history.state, '', urlWithFire(location.href, next));
+  };
   const selectPreset = (nextPreset: PresetId) => {
     if (preparingRef.current || (nextPreset === presetId && !studioSceneRef.current)) return;
     if (!flushCameraBefore('Changement de recette')) return;
@@ -991,7 +1014,11 @@ export function useFlameStudio() {
   });
   const resetStudio = async () => {
     if (!ready || !window.confirm('Réinitialiser le studio et supprimer les sauvegardes locales ?')) return;
-    if (await rebuildDocument(createSceneDocument(), { retainDecor: false, paddle: false })) {
+    const before = fires.current;
+    fires.current = { recipe: 'buches', decor: null };
+    if (!await rebuildDocument(createSceneDocument(), { retainDecor: false, paddle: false })) fires.current = before;
+    else {
+      rememberWelcomeFire(true);
       showSaveFeedback();
       settingsHistory.clear();
       setHistoryNotice('');
@@ -1081,8 +1108,9 @@ export function useFlameStudio() {
     const url = saveStudioProfile(next, location.href);
     if (url) history.replaceState(history.state, '', url);
   };
+  const logsPreview = profile !== 'approx' && showsLogs({ ...sceneDocument, preset: preparationTarget.preset }, fires.current.recipe);
   const snapshotDocument = () => documentWithCamera(documentRef.current, cameraWatchRef.current?.peek());
-  return { saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: capabilities.grimoire.state !== 'unavailable', toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice, historyNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: capabilities.grimoire.state !== 'unavailable', toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget: { ...preparationTarget, sceneId: preparationTarget.sceneId ?? (logsPreview ? LOGS_PREVIEW : null) }, inDecor: studioSceneRef.current !== null, toggleLogs, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice, historyNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     capabilities, setExporting, setToolNotice,
     spectacleAvailable, spectacleCue, toggleSpectacle, pyroVj, authoredWind: sceneDocument.flow.wind ?? preset.flow.wind ?? DEFAULT_FLOW.wind,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, floorMode, setFloorMode,

@@ -22,6 +22,7 @@ import * as shortcutsModule from '../src/app/keyboardShortcuts.ts';
 
 const { studioHistoryShortcut } = shortcutsModule;
 import { movedStudioScene, studioSceneUrl, withoutStudioDecorAnchor } from '../src/app/scenes/catalogue.ts';
+import { urlWithFire } from '../src/app/welcomeFire.ts';
 import { hasScenePositions, preparePlacedRecipe } from '../src/app/placedRecipe.ts';
 import { prepareMovedDecor } from '../src/app/scenes/session.ts';
 import { ScenePaddle } from '../src/core/ScenePaddle.ts';
@@ -206,14 +207,14 @@ const context = {
     if (failDecor) { failDecor = false; throw new Error('Décor indisponible'); }
     return true;
   } }),
-  studioSceneUrl: (url) => url,
+  studioSceneUrl: (url) => url, urlWithFire: (url) => url, fires: { current: { recipe: null, decor: null } },
   window: { addEventListener() {}, removeEventListener() {} },
   history: { replaceState() {} }, location: { href: 'http://localhost/', pathname: '/', search: '', hash: '' },
   performance: { now: () => 1000 },
 };
 context.rebuildDocument = (...args) => invoke(callbacks.get('rebuildDocument'), ...args);
 context.retry = () => invoke(callbacks.get('retry'));
-for (const name of ['defaultSceneDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'selectPreset', 'dropHistory', 'recordHistory', 'checkHistory']) context[name] = (...args) => invoke(callbacks.get(name), ...args);
+for (const name of ['fireIn', 'addressOf', 'defaultSceneDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'selectPreset', 'dropHistory', 'recordHistory', 'checkHistory']) context[name] = (...args) => invoke(callbacks.get(name), ...args);
 context.defaultSceneDocument = (...args) => structuredClone(invoke(callbacks.get('defaultSceneDocument'), ...args));
 let cleanup = invoke(effect);
 await tick();
@@ -394,7 +395,7 @@ async function withStudioTabs(run) {
       stopSpectacle() { tab.spectacleRef.current?.stop(); },
       pausedRef: { current: false }, setPaused() {},
       location: new URL('http://localhost/'), presetId: 'bois', tier: 'S',
-      studioSceneUrl, createShareUrl,
+      studioSceneUrl, createShareUrl, urlWithFire, fires: { current: { recipe: null, decor: null } },
       setPhase(phase) { tab.phase = phase; tab.ready = phase === 'ready'; },
       setPaddleActive(value) { tab.paddleActive = value; },
       setPaddleNotice() {}, setPreparationTarget() {},
@@ -409,7 +410,7 @@ async function withStudioTabs(run) {
       const node = init.callee?.name === 'useEffectEvent' ? init.arguments[0] : init;
       return runInNewContext(`(${code.slice(node.start, node.end)})`, tab)(...args);
     };
-    const names = ['commitDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'rebuildDocument', 'retry',
+    const names = ['fireIn', 'addressOf', 'toggleLogs', 'commitDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'rebuildDocument', 'retry',
       'dropHistory', 'recordHistory', 'checkHistory', 'noteForeignSave', 'moveHistory'];
     for (const name of names) tab[name] = (...args) => call(name, ...args);
     tab.defaultSceneDocument = (...args) => structuredClone(call('defaultSceneDocument', ...args));
@@ -1362,6 +1363,26 @@ test('C124 : la partition sollicite la vapeur, une braise chaude et la reprise l
   assert.ok(peakSteam > 0);
   assert.ok(wet.bed.every(value => value === 255));
 });
+
+test('C172 : le bouton des bûches change le feu, l’adresse et la prochaine ouverture ; un échec ne change rien', () => withStudioTabs(async ({ a }) => {
+  const { tab } = a, remembered = [];
+  tab.ready = true;
+  tab.coreRef.current.foyerMode = null;
+  tab.rememberWelcomeFire = (on) => { remembered.push(on); };
+  let works = false;
+  tab.rebuild = async () => { if (works) tab.coreRef.current.foyerMode = tab.fireIn(tab.studioSceneRef.current); return works; };
+  await tab.toggleLogs();
+  assert.deepEqual([{ ...tab.fires.current }, remembered, tab.location.searchParams.get('foyer')], [{ recipe: null, decor: null }, [], null]);
+  works = true;
+  await tab.toggleLogs();
+  assert.deepEqual([tab.fires.current.recipe, remembered, tab.location.searchParams.get('foyer')], ['buches', [true], 'buches']);
+  await tab.toggleLogs();
+  assert.deepEqual([tab.fires.current.recipe, remembered, tab.location.searchParams.get('foyer')], [null, [true, false], null]);
+  // In a décor the button is a choice of the moment: the next opening keeps its fire.
+  tab.studioSceneRef.current = { id: 'piece', preset: 'bois' };
+  await tab.toggleLogs();
+  assert.deepEqual([{ ...tab.fires.current }, remembered], [{ recipe: null, decor: 'buches' }, [true, false]]);
+}));
 
 test('C124 : H et ? interrompent le spectacle comme les boutons Cinéma et Aide', () => withStudioTabs(async ({ a }) => {
   const { tab } = a;

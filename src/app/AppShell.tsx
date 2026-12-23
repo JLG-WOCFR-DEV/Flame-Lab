@@ -30,7 +30,7 @@ const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équil
 const TOOL_HINT_MS = 4000;
 
 export function AppShell() {
-  const { saveToolSettings, toolRadii, toolSelection, gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, setToolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  const { toggleLogs, inDecor, saveToolSettings, toolRadii, toolSelection, gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, setToolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     capabilities, setExporting,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, floorMode, setFloorMode, history, undo, redo,
     spectacleAvailable, spectacleCue, toggleSpectacle, pyroVj, authoredWind,
@@ -65,7 +65,7 @@ export function AppShell() {
   };
   const core = coreRef.current;
   // A rebuilt engine starts on the décor of its recipe: replay the chosen ambience and weather.
-  useEffect(() => { if (ready) { core?.setAmbience?.(ambienceChoice); core?.setWeather?.(weather); core?.setCinemaLook?.(cinemaLook); core?.setSmokeLook?.(smokeChoice); core?.setFlameSheets?.(sheetChoice); } }, [core, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (ready) { core?.setAmbience?.(ambienceChoice ?? (inDecor ? 'studio' : null)); core?.setWeather?.(weather); core?.setCinemaLook?.(cinemaLook); core?.setSmokeLook?.(smokeChoice); core?.setFlameSheets?.(sheetChoice); } }, [core, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   // C176.2: a log on the burning hearth; the core ignores it while another one is falling. On a hearth
   // too cold to light it, the same button starts the fire again.
   const canAddLog = ready && Boolean(core?.logFeed) && capabilities.buches.state === 'available';
@@ -142,7 +142,7 @@ export function AppShell() {
           cinema={core.setCinemaLook ? { on: cinemaLook, onToggle: () => { const next = !cinemaLook; setCinemaLook(next); core.setCinemaLook?.(next); } } : null}
           smoke={core.setSmokeLook ? { on: smokeLook, onToggle: () => { const next = !smokeLook; setSmokeChoice(next); core.setSmokeLook?.(next); } } : null}
           sheets={core.setFlameSheets && typeof core.flameSheets === 'boolean' ? { on: core.flameSheets, onToggle: () => { const next = !core.flameSheets; setSheetChoice(next); core.setFlameSheets?.(next); } } : null}
-          logs={core.setFoyer && preset.id === 'bois' && !core.paddle ? { on: Boolean(core.foyerMode), disabled: capabilities.buches.state === 'unavailable', reason: capabilities.buches.reason, onToggle: () => { if (capabilities.buches.state === 'unavailable') { if (capabilities.buches.reason) setToolNotice(capabilities.buches.reason); return; } core.setFoyer?.(core.foyerMode ? null : 'buches'); void rebuild(presetId, tier); } } : null} />}
+          logs={core.setFoyer && preset.id === 'bois' && !core.paddle ? { on: Boolean(core.foyerMode), disabled: capabilities.buches.state === 'unavailable', reason: capabilities.buches.reason, onToggle: () => { if (capabilities.buches.state === 'unavailable') { if (capabilities.buches.reason) setToolNotice(capabilities.buches.reason); return; } void toggleLogs(); } } : null} />}
       </div>
       <div className="header-controls">
         <nav className="mode-switch surface" aria-label="Mode">

@@ -45,6 +45,8 @@ async function verify(page, viewport, entry, { port, out, fixture, baseline }) {
   const url = new URL('http://127.0.0.1:' + port);
   url.search = new URLSearchParams({ tier: 'M', engine: 'tsl' });
   if (entry.scene) url.searchParams.set('scene', entry.scene);
+  // C172 : l'adresse nue ouvre les bûches ; la recette historique se nomme.
+  else if (!entry.foyer) url.searchParams.set('preset', entry.preset);
   await page.goto(url.href);
   await page.waitForFunction(() => window.previewSeen || document.querySelector('[role="alert"]'), null, { timeout: 120_000 });
   assert.deepEqual(await page.evaluate(() => window.previewSeen), {
@@ -73,11 +75,11 @@ async function verify(page, viewport, entry, { port, out, fixture, baseline }) {
     };
   });
   assert.equal(startup.engine, 'tsl');
-  const triggerCard = entry.scene ? fixture.entries.find(({ id }) => id === entry.preset).card : entry.card;
+  const triggerCard = entry.scene || entry.foyer ? fixture.entries.find(({ id }) => id === entry.preset).card : entry.card;
   assert.deepEqual(startup.artwork.map(({ path, encodedBodySize }) => [path, encodedBodySize]).sort(),
     [entry, triggerCard].map(({ src, byteLength }) => [src, byteLength]).sort());
 
-  if (!baseline && !entry.scene) {
+  if (!baseline && !entry.scene && !entry.foyer) {
     await page.locator('.recipes-trigger').click();
     const checkCards = async (label, expected) => {
       const cards = await page.getByRole('navigation', { name: label }).locator('.preset').evaluateAll(async (nodes) => {
@@ -100,7 +102,7 @@ async function verify(page, viewport, entry, { port, out, fixture, baseline }) {
       assert.deepEqual(cards, expected.map(({ label, card }) => ({ label, path: card.src, dimensions: [480, 160], fits: true })));
       return cards.length;
     };
-    startup.recipeCards = await checkCards('Choisir une recette', fixture.entries.filter(({ scene }) => !scene));
+    startup.recipeCards = await checkCards('Choisir une recette', fixture.entries.filter(({ scene, foyer }) => !scene && !foyer));
     if (values.evidence && viewport.width === 390) await page.screenshot({ path: join(out, 'recettes-390.png') });
     await page.getByRole('button', { name: 'Scènes', exact: true }).click();
     startup.sceneCards = await checkCards('Choisir une scène', fixture.entries.filter(({ scene }) => scene));
@@ -127,14 +129,19 @@ async function verify(page, viewport, entry, { port, out, fixture, baseline }) {
       await page.waitForFunction(() => document.querySelector('[data-flame-preview]')?.dataset.state === 'hidden'
         && document.querySelector('.studio')?.dataset.phase === 'ready', null, { timeout: 120_000 });
       assert.equal(new URL(page.url()).searchParams.get('scene'), expected.scene);
-      assert.equal(await grid.inputValue(), 'S');
+      // The graphics menu closes on the next outside press: read the tier from the engine.
+      assert.equal(await page.evaluate(() => window.__FLAME_CORE__.gridTier), 'S');
       assert.equal(await page.evaluate(() => window.__FLAME_CORE__.presetId), entry.preset);
       return path;
     };
     const retained = await verifyRebuild(() => grid.selectOption('S'), entry);
+    // On a phone the open graphics menu covers the recipes.
+    await page.keyboard.press('Escape');
     await page.locator('.recipes-trigger').click();
     await page.getByRole('button', { name: 'Recettes', exact: true }).click();
-    const exited = await verifyRebuild(() => page.getByRole('button', { name: recipe.label, exact: true }).click(), recipe);
+    const exited = await verifyRebuild(() => page.getByRole('button', { name: recipe.label, exact: true }).click(),
+      // C172 : en quittant la Pièce, Feu de bois montre les bûches.
+      fixture.entries.find(({ foyer, preset }) => foyer && preset === recipe.id) ?? recipe);
     startup.sceneRebuild = { retained, exited };
   }
   assert.deepEqual(errors, []);
@@ -150,7 +157,7 @@ try {
     const fixture = JSON.parse(await readFile(resolve(root, build.fixturePath), 'utf8'));
     const out = resolve(root, build.out);
     await mkdir(out, { recursive: true });
-    const entries = fixture.entries.filter(({ id, scene }) => id === 'bois' || scene);
+    const entries = fixture.entries.filter(({ id, scene, foyer }) => id === 'bois' || scene || foyer);
     for (const viewport of sizes) for (const entry of entries) {
       const page = await browser.newPage({ viewport, deviceScaleFactor: 1, isMobile: viewport.width === 390, hasTouch: viewport.width === 390 });
       try {

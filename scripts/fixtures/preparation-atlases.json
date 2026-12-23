@@ -1067,6 +1067,68 @@
       "commit": "04026767ab816dcb8d8a8e77a08588b1696e04f2",
       "browserVersion": "159.0.8154.112",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
+    },
+    {
+      "id": "scene-buches",
+      "label": "Bûches qui se consument",
+      "preset": "bois",
+      "scene": null,
+      "foyer": "buches",
+      "warmupSeconds": 5,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          1.7799999999999998,
+          0.9199999999999999,
+          2.2500000000000004
+        ],
+        "target": [
+          0,
+          0.66,
+          0
+        ],
+        "fov": 40
+      },
+      "grid": [
+        64,
+        128,
+        64
+      ],
+      "renderScale": 0.5,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.6,
+        1,
+        0.62
+      ],
+      "firstStep": 300,
+      "lastStep": 506,
+      "cardStep": 416,
+      "minQuality": 30,
+      "src": "/effect-library/scene-buches-atlas.webp",
+      "byteLength": 181528,
+      "sha256": "260bbecbfaea0f8d18bf3312e12e818155a27937ad392188fe335e0ece02c26d",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "capturedOn": "2026-12-23",
+      "commit": "c9b3d0b1c8e6574dd4b1396cceba1766c9dd69ab",
+      "browserVersion": "159.0.8154.113",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     }
   ]
 }

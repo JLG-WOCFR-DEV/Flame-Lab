@@ -7,6 +7,7 @@ import { parseAst } from 'rolldown/parseAst';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { STUDIO_SCENES, admitStudioScene, getStudioScene, movedStudioScene, studioSceneEditState, studioSceneUrl, withoutStudioDecorAnchor } from '../src/app/scenes/catalogue.ts';
+import { urlWithFire } from '../src/app/welcomeFire.ts';
 import { hasScenePositions } from '../src/app/placedRecipe.ts';
 import { assembleDecor, disposeDecor } from '../src/app/scenes/decor.ts';
 import { createSceneSession, prepareSceneDecor } from '../src/app/scenes/session.ts';
@@ -132,6 +133,7 @@ if (process.argv.includes('--browser')) {
         start() {}, stop() {}, dispose() {}, async warmup() { this.warmups++; }, setToolInput() {},
         setPreset(id) { this.presetId = id; }, setTier(tier) { this.gridTier = tier; },
         setCameraPose(camera) { this.camera = camera; }, applyOverrides(document) { this.document = document; },
+        setFoyer(mode) { this.fire = mode; },
       });
       const host = createCoreHost(async () => core, () => {}, (failure) => { throw failure; });
       await tick();
@@ -142,6 +144,8 @@ if (process.argv.includes('--browser')) {
       const navigations = [];
       const context = {
         DEFAULT_DOMAIN_STEPS,
+        // C172: the décor keeps the historical fire, leaving it finds the logs again.
+        urlWithFire, fires: { current: { recipe: 'buches', decor: null } },
         applyStudioScene, createSceneDocument, studioSceneEditState, studioSceneUrl, withoutStudioDecorAnchor, getPreset, presetSupportsPaddle, movedStudioScene, hasScenePositions, withoutStudioDecorAnchor,
         saves: createSceneSaves(storage),
         // C123: leaving a decor only refocuses the undo history.
@@ -201,6 +205,8 @@ if (process.argv.includes('--browser')) {
         assert.equal(address.searchParams.get('tier'), expected.tier);
         assert.equal(address.searchParams.get('unrelated'), 'keep');
         assert.equal(address.hash, '');
+        assert.equal(core.fire, 'buches');
+        assert.equal(address.searchParams.get('foyer'), expected.preset === 'bois' ? 'buches' : null);
         assert.equal(recipeButton().props['aria-pressed'], true);
         recipeButton().props.onClick();
         assert.equal(core.warmups, 1, 'reselecting a plain recipe remains a no-op');

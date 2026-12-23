@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { createPreparationPreview, PREVIEW_ATLAS, PREVIEW_SCENE_ATLAS, previewKeyframes } from '../src/app/preparationPreview.ts';
 import { STUDIO_SCENES } from '../src/app/scenes/catalogue.ts';
+import { LOGS_PREVIEW } from '../src/app/welcomeFire.ts';
 import { PRESETS } from '../src/core/presets.ts';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -38,21 +39,25 @@ const parent = element('div');
 const sidecar = JSON.parse(await readFile(new URL('./fixtures/preparation-atlases.json', import.meta.url), 'utf8'));
 assert.equal(sidecar.method, 'flame-core-tsl-studio-capture-v1');
 assert.deepEqual(Object.keys(PREVIEW_ATLAS).sort(), PRESETS.map(({ id }) => id).sort());
-assert.deepEqual(Object.keys(PREVIEW_SCENE_ATLAS).sort(), STUDIO_SCENES.map(({ id }) => id).sort());
+// C172: the welcome logs have their own preview without being a catalogue scene.
+assert.deepEqual(Object.keys(PREVIEW_SCENE_ATLAS).sort(), [...STUDIO_SCENES.map(({ id }) => id), LOGS_PREVIEW].sort());
+assert.equal(PREVIEW_SCENE_ATLAS[LOGS_PREVIEW].preset, 'bois');
 for (const { id, preset } of STUDIO_SCENES) assert.equal(PREVIEW_SCENE_ATLAS[id].preset, preset);
 const atlases = [...Object.values(PREVIEW_ATLAS), ...Object.values(PREVIEW_SCENE_ATLAS).map(({ atlas }) => atlas)];
 assert.deepEqual(sidecar.entries.map(({ id }) => id).sort(), [...new Set(atlases)].sort());
 for (const atlas of sidecar.entries) {
   assert.deepEqual([atlas.columns, atlas.rows, atlas.tileSize, atlas.frameCount, atlas.fps, atlas.dimensions], [8, 6, 384, 48, 16, [3072, 2304]]);
-  assert.deepEqual(atlas.card.dimensions, [480, 160]);
+  // The welcome logs are not an entry of the catalogue: no card.
+  assert.equal(Boolean(atlas.card), atlas.id !== PREVIEW_SCENE_ATLAS[LOGS_PREVIEW].atlas, atlas.id);
+  if (atlas.card) assert.deepEqual(atlas.card.dimensions, [480, 160]);
   const [x, y, width, height = width / 3] = atlas.cardCrop;
   assert.ok(width > 0 && height >= width / 3
     && x - width / 2 >= 0 && x + width / 2 <= 1
     && y - height / 2 >= 0 && y + height / 2 <= 1, `${atlas.id}: recadrage dans l’image source`);
   assert.equal(atlas.src, `/effect-library/${atlas.id}-atlas.webp`);
-  assert.equal(atlas.card.src, `/effect-library/${atlas.id}-card.webp`);
+  if (atlas.card) assert.equal(atlas.card.src, `/effect-library/${atlas.id}-card.webp`);
   // The shipped files must be the ones whose provenance is recorded.
-  for (const asset of [atlas, atlas.card]) {
+  for (const asset of [atlas, atlas.card].filter(Boolean)) {
     const bytes = await readFile(new URL(`../public${asset.src}`, import.meta.url));
     assert.deepEqual([bytes.length, createHash('sha256').update(bytes).digest('hex')], [asset.byteLength, asset.sha256], `${asset.src}: différent du manifeste`);
     // cwebp produces opaque, lossy WebP. Verify the dimensions in its VP8 header.

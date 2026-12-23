@@ -46,10 +46,15 @@ const cardCrops = {
   cabane: [0.43, 0.63, 0.85], festival: [0.5, 0.46, 1, 0.64], couloir: [0.5, 0.62, 1],
   arene: [0.5, 0.58, 1], tornade: [0.52, 0.6, 0.7, 0.36], chalumeau: [0.45, 0.55, 0.9],
   explosion: [0.5, 0.62, 0.9], 'scene-piece': [0.5, 0.56, 1], 'scene-bougie': [0.5, 0.49, 0.82],
+  'scene-buches': [0.5, 0.6, 1, 0.62],
 };
 const targets = [
   ...PRESETS.map(({ id, label }) => ({ id, label, preset: id, scene: null })),
   ...STUDIO_SCENES.map(({ id, label, preset }) => ({ id: 'scene-' + id, label, preset, scene: id })),
+  // C172 : l'image d'attente de l'accueil, les bûches qui se consument dans leur clairière.
+  { id: 'scene-buches', label: 'Bûches qui se consument', preset: 'bois', scene: null, foyer: 'buches',
+    // Première image de l'app : l'herbe et les troncs pèseraient le double au plancher de qualité commun.
+    minQuality: 30 },
 ].map((entry) => ({
   ...entry, cardCrop: cardCrops[entry.id], warmupSeconds: entry.id === 'cabane' || entry.id === 'tornade' ? 8 : entry.id === 'explosion' ? 3 : 5,
   toolInput: entry.id === 'couloir' ? {
@@ -67,13 +72,14 @@ function binary(dataUrl) {
   return Buffer.from(dataUrl.split(',')[1], 'base64');
 }
 
-async function capture(page, { id, label, preset, scene, cardCrop, cardFrame, warmupSeconds, toolInput, spell, detonation }) {
+async function capture(page, { id, label, preset, scene, foyer, cardCrop, cardFrame, warmupSeconds, toolInput, spell, detonation }) {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   const url = new URL('http://127.0.0.1:' + port);
   url.search = new URLSearchParams({ preset, tier: profile.tier, engine: 'tsl' });
   if (scene) url.searchParams.set('scene', scene);
+  if (foyer) url.searchParams.set('foyer', foyer);
   await page.goto(url.href);
   await page.waitForFunction(() => window.__FLAME_CORE__ || document.querySelector('[role="alert"]'), null, { timeout: 120_000 });
   const result = await page.evaluate(async ({ preset, profile, atlas, cardSize, cardCrop, cardFrame, warmupSeconds, simulationHz, blendFrames, toolInput, spell, detonation, sourceSize }) => {
@@ -171,11 +177,11 @@ async function capture(page, { id, label, preset, scene, cardCrop, cardFrame, wa
   assert.ok(Math.abs(result.simulationTime * simulationHz - result.sampleSteps.at(-1)) < 1e-6, id + ' : horloge simulée');
   const { atlasPng, cardPng, ...conditions } = result;
   const { sampleSteps, simulationTime, ...settings } = conditions;
-  return { id, label, preset, scene, warmupSeconds, toolInput, ...(spell ? { spell } : {}), ...(detonation ? { detonation } : {}), ...settings, cardCrop,
+  return { id, label, preset, scene, ...(foyer ? { foyer } : {}), warmupSeconds, toolInput, ...(spell ? { spell } : {}), ...(detonation ? { detonation } : {}), ...settings, cardCrop,
     firstStep: sampleSteps[0], lastStep: sampleSteps.at(-1), cardStep: sampleSteps[blendFrames + cardFrame - 1], atlasPng, cardPng };
 }
 
-async function encode(tmp, png, id, kind, dimensions) {
+async function encode(tmp, png, id, kind, dimensions, minQuality = 55) {
   const source = join(tmp, 'source.png');
   const name = `${id}-${kind}.webp`;
   const dest = join(out, 'effect-library', name);
@@ -186,7 +192,7 @@ async function encode(tmp, png, id, kind, dimensions) {
   run([]);
   let bytes = await readFile(dest);
   if (atlasEncoding && bytes.length > 145_000) {
-    run(['-size', '145000', '-pass', '8', '-qrange', '55', '78']);
+    run(['-size', '145000', '-pass', '8', '-qrange', String(minQuality), '78']);
     bytes = await readFile(dest);
   }
   return { src: '/effect-library/' + name, byteLength: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), dimensions };
@@ -273,10 +279,11 @@ try {
     const page = await browser.newPage({ viewport: { width: sourceSize, height: sourceSize }, deviceScaleFactor: 1 });
     try {
       const { atlasPng, cardPng, ...conditions } = await capture(page, target);
-      const image = await encode(tmp, atlasPng, target.id, 'atlas', [atlas.tileSize * atlas.columns, atlas.tileSize * atlas.rows]);
-      const card = await encode(tmp, cardPng, target.id, 'card', cardSize);
-      entries.push({ ...conditions, ...image, ...atlas, card });
-      console.log(`[C85] ${target.id} · ${image.byteLength} / ${card.byteLength} octets (atlas / carte)`);
+      const image = await encode(tmp, atlasPng, target.id, 'atlas', [atlas.tileSize * atlas.columns, atlas.tileSize * atlas.rows], target.minQuality);
+      // L'accueil n'est pas une entrée du sélecteur : pas de carte.
+      const card = target.foyer ? null : await encode(tmp, cardPng, target.id, 'card', cardSize);
+      entries.push({ ...conditions, ...(target.minQuality ? { minQuality: target.minQuality } : {}), ...image, ...atlas, ...(card ? { card } : {}) });
+      console.log(`[C85] ${target.id} · ${image.byteLength} / ${card?.byteLength ?? 0} octets (atlas / carte)`);
     } finally {
       await page.close();
     }
@@ -302,7 +309,7 @@ try {
     entries,
   };
   await writeFile(join(out, 'preparation-atlases.json'), JSON.stringify(provenance, null, 2) + '\n');
-  if (compareRef) await comparison(browser, entries, compareRef);
+  if (compareRef) await comparison(browser, entries.filter(({ card }) => card), compareRef);
 } finally {
   try { await browser?.close(); } finally {
     release();

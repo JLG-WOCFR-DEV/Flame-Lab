@@ -60,7 +60,7 @@ export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabl
         <span>Flammes en nappes</span><small>Langues fines et nettes</small>
       </button>}
       {logs && <button type="button" className={`cinema-look${logs.on ? ' is-on' : ''}`} aria-pressed={logs.on} disabled={disabled || logs.disabled} title={logs.disabled ? logs.reason : undefined} onClick={logs.onToggle}>
-        <span>Bûches qui se consument</span><small>{logs.disabled && logs.reason ? logs.reason : 'Essai : du cœur aux braises, en 4 min'}</small>
+        <span>Bûches qui se consument</span><small>{logs.disabled && logs.reason ? logs.reason : 'Du cœur aux braises, en 4 min'}</small>
       </button>}
       </div>
       <p className="field-note">La pluie et la neige s’éclairent près du feu et font monter de la vapeur ; elles n’éteignent pas le foyer.</p>

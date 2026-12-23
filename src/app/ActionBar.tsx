@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import type { SceneDocument } from '../core/persistence/sceneDocument.ts';
 import { createShareUrl } from '../core/persistence/share.ts';
+import { urlWithFire } from './welcomeFire.ts';
 import { Icon } from './Icon.tsx';
 import { SheetDialog } from './SheetDialog.tsx';
 import { useDesktopCommands } from './useDesktopCommands.ts';
@@ -75,7 +76,7 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   const share = async () => {
     // The decoder already makes this tiny module critical. Keep clipboard
     // access in the original user gesture, without waiting for another chunk.
-    const url = createShareUrl(snapshotDocument());
+    const url = createShareUrl(snapshotDocument(), urlWithFire(location.href, coreRef.current?.foyerMode ?? null));
     try {
       await navigator.clipboard.writeText(url);
       if (alive.current) {

@@ -88,6 +88,8 @@ const wanted = [
       return v.page.evaluate(() => window.copied);
     };
     await v.open(); const logs = await link(); await v.toggle(); const old = await link();
+    // C206: a second studio beside a running one may never get its GPU device in headless Chrome.
+    await v.page.close();
     await visitor('destinataire', async (r) => {
       await r.open(logs); check('lien partagé avec les bûches', [await r.fire(), await r.previews()], [LOGS, ['scene-buches']]);
       await r.open(old); check('lien partagé sans les bûches', [await r.fire(), await r.previews()], [OLD, ['bois']]);

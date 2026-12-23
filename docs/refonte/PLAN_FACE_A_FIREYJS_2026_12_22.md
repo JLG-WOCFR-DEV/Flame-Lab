@@ -59,7 +59,7 @@ Un seul décor, très soigné : sol de terre et d’herbe éclairé par le feu, 
 **Accueil livré le 23 décembre 2026 : l’app s’ouvre sur les bûches, dans la clairière** ([journal](journal/C172.md)).
 
 - « Ajouter une bûche » est fait ([C176.2](journal/C176.md)), ainsi que le souffle sur les braises (C176.3).
-- Reste la première minute sans mode d’emploi : allumette, feu qui prend, bûche, souffle, eau.
+- La première minute est guidée depuis le 23 décembre : souffle, bûche, eau, puis la cabane ; l’ouverture est plus courte ([C206](journal/C206.md)). Texte et rythme à juger par l’utilisateur.
 - Les bûches qui se consument sont la scène par défaut depuis le 23 décembre, à la demande de l’utilisateur.
 
 ### 5. La bougie en gros plan · C202

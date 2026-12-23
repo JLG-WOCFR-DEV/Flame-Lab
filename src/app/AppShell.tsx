@@ -17,6 +17,8 @@ import { PreparationPreview } from './PreparationPreview.tsx';
 import { PaddlePanel } from './PaddlePanel.tsx';
 import { WetFireNotice } from './WetFireNotice.tsx';
 import { RescuePanel } from './RescuePanel.tsx';
+import { FirstStepsGuide } from './FirstStepsGuide.tsx';
+import { FIRST_STEPS_DELAY, firstStepsSeen, rememberFirstSteps } from './firstSteps.ts';
 import { FieldLegend, FieldViews } from './FieldViews.tsx';
 import { PyroPanel, useActionKey } from './PyroPanel.tsx';
 import { WIDE_FLOOR_STEP, WorkshopPanel, workshopFloor } from './WorkshopPanel.tsx';
@@ -108,6 +110,17 @@ export function AppShell() {
     return () => clearTimeout(timer);
     // Keyed on the selection counter: a tool restored from a document shows no hint.
   }, [toolSelection]);
+  // C206: the first steps, once, over the welcome fire; the help opens them again.
+  const [steps, setSteps] = useState<'attente' | 'ouvert' | 'ferme'>(() => (firstStepsSeen() ? 'ferme' : 'attente'));
+  const [step, setStep] = useState<string | null>(null);
+  const hearth = ready && Boolean(core?.logFeed) && core?.toolInUse !== undefined;
+  const guided = hearth && steps === 'ouvert' && !cinema && !spectacleCue && !grimoireOpen;
+  useEffect(() => {
+    if (!hearth || steps !== 'attente') return;
+    const timer = setTimeout(() => setSteps('ouvert'), FIRST_STEPS_DELAY * 1000);
+    return () => clearTimeout(timer);
+  }, [hearth, steps]);
+  const closeSteps = () => { rememberFirstSteps(); setSteps('ferme'); };
   const spectacle = spectacleAvailable ? { active: Boolean(spectacleCue), toggle: toggleSpectacle } : undefined;
   return <main className="studio" data-phase={phase} data-cinema={cinema || undefined}>
     <a className="skip-link" href="#flame-viewport" onClick={(event) => { event.preventDefault(); canvasRef.current?.focus(); }}>Aller à la scène</a>
@@ -194,13 +207,15 @@ export function AppShell() {
     </div>
     {hud.suggestedTier && ready && core?.rescue?.phase !== 'running' && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
     <div className="studio-bottom" ref={bottomRef} data-spectacle={Boolean(spectacleCue) || undefined}>
-      <p id="viewport-help" className={`tool-help${toolHint && tool !== 'none' && !grimoireOpen && !movingPaddle ? ' tool-help--hint' : ''}`}>{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
+      <p id="viewport-help" className={`tool-help${toolHint && !guided && tool !== 'none' && !grimoireOpen && !movingPaddle ? ' tool-help--hint' : ''}`}>{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
       <p className="spectacle-status" role="status" aria-atomic="true">{spectacleCue && `${paused ? 'En pause · ' : ''}${spectacleCue}`}</p>
-      {!preset.show && candle?.lit !== false && <WetFireNotice soaked={hud.soaked} preset={presetId} tool={tool} disabled={!ready} onDry={() => coreRef.current?.resetSimulation()} />}
+      {guided && <FirstStepsGuide coreRef={coreRef} tool={tool} onTool={(next) => { void selectTool(next); }} onStep={setStep} onClose={closeSteps}
+        onCabin={() => { closeSteps(); void selectPreset('cabane'); }} />}
+      {!guided && !preset.show && candle?.lit !== false && <WetFireNotice soaked={hud.soaked} preset={presetId} tool={tool} disabled={!ready} onDry={() => coreRef.current?.resetSimulation()} />}
       <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} exportMount={exportMount}
         history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} capabilities={capabilities} onExportingChange={setExporting} />
       {presetId === 'explosion' && ready && <button type="button" className="detonate-cta" aria-keyshortcuts="X" disabled={capabilities.pyro.state === 'unavailable'} title={capabilities.pyro.reason} onClick={detonate}>Détoner <kbd>X</kbd></button>}
-      {ready && core?.logFeed && <button type="button" className="detonate-cta" aria-keyshortcuts="B" disabled={!canAddLog} title={capabilities.buches.reason} onClick={addLog}>{relight ? 'Rallumer le feu' : 'Ajouter une bûche'} <kbd>B</kbd></button>}
+      {ready && core?.logFeed && <button type="button" className="detonate-cta" data-guided={(guided && step === 'buche') || undefined} aria-keyshortcuts="B" disabled={!canAddLog} title={capabilities.buches.reason} onClick={addLog}>{relight ? 'Rallumer le feu' : 'Ajouter une bûche'} <kbd>B</kbd></button>}
       {candle && <button type="button" className="detonate-cta" aria-keyshortcuts="B" onClick={toggleCandle}>{candle.lit ? 'Souffler la bougie' : 'Rallumer la bougie'} <kbd>B</kbd></button>}
       {ready && core?.canRescue && <RescuePanel key={`${presetId}-${tier}`} coreRef={coreRef} shortcutsEnabled={shortcutsEnabled} onStart={() => { selectTool('eau'); }} />}
       {ready && typeof core?.paperSheets === 'number' && <button type="button" className="detonate-cta" disabled={capabilities.papier.state === 'unavailable'} title={capabilities.papier.reason} onClick={() => { if (capabilities.papier.state === 'unavailable') { if (capabilities.papier.reason) setToolNotice(capabilities.papier.reason); return; } coreRef.current?.throwPaper?.(); }}>Jeter une feuille</button>}
@@ -216,7 +231,7 @@ export function AppShell() {
     {!cinema && <WorkshopPanel open={workshopOpen && Boolean(core?.pourFuel) && !firstPerson} onClose={closeWorkshop} coreRef={coreRef} ready={ready} mode={floorMode} onMode={setFloorMode}
       floor={workshopFloor(core)} onWiden={wide => { void rebuild(presetId, tier, false, undefined, [0, 2].map(axis => ({ axis, step: wide ? Math.max(WIDE_FLOOR_STEP, core?.domainSteps?.[axis] ?? 0) : 0 }))); }} />}
     {!cinema && <PyroPanel open={pyroOpen && Boolean(core?.detonate)} onClose={() => setPyroOpen(false)} onDetonate={detonate} onPowder={id => coreRef.current?.throwPowder?.(id)} disabled={!ready} />}
-    {helpOpen && <KeyboardHelp open firstPerson={firstPerson} grimoire={grimoireAvailable} paddleAvailable={paddleAvailable} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={closeHelp} />}
+    {helpOpen && <KeyboardHelp open onFirstSteps={hearth ? () => { closeHelp(); setSteps('ouvert'); } : undefined} firstPerson={firstPerson} grimoire={grimoireAvailable} paddleAvailable={paddleAvailable} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={closeHelp} />}
     <DeferredExpertDrawer preset={preset} onResetParameter={resetParameter} open={expertOpen} disabled={!ready} values={values} fps={hud.fps} dims={hud.dims}
       onChange={changeParameter} onClose={closeExpert} onReset={resetRecipe} />
     </div>

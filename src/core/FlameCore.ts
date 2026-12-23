@@ -1421,6 +1421,9 @@ export class FlameCore implements FlameEngine {
    * core advances the tool session once per simulated step, so ramps,
    * one-shot effects and release tails follow simulated time.
    */
+  /** C206: the tool held on the scene at present, null when none acts. */
+  get toolInUse(): ToolAim['tool'] | null { return this.toolInput?.active ? this.toolInput.tool : null; }
+
   setToolInput(input: ToolAim | null): void {
     this.toolInput = input ? { ...input, point: [...input.point], cameraForward: [...input.cameraForward] } : null;
   }

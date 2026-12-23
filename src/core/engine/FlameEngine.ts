@@ -262,6 +262,8 @@ export interface FlameEngine {
   applyOverrides(overrides: CoreOverrides): void;
   setFramingOffset(fraction: number): void;
   setToolInput(input: ToolAim | null): void;
+  /** C206: the tool held on the scene at present. */
+  readonly toolInUse?: ToolId | null;
   setSimulationPlayback?(playback: SimulationPlayback | null): void;
   setToolBrushes(brushes: readonly FlameBrush[]): void;
   setRenderParams(patch: Partial<FlameRenderParams>): void;

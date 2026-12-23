@@ -3,7 +3,7 @@ import { SPELLS } from '../core/spells/grimoire.ts';
 import { Icon } from './Icon.tsx';
 import { useStudioDialog } from './useStudioDialog.ts';
 
-export function KeyboardHelp({ open, onClose, shortcutsEnabled, onShortcutsChange, firstPerson = false, grimoire = false, paddleAvailable = false }: { open: boolean; onClose: () => void; shortcutsEnabled: boolean; onShortcutsChange: (enabled: boolean) => void; firstPerson?: boolean; grimoire?: boolean; paddleAvailable?: boolean }) {
+export function KeyboardHelp({ open, onClose, shortcutsEnabled, onShortcutsChange, firstPerson = false, grimoire = false, paddleAvailable = false, onFirstSteps }: { open: boolean; onClose: () => void; shortcutsEnabled: boolean; onShortcutsChange: (enabled: boolean) => void; firstPerson?: boolean; grimoire?: boolean; paddleAvailable?: boolean; onFirstSteps?: () => void }) {
   const dialog = useStudioDialog(open);
   return <dialog ref={dialog} id="keyboard-help" className="keyboard-help" aria-labelledby="keyboard-help-title"
     onCancel={(event) => { event.preventDefault(); onClose(); }}>
@@ -11,6 +11,7 @@ export function KeyboardHelp({ open, onClose, shortcutsEnabled, onShortcutsChang
       <button type="button" className="icon-button" aria-label="Fermer l’aide clavier" onClick={onClose} autoFocus><Icon name="close" /></button>
     </header>
     <div className="keyboard-help-body">
+      {onFirstSteps && <button type="button" className="surface first-steps-again" onClick={onFirstSteps}>Revoir les premiers pas</button>}
       <p><kbd>Tab</kbd> et <kbd>Maj + Tab</kbd> parcourent les commandes. Le lien « Aller à la scène » donne accès à la scène interactive.</p>
       <ul>{(firstPerson ? [...TOOLS, CARRIED_TOOL] : TOOLS).map((entry, index) => <li key={entry.id}><kbd>{index + 1}</kbd> {entry.id === 'none' ? (firstPerson ? 'Regard' : 'Sans outil') : entry.label} — {entry.id === 'none' && firstPerson ? 'Regarder et marcher sans outil.' : entry.hint}</li>)}</ul>
       {firstPerson && <p>Vue subjective : le pointeur oriente le regard. <kbd>↑</kbd> ou <kbd>Z</kbd> (<kbd>W</kbd> en QWERTY) avance, <kbd>↓</kbd> ou <kbd>S</kbd> recule, <kbd>←</kbd> <kbd>→</kbd> ou <kbd>Q</kbd> <kbd>D</kbd> (<kbd>A</kbd> <kbd>D</kbd>) tournent, <kbd>Page préc.</kbd> et <kbd>Page suiv.</kbd> lèvent ou baissent le regard. Les murs arrêtent la marche. Avec le Lance porté, maintenez <kbd>Espace</kbd> ou le bouton pour projeter le gaz, qui s’allume à la veilleuse de la buse ; <kbd>V</kbd> allume ou éteint la veilleuse. La jauge montre le réservoir visuel.</p>}

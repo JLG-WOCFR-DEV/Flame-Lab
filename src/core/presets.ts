@@ -6,6 +6,7 @@
  * level: keep brushes and solids inside the box.
  */
 import type { CandleSpec } from './candle.ts';
+import type { RescueSpec } from './rescue.ts';
 import type { CombustionParams } from './sim/combustion.ts';
 import { createBrush, type FlameBrush, type Vec3 } from './sim/emitters.ts';
 import type { FlowParams } from './sim/FlameSolver.ts';
@@ -98,8 +99,10 @@ export interface FlamePreset {
   readonly ambience?: AmbienceId;
   /** C202 candle with a wick that can be blown out and lit again (candle.ts, render/candleLook.ts). Recipe data only, like `embers`; TSL only. */
   readonly candle?: CandleSpec;
+  /** C203 the house can be saved from its fire (rescue.ts); needs `collapse`. Recipe data only, like `embers`; TSL only. */
+  readonly rescue?: RescueSpec;
   /** C66 scene light intensities; default hemisphere 0.25 and key 0.35. */
-  readonly sceneLight?: { readonly hemisphere: number; readonly key: number };
+  readonly sceneLight?: { readonly hemisphere: number; readonly key: number; /** C203: colour of the key light (sRGB hex); default: warm white. */ readonly keyColor?: number };
 }
 
 /** C125: gain of the light field for a recipe that sets none. */
@@ -406,12 +409,23 @@ export const PRESETS: readonly FlamePreset[] = [
     brushes: [createBrush('allumage', { kind: 'fuel', shape: 'sphere', a: [-0.32, 0.07, 0.55], radius: 0.08, softness: 0.05, fuelRate: 4, heat: 0.9, flicker: 0.6 })],
     solids: cabin(),
     props: cabin().map((solid) => ({ solid, color: solid.combustible ? '#7a5a3a' : '#5d5a55' })),
-    camera: { position: [1.95, 1.15, 2.45], target: [0, 0.55, 0], fov: 42 },
+    camera: { position: [1.8, 0.95, 2.3], target: [0, 0.58, 0], fov: 38 },
     lightGain: 26,
-    decorLight: 28,
+    decorLight: 60,
     heatHaze: 2,
-    solidFuel: {},
+    solidFuel: { soakRate: 0.12 },
     collapse: cabinCollapse(),
+    ambience: 'clairiere',
+    flameSheets: { strength: 7, width: 0.14, body: 0.8 },
+    sceneLight: { hemisphere: 1.1, key: 2.2, keyColor: 0x9db4ff },
+    // Every firebrand lands where the camera of the recipe sees it.
+    rescue: {
+      pile: { id: 'allumage', hold: 35, fade: 10 },
+      brands: [
+        { at: 5, point: [0.3, 0.76, 0.4] }, { at: 13, point: [0.59, 0.2, 0.2] }, { at: 21, point: [-0.24, 0.94, 0.16] }, { at: 29, point: [0.36, 0.18, 0.48] },
+        { at: 36, point: [0.42, 0.93, 0.18] },
+      ],
+    },
     // Candidates mostly drawn in the burning wood: more fire, more embers.
     // A slow draught and thick smoke: longer, brighter lives than the open fire's.
     embers: { rate: 420, lifeMin: 1.4, lifeMax: 4, cooling: 0.3, kick: 1.3, fall: 0.18, intensity: 30, radius: 0.0022 },

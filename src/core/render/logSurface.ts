@@ -15,7 +15,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  atan, cameraPosition, cross, dFdx, dFdy, faceDirection, float, floor, fwidth, ivec3, mix, modelWorldMatrix, normalViewGeometry, normalWorldGeometry,
+  atan, attribute, cameraPosition, cross, dFdx, dFdy, faceDirection, float, floor, fwidth, ivec3, mix, modelWorldMatrix, normalViewGeometry, normalWorldGeometry,
   positionGeometry, positionView, positionWorld, select, sin, smoothstep, texture, texture3D, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { LogFrame } from '../sim/woodWetness.ts';
@@ -45,16 +45,37 @@ export interface LogSurfaceInput {
   readonly wood: { readonly texture: THREE.Texture; readonly offset: readonly number[]; readonly dims: readonly number[] };
   readonly woodLoad: Node;
   readonly time: Node;
-  readonly frame: LogFrame;
+  /** Frame of the log; null (C203): read from the geometry, so that every log of a cabin shares one material (cabinLook.ts). */
+  readonly frame: LogFrame | null;
   /** Wetness 0…1 at a rest position (woodWetnessNode.ts), or none. */
   readonly wetness?: (rest: Node) => Node;
   /** Heat 0…1 of the coal bed under a world position (render/emberBed.ts), or none. */
   readonly bed?: (p: Node) => Node;
-  /** Index of the log: its offset in the tile, the centre and the splits of its sawn ends. */
+  /** Index of the log: its offset in the tile, the centre and the splits of its sawn ends. Without a frame, only the splits. */
   readonly seed: number;
+  /** C203: wood at or below this share of its load is gone: the log is cut there, with a ragged edge. Absent: never cut. */
+  readonly erosion?: Node;
 }
 
 const color3 = (c: readonly number[]): Node => vec3(c[0], c[1], c[2]);
+
+/** C203: writes the frame of a log on every vertex of its geometry (read by `logAttributes`). */
+export function setLogAttributes(geometry: THREE.BufferGeometry, frame: LogFrame, seed: number): void {
+  const count = geometry.getAttribute('position').count;
+  const fill = (name: string, values: readonly number[]) => {
+    const data = new Float32Array(count * values.length);
+    for (let i = 0; i < count; i += 1) data.set(values, i * values.length);
+    geometry.setAttribute(name, new THREE.BufferAttribute(data, values.length));
+  };
+  fill('logMid', [...frame.mid, frame.radius]);
+  fill('logAxis', [...frame.axis, hash(seed)]);
+  fill('logSide', [...frame.e1, hash(seed + 7)]);
+}
+
+function logAttributes() {
+  const mid: Node = varying(attribute('logMid', 'vec4')), axis: Node = varying(attribute('logAxis', 'vec4')), side: Node = varying(attribute('logSide', 'vec4'));
+  return { mid: mid.xyz, axis: axis.xyz, e1: side.xyz, e2: cross(axis.xyz, side.xyz), radius: mid.w, place: vec2(axis.w, side.w), heart: vec2(axis.w, side.w).sub(0.5) };
+}
 const hash = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
 export function createLogSurfaceMaterial(input: LogSurfaceInput): THREE.MeshStandardNodeMaterial {
@@ -82,14 +103,15 @@ export function createLogSurfaceMaterial(input: LogSurfaceInput): THREE.MeshStan
   const spent = float(1).sub(outer.x.add(inner.x).mul(0.5).div(input.woodLoad.max(1e-6)).clamp(0, 1));
 
   // The log's own frame: x along the grain, (c1, c2) across it.
-  const d = rest.sub(color3(frame.mid));
-  const x = d.dot(color3(frame.axis)), c: Node = vec2(d.dot(color3(frame.e1)), d.dot(color3(frame.e2))).toVar();
-  const cap = smoothstep(0.55, 0.75, normal.dot(color3(frame.axis)).abs()).toVar();
+  const own = frame ? { mid: color3(frame.mid), axis: color3(frame.axis), e1: color3(frame.e1), e2: color3(frame.e2), radius: float(frame.radius),
+    place: vec2(hash(seed), hash(seed + 7)), heart: vec2(hash(seed + 1) - 0.5, hash(seed + 2) - 0.5) } : logAttributes();
+  const d = rest.sub(own.mid);
+  const x = d.dot(own.axis), c: Node = vec2(d.dot(own.e1), d.dot(own.e2)).toVar();
+  const cap = smoothstep(0.55, 0.75, normal.dot(own.axis).abs()).toVar();
   const around = atan(c.y, c.x).div(2 * Math.PI), rho2 = c.dot(c).max(1e-8);
   const turn = (dc: Node) => c.x.mul(dc.y).sub(c.y.mul(dc.x)).div(rho2).div(2 * Math.PI);
   const cx: Node = dFdx(c), cy: Node = dFdy(c), onEnd = cap.greaterThan(0.5);
-  const place = vec2(hash(seed), hash(seed + 7));
-  const uv = select(onEnd, c.div(LOG_LOOK.tile), vec2(around, x.div(LOG_LOOK.tile))).add(place).toVar();
+  const uv = select(onEnd, c.div(LOG_LOOK.tile), vec2(around, x.div(LOG_LOOK.tile))).add(own.place).toVar();
   const dx = select(onEnd, cx.div(LOG_LOOK.tile), vec2(turn(cx), dFdx(x).div(LOG_LOOK.tile))).toVar();
   const dy = select(onEnd, cy.div(LOG_LOOK.tile), vec2(turn(cy), dFdy(x).div(LOG_LOOK.tile))).toVar();
   const read = (at: Node): Node => (texture(bark, at) as Node).grad(dx, dy);
@@ -99,7 +121,7 @@ export function createLogSurfaceMaterial(input: LogSurfaceInput): THREE.MeshStan
   const cloud = noiseAt(rest, 2.3).toVar();
 
   // Sawn end: rings around an off-centre heart, two or three splits from it.
-  const q = c.div(frame.radius).sub(vec2(hash(seed + 1) - 0.5, hash(seed + 2) - 0.5).mul(0.5));
+  const q = c.div(own.radius).sub(own.heart.mul(0.5));
   const wobble = noiseAt(rest, 5).sub(0.5);
   const dist = q.length().mul(float(1).add(wobble.mul(0.5))).toVar();
   const phase = dist.mul(8.5).add(noiseAt(rest, 11).mul(0.8));
@@ -178,5 +200,11 @@ export function createLogSurfaceMaterial(input: LogSurfaceInput): THREE.MeshStan
   material.colorNode = shade;
   material.roughnessNode = rough;
   material.emissiveNode = glow;
+  if (input.erosion) {
+    // C203: what has burnt away is cut out; the edge follows the plates of the charcoal, not the cells of the grid.
+    const left = outer.x.max(inner.x).div(input.woodLoad.max(1e-6)), ragged = input.erosion.add(tile.b.mul(0.1)).add(cloud.sub(0.4).max(0).mul(0.12));
+    material.opacityNode = select(left.greaterThan(ragged).or(char.lessThan(0.5)), float(1), float(0));
+    material.alphaTest = 0.5;
+  }
   return material;
 }

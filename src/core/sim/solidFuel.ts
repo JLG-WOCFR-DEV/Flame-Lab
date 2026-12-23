@@ -80,6 +80,13 @@ export interface SolidFuelParams {
   vapourSpread: number;
   /** C188: slow variation of the spread gas in space and time, as the flicker of a brush (0: none). */
   vapourFlicker: number;
+  /** C203: water kept by the wood under a jet, per unit of its cooling rate (0: the walls keep none). Read when the solver is built. */
+  soakRate: number;
+  /** C203: share of the water of a cell that runs down to the wood below, per second. */
+  soakRun: number;
+  /** C203: drying (1/s) in calm air, and the drying added against hot gas. */
+  soakDry: number;
+  soakBoil: number;
 }
 
 export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
@@ -107,6 +114,10 @@ export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
   bellowsPyrolysisGain: 0,
   vapourSpread: 0,
   vapourFlicker: 0,
+  soakRate: 0,
+  soakRun: 0.5,
+  soakDry: 0.01,
+  soakBoil: 0.12,
 };
 
 export interface WoodBellows {
@@ -159,6 +170,20 @@ export function heatWood(
 /** C171.4: share of the cooling kept by wood of char `char` (1 without charCooling). */
 export function charHold(params: SolidFuelParams, char: number): number {
   return 1 - (1 - params.charCooling) * char;
+}
+
+/**
+ * C203: water 0…1 in a wood cell after one step. A jet wets the open faces, the water runs down from
+ * wood to wood, hot gas boils it off. `above` is the water of the wood cell on top (0: none).
+ */
+export function soakWood(
+  water: number, above: number, runsDown: boolean, fluidFaces: number, jet: number, neighbourHeat: number,
+  params: SolidFuelParams, dt: number,
+): number {
+  const hot = smoothstep(params.ignitionHeat, params.ignitionHeat + params.ignitionWidth, neighbourHeat);
+  const run = Math.min(1, params.soakRun * dt);
+  const kept = water * (1 - (runsDown ? run : 0)) + above * run + (fluidFaces > 0 ? params.soakRate * jet * dt : 0);
+  return Math.min(1, Math.max(0, kept * Math.exp(-(params.soakDry + params.soakBoil * hot) * dt)));
 }
 
 /** Diffusion number of one conduction step, capped below the explicit limit. */

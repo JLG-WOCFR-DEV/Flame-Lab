@@ -70,6 +70,8 @@ Cire translucide, bassin qui reflète la flamme, mèche courbe, base bleue. Peti
 
 ### 6. Une propagation qu’on combat · C203
 
+**Livrée le 23 décembre 2026, image et difficulté à juger par l’utilisateur** ([journal](journal/C203.md)).
+
 Sa forêt et sa ville impressionnent, mais sur une grille simplifiée. Notre Cabane brûle et s’effondre selon son bois. L’éclairer correctement, lui donner la matière de l’étape 1, et en faire un jeu clair : la sauver avec l’eau.
 
 ### 7. Se montrer · C204

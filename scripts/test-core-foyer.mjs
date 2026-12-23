@@ -198,7 +198,7 @@ checks.push(`réserve : sans flamme, le charbon garde θ = ${charAfter.toFixed(2
 // 13. C171.5: the three logs of Bois on their own wood, same places; the log brushes are gone.
 const buches = foyerPreset(bois, 'buches');
 // C201: only the logs that burn out open in the clearing; a décor picked by hand wins, null gives the hand back to the recipe.
-assert.equal(buches.ambience, 'clairiere'); assert.deepEqual(PRESETS.filter((preset) => preset.ambience), []); assert.equal(foyerPreset(bois, 'temoin').ambience, undefined);
+assert.equal(buches.ambience, 'clairiere'); assert.deepEqual(PRESETS.filter((preset) => preset.ambience).map((preset) => preset.id), ['cabane']); assert.equal(foyerPreset(bois, 'temoin').ambience, undefined);
 {
   const seen = [], core = Object.assign(Object.create(FlameCore.prototype), { disposed: false, paused: false, preset: buches, ambienceChoice: null, ambience: { id: 'studio', apply(id) { this.id = id; seen.push(id); } } });
   core.setAmbience(null); core.setAmbience(null); core.setAmbience('studio'); core.setAmbience('forge'); core.preset = bois; core.setAmbience('forge'); core.setAmbience(null);

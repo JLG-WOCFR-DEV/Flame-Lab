@@ -85,6 +85,7 @@ import { CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, VAPOUR_MIN_SHARE, vapourB
 import type { WoodWetness } from './woodWetness.ts';
 import { wetNearest } from '../render/woodWetnessNode.ts';
 import { MAX_COLLAPSE_GROUPS, type CollapseGroup, type CollapseLayout } from './collapse.ts';
+import { TALLY_BURNING } from './woodTally.ts';
 
 /** TSL nodes are dynamically typed in r185; keep `any` confined to this alias. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -169,6 +170,8 @@ export interface FlameSolverOptions {
   woodBox?: WoodBox | null;
   /** C188: spread (m) of the gas released by the wood (solidFuel.ts vapourSpread); 0 or absent: the historic graph. */
   woodVapour?: number;
+  /** C203: the wood keeps the water it receives (solidFuel.ts soakWood); false or absent: the historic graph. */
+  wallWater?: boolean;
   /** C53: erosion and collapse groups (its box replaces `woodBox`). */
   collapse?: { layout: CollapseLayout; groups: readonly CollapseGroup[] } | null;
   /** C171.3: wetness of the logs (woodWetness.ts) and its texture, read by the pyrolysis. */
@@ -265,6 +268,9 @@ export class FlameSolver {
   private readonly bellowsPosRadius = uniform(new THREE.Vector4(0, 0, 0, 0));
   private readonly bellowsState = uniform(new THREE.Vector4(0, 0, 0, 0));
   private readonly woodNext: THREE.Storage3DTexture | null = null;
+  /** C203: water 0…1 in the wood cells (R32F, over the wood box); null: the wood keeps none. */
+  readonly wallWater: THREE.Storage3DTexture | null = null;
+  private readonly wallWaterNext: THREE.Storage3DTexture | null = null;
   private readonly woodInit: THREE.Data3DTexture | null = null;
   /** C188: gas spread around the wood, (Σe, share of fluid) over its own box; null: the historic injection. */
   private readonly vapour: { readonly a: THREE.Storage3DTexture; readonly b: THREE.Storage3DTexture; readonly offset: [number, number, number]; readonly dims: [number, number, number]; readonly weights: number[] } | null = null;
@@ -285,6 +291,8 @@ export class FlameSolver {
     limitValues: number[];
   } | null = null;
   private collapsePasses: { reset: Node; tick: Node[] } | null = null;
+  /** C203: count of the standing wood, encoded only when asked for (readTally). */
+  private readonly tally: { readonly row: THREE.Storage3DTexture; readonly pass: Node; pending: boolean } | null = null;
   private nextTick = 0;
   private readonly packedBrushes = new Float32Array(MAX_BRUSHES * BRUSH_VEC4_COUNT * 4);
   /** r185 compute() encodes/submits synchronously after renderer initialization. */
@@ -431,6 +439,10 @@ export class FlameSolver {
       this.woodInit.unpackAlignment = 1;
       this.woodInit.needsUpdate = true;
       this.owned.push(this.woodInit);
+      if (options.wallWater) {
+        this.wallWater = this.storage('core/wall-water-a', box.dims, 'scalar');
+        this.wallWaterNext = this.storage('core/wall-water-b', box.dims, 'scalar');
+      }
       if ((options.woodVapour ?? 0) > 0) {
         const { offset, dims } = vapourBox(box, this.grid.dims);
         this.vapour = { a: this.storage('core/vapour-a', dims, 'vector'), b: this.storage('core/vapour-b', dims, 'vector'), offset, dims, weights: vapourWeights(options.woodVapour!, this.grid.cellSize) };
@@ -482,6 +494,8 @@ export class FlameSolver {
         tick: [this.supportSumPass(), this.collapseDecisionPass(), this.stateCopyPass(), ...this.passes.solid],
       };
       this.passes.clear.push(this.collapsePasses.reset);
+      const row = this.storage('core/wood-tally', [this.woodField!.dims[2] + MAX_COLLAPSE_GROUPS, 1, 1], 'wood');
+      this.tally = { row, pass: this.tallyPass(row), pending: false };
     }
   }
 
@@ -615,6 +629,21 @@ export class FlameSolver {
     this.setSolidMask(mask);
   }
 
+  /**
+   * C203: counts the standing wood now and gives the row (woodTally.ts readTallyRow), or null when there is
+   * nothing to count or a count is already on its way. Never called by a frame, never awaited by one.
+   */
+  async readTally(): Promise<Float32Array | null> {
+    const tally = this.tally;
+    if (!tally || tally.pending || this.disposed || this.clearPending) return null;
+    tally.pending = true;
+    try {
+      this.renderer.compute(tally.pass);
+      const backend = this.renderer.backend as unknown as { copyTextureToBuffer(texture: THREE.Texture, x: number, y: number, width: number, height: number, layer: number): Promise<Float32Array> };
+      return await backend.copyTextureToBuffer(tally.row, 0, 0, this.woodField!.dims[2] + MAX_COLLAPSE_GROUPS, 1, 0);
+    } finally { tally.pending = false; }
+  }
+
   /** Zero every field on the next step (scene reset). */
   reset(): void {
     this.clearPending = true;
@@ -644,7 +673,7 @@ export class FlameSolver {
     const o = oxygenModelActive(this.combustion) ? this.oxygenGraphs() : null;
     const profile = this.profileActive ? this.profileGraphs[Number(o !== null)] : null;
     return [
-      ...p.clear, ...p.solid, ...(this.collapsePasses?.tick.slice(0, 3) ?? []),
+      ...p.clear, ...p.solid, ...(this.collapsePasses?.tick.slice(0, 3) ?? []), ...(this.tally ? [this.tally.pass] : []),
       ...(this.woodAddPass ? [this.woodAddPass] : []),
       ...(this.woodPasses ? [this.woodPasses.pyrolysis, this.woodPasses.copy] : []), ...this.vapourPasses, p.curl, p.advectScalars, p.maccormack,
       p.reactFromB, p.reactFromC, p.advectVelocity, p.divergence, ...p.vCycle, p.project,
@@ -1297,6 +1326,10 @@ export class FlameSolver {
       const w = select(occupancy.greaterThan(0.5), occupancy.mul(this.solidFuelUniforms.woodLoad), float(0));
       textureStore(texture, cb, vec4(w, 0, 0, 0)).toWriteOnly();
       textureStore(next, cb, vec4(w, 0, 0, 0)).toWriteOnly();
+      if (this.wallWater) {
+        textureStore(this.wallWater, cb, vec4(0)).toWriteOnly();
+        textureStore(this.wallWaterNext!, cb, vec4(0)).toWriteOnly();
+      }
     })().compute(bd[0] * bd[1] * bd[2]).setName('core/wood-reset');
   }
 
@@ -1333,6 +1366,7 @@ export class FlameSolver {
       const neighbourHeat = float(0).toVar();
       const faces = float(0).toVar();
       const laplacian = float(0).toVar();
+      const waterAbove = float(0).toVar(), runsDown = float(0).toVar();
       for (const axis of [0, 1, 2] as const) for (const dir of [1, -1] as const) {
         const n = this.neighbour(c, axis, dir, dims);
         const fluid = n.outside.not().and(this.solidAt(this.pressure[0], n.coord).lessThan(0.5));
@@ -1345,13 +1379,17 @@ export class FlameSolver {
           woodNeighbour = woodNeighbour.and(solidNeighbour);
         }
         laplacian.addAssign(select(woodNeighbour, this.load(texture, nb.coord).y.sub(theta), float(0)));
+        if (this.wallWater && axis === 1) {
+          if (dir === 1) waterAbove.assign(select(woodNeighbour, this.load(this.wallWater, nb.coord).x, float(0)));
+          else runsDown.assign(select(woodNeighbour, float(1), float(0)));
+        }
       }
 
       // heatWood: drive toward 1 above the ignition gate, bellows stoke, conduction, quench.
       // C171.3: water left on the log holds the heating back and cools (wetness m).
       const wood = prev.x;
       const p = this.worldOf(this.uvwOf(c, dims));
-      const wet = this.wetness ? wetNearest(this.wetness.map, this.wetness.wetness, p, this.woodReserve?.wetLogs) : float(0);
+      const wet = this.wetness ? wetNearest(this.wetness.map, this.wetness.wetness, p, this.woodReserve?.wetLogs) : this.wallWater ? this.load(this.wallWater, cb).x.toVar() : float(0);
       // C176.3: mirror of solidFuel.ts bellowsStoke() on hot exposed embers with reserve.
       const bellowsDist = p.sub(this.bellowsPosRadius.xyz).length();
       const bellowsFalloff = float(1).sub(smoothstep(this.bellowsPosRadius.w, this.bellowsPosRadius.w.add(this.bellowsState.x.max(1e-6)), bellowsDist));
@@ -1372,10 +1410,12 @@ export class FlameSolver {
       ).toVar();
       const h = this.uniforms.h;
       heated.addAssign(k.conduction.max(0).mul(dt).div(h.mul(h)).min(CONDUCTION_DIFFUSION_CAP).mul(laplacian));
+      const jet = float(0).toVar();
       for (const slot of this.brushSlots) {
         const [meta, , , , rates] = slot.v;
         const isQuench = meta.z.greaterThan(0.5).and(meta.x.greaterThan(1.5)).and(meta.x.lessThan(2.5));
         const w = select(isQuench, this.brushWeight(slot, p), float(0));
+        if (this.wallWater) jet.addAssign(rates.z.mul(w));
         heated.mulAssign(exp(rates.z.mul(w).mul(dt).negate()));
       }
       const thetaOut = heated.clamp(0, 1);
@@ -1399,6 +1439,14 @@ export class FlameSolver {
         out = select(initWood.and(solidHere.not()), latent, out);
       }
       textureStore(this.woodNext!, cb, out).toWriteOnly();
+      if (this.wallWater) {
+        // C203 (soakWood): wetted through open faces, running down from wood to wood, boiled off by hot gas.
+        const hot = smoothstep(k.ignitionHeat, k.ignitionHeat.add(k.ignitionWidth), neighbourHeat);
+        const run = k.soakRun.mul(dt).min(1);
+        const kept = wet.mul(float(1).sub(runsDown.mul(run))).add(waterAbove.mul(run)).add(select(faces.greaterThan(0), k.soakRate.mul(jet).mul(dt), float(0)));
+        const water = kept.mul(exp(k.soakDry.add(k.soakBoil.mul(hot)).mul(dt).negate())).clamp(0, 1);
+        textureStore(this.wallWaterNext!, cb, vec4(select(isWood, water, float(0)), 0, 0, 0)).toWriteOnly();
+      }
     })().compute(bd[0] * bd[1] * bd[2]).setName('core/pyrolysis');
   }
 
@@ -1521,6 +1569,27 @@ export class FlameSolver {
     })().compute(MAX_COLLAPSE_GROUPS).setName('core/collapse');
   }
 
+  /** tallyWood: one texel per z slice of the box, then the state of each group. */
+  private tallyPass(row: THREE.Storage3DTexture): Node {
+    const { texture, offset, dims: bd, init } = this.woodField!;
+    const { groups } = this.collapseData!;
+    return Fn(() => {
+      const i = int(instanceIndex), out = vec4(0).toVar();
+      If(i.lessThan(int(bd[2])), () => {
+        loop({ start: int(0), end: int(bd[1]), type: 'int', name: 'y' }, ({ y }: { y: Node }) => {
+          loop({ start: int(0), end: int(bd[0]), type: 'int', name: 'x' }, ({ x }: { x: Node }) => {
+            const cell = ivec3(x, y, i), wood = this.load(texture, cell);
+            const standing = this.load(init, cell).r.greaterThan(0.5).and(this.load(this.pressure[0].solid, cell.add(ivec3(offset[0], offset[1], offset[2]))).r.greaterThan(0.5));
+            const house = this.groupIndex(this.load(groups, cell).b).lessThan(0.5);
+            const burns = select(standing.and(wood.z.greaterThan(TALLY_BURNING)), float(1), float(0));
+            out.addAssign(vec4(select(standing.and(house), wood.x.mul(float(1).sub(wood.w)), float(0)), burns, burns.mul(float(x)), burns.mul(float(y))));
+          });
+        });
+      }).Else(() => { out.assign(this.load(this.collapseData!.stateA, ivec3(i.sub(int(bd[2])), int(0), int(0)))); });
+      textureStore(row, ivec3(i, int(0), int(0)), out).toWriteOnly();
+    })().compute(bd[2] + MAX_COLLAPSE_GROUPS).setName('core/wood-tally');
+  }
+
   private stateCopyPass(): Node {
     const { stateA, stateB } = this.collapseData!;
     return Fn(() => {
@@ -1564,6 +1633,7 @@ export class FlameSolver {
     return Fn(() => {
       const cb = this.cell(bd);
       textureStore(texture, cb, this.load(next, cb)).toWriteOnly();
+      if (this.wallWater) textureStore(this.wallWater, cb, this.load(this.wallWaterNext!, cb)).toWriteOnly();
     })().compute(bd[0] * bd[1] * bd[2]).setName('core/wood-copy');
   }
 

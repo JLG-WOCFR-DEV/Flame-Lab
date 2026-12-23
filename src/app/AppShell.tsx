@@ -16,6 +16,7 @@ import { StudioAudioControl } from './audio/StudioAudioControl.tsx';
 import { PreparationPreview } from './PreparationPreview.tsx';
 import { PaddlePanel } from './PaddlePanel.tsx';
 import { WetFireNotice } from './WetFireNotice.tsx';
+import { RescuePanel } from './RescuePanel.tsx';
 import { FieldLegend, FieldViews } from './FieldViews.tsx';
 import { PyroPanel, useActionKey } from './PyroPanel.tsx';
 import { WIDE_FLOOR_STEP, WorkshopPanel, workshopFloor } from './WorkshopPanel.tsx';
@@ -191,7 +192,7 @@ export function AppShell() {
       {phase === 'error' ? <><strong>Le studio n’a pas pu démarrer</strong><p>{error}</p><button type="button" className="surface" onClick={retry}>Réessayer</button>
         {profile !== 'approx' && <button type="button" className="surface" onClick={() => selectProfile('approx')}>Lancer en mode Basique (approximé)</button>}</> : !ready ? <><span className="preparation-mark" aria-hidden="true" /><span>{phase === 'warming' ? 'Préparation de la recette…' : 'Préparation du studio…'}</span><small>Aperçu visuel · la scène arrive</small></> : <span className="sr-only">{preset.label}, scène prête.</span>}
     </div>
-    {hud.suggestedTier && ready && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
+    {hud.suggestedTier && ready && core?.rescue?.phase !== 'running' && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
     <div className="studio-bottom" ref={bottomRef} data-spectacle={Boolean(spectacleCue) || undefined}>
       <p id="viewport-help" className={`tool-help${toolHint && tool !== 'none' && !grimoireOpen && !movingPaddle ? ' tool-help--hint' : ''}`}>{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
       <p className="spectacle-status" role="status" aria-atomic="true">{spectacleCue && `${paused ? 'En pause · ' : ''}${spectacleCue}`}</p>
@@ -201,6 +202,7 @@ export function AppShell() {
       {presetId === 'explosion' && ready && <button type="button" className="detonate-cta" aria-keyshortcuts="X" disabled={capabilities.pyro.state === 'unavailable'} title={capabilities.pyro.reason} onClick={detonate}>Détoner <kbd>X</kbd></button>}
       {ready && core?.logFeed && <button type="button" className="detonate-cta" aria-keyshortcuts="B" disabled={!canAddLog} title={capabilities.buches.reason} onClick={addLog}>{relight ? 'Rallumer le feu' : 'Ajouter une bûche'} <kbd>B</kbd></button>}
       {candle && <button type="button" className="detonate-cta" aria-keyshortcuts="B" onClick={toggleCandle}>{candle.lit ? 'Souffler la bougie' : 'Rallumer la bougie'} <kbd>B</kbd></button>}
+      {ready && core?.canRescue && <RescuePanel key={`${presetId}-${tier}`} coreRef={coreRef} shortcutsEnabled={shortcutsEnabled} onStart={() => { selectTool('eau'); }} />}
       {ready && typeof core?.paperSheets === 'number' && <button type="button" className="detonate-cta" disabled={capabilities.papier.state === 'unavailable'} title={capabilities.papier.reason} onClick={() => { if (capabilities.papier.state === 'unavailable') { if (capabilities.papier.reason) setToolNotice(capabilities.papier.reason); return; } coreRef.current?.throwPaper?.(); }}>Jeter une feuille</button>}
       <div className="bottom-row" data-framing-anchor>
         <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson} spectacle={spectacle}

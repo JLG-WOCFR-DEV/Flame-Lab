@@ -8,6 +8,7 @@ import type { DomainSteps, GridSpec, GridTier } from '../sim/gridSpec.ts';
 import type { FlameBrush, Vec3 } from '../sim/emitters.ts';
 import type { FlamePreset, PresetId } from '../presets.ts';
 import type { FoyerMode } from '../foyer.ts';
+import type { RescueView } from '../rescue.ts';
 import type { ShowPosition } from '../show/session.ts';
 import type { FlameRenderParams } from '../render/flameShading.ts';
 import type { CombustionParams } from '../sim/combustion.ts';
@@ -311,6 +312,11 @@ export interface FlameEngine {
   readonly candle?: { readonly lit: boolean } | null;
   blowCandle?(): boolean;
   lightCandle?(): boolean;
+  /** C203 (TSL engine): a house on screen that can be saved, the rescue under way (null: none), its start, and one count of the house (outside the frame loop). */
+  readonly canRescue?: boolean;
+  readonly rescue?: RescueView | null;
+  startRescue?(): boolean;
+  countRescue?(): Promise<void>;
   /** C178 (TSL engine): whether the smoke is sculpted (render/smokeLook.ts), and the hot switch. */
   readonly smokeLook?: boolean;
   setSmokeLook?(choice: boolean | null): void;

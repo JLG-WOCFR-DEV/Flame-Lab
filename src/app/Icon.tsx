@@ -1,6 +1,6 @@
 import type { ToolId } from '../core/tools.ts';
 
-export type IconName = ToolId | 'grimoire' | 'paddle' | 'sliders' | 'close' | 'more' | 'reset' | 'flame' | 'share' | 'photo' | 'undo' | 'redo' | 'layers' | 'play' | 'pause' | 'step' | 'gauge' | 'export' | 'pyro' | 'moon' | 'workshop' | 'orbit' | 'cinema' | 'eye' | 'spectacle' | 'replay';
+export type IconName = ToolId | 'grimoire' | 'paddle' | 'sliders' | 'close' | 'more' | 'reset' | 'flame' | 'share' | 'photo' | 'undo' | 'redo' | 'layers' | 'play' | 'pause' | 'step' | 'gauge' | 'export' | 'pyro' | 'moon' | 'workshop' | 'orbit' | 'cinema' | 'eye' | 'spectacle' | 'replay' | 'house';
 const paths: Record<IconName, string> = {
   none: 'M12 3a9 9 0 1 0 9 9M12 3v5m0-5 4 3M8 12a4 4 0 1 0 4-4',
   lance: 'm3 16 5-5 5 5-5 5zm6-6 3-3m2 6 3-3m-3-7c4 0 2 4 6 4-3 1-1 5-5 5',
@@ -24,6 +24,7 @@ const paths: Record<IconName, string> = {
   replay: 'M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5M10.5 9.5v5l4-2.5Z',
   // Frame corners: hide the interface around the picture.
   cinema: 'M4 9V5h4m8 0h4v4m0 6v4h-4M8 19H4v-4',
+  house: 'M4 11.5 12 4l8 7.5M6 10v10h12V10M10 20v-5h4v5',
   eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z',
   orbit: 'M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6ZM3 12c0-2.5 4-4.5 9-4.5s9 2 9 4.5-4 4.5-9 4.5c-2 0-3.8-.3-5.3-.9M6 18.5l.7-2.4-2.4-.6',
   workshop: 'M6 7h9l3 3v10H6ZM9 7V4h4v3m5 3-3 3H6m3 3h6',

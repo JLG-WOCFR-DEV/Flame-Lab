@@ -6,10 +6,11 @@ type Vec3 = readonly [number, number, number];
 /**
  * C169.4: hearths framed at entry from their envelope, the wood and its visible
  * flames. Visible tongues of Bois measured at 0.64 m (median, c169-cadrage);
- * 0.8 m keeps the tall ones in view. Other recipes keep their camera.
+ * 0.8 m keeps the tall ones in view. C203: the house too, whole on a phone. Other recipes keep their camera.
  */
 const ENVELOPES: Partial<Record<PresetId, { flameTop: number }>> = {
   bois: { flameTop: 0.8 },
+  cabane: { flameTop: 1.35 },
 };
 
 /** Wood width aimed for, as a fraction of the canvas: 42–55 % on a wide screen, 70–88 % in portrait. */

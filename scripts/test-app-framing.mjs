@@ -13,9 +13,9 @@ const direction = (pose) => {
   const d = pose.position.map((v, i) => v - pose.target[i]); const n = Math.hypot(...d); return d.map((v) => v / n);
 };
 
-// Only Bois has an envelope; first-person and woodless recipes keep their camera.
-assert.equal(hasEntryFraming('bois'), true);
-for (const preset of PRESETS) if (preset.id !== 'bois') assert.equal(entryCamera(preset.id, preset.camera, { width: 1440, height: 900, top: 0, bottom: 784, offset: 0.064 }), null, preset.id);
+// Bois and Cabane have an envelope; first-person and woodless recipes keep their camera.
+for (const id of ['bois', 'cabane']) assert.equal(hasEntryFraming(id), true);
+for (const preset of PRESETS) if (!hasEntryFraming(preset.id)) assert.equal(entryCamera(preset.id, preset.camera, { width: 1440, height: 900, top: 0, bottom: 784, offset: 0.064 }), null, preset.id);
 
 const areas = {
   bureau: { width: 1440, height: 900, top: 0, bottom: 784, offset: 0.064 },
@@ -44,6 +44,13 @@ for (const [name, area] of Object.entries(areas)) {
 // A wide screen is bound by the flames, a portrait screen reaches the aimed width.
 const portrait = extent(entryCamera('bois', bois.camera, areas.mobile), areas.mobile, wood);
 assert.ok(Math.abs(portrait.right - portrait.left - ENTRY_WOOD_WIDTH.portrait) < 0.01);
+// C203: the whole house stays on screen, chimney of flames included, on every screen.
+{ const { camera } = PRESETS.find((p) => p.id === 'cabane'), house = woodPoints('cabane');
+  for (const [name, area] of Object.entries(areas)) {
+    const pose = entryCamera('cabane', camera, area); assert.ok(pose, `cabane ${name}`);
+    const seen = extent(pose, area, [...house, [0, 1.35, 0]]);
+    assert.ok(seen.left >= 0 && seen.right <= 1 && seen.top >= area.top / area.height && seen.bottom <= area.bottom / area.height, `cabane ${name} : ${JSON.stringify(seen)}`);
+  } }
 // The result does not depend on the starting distance, only on its direction.
 const farther = { ...bois.camera, position: bois.camera.position.map((v, i) => bois.camera.target[i] + 2 * (v - bois.camera.target[i])) };
 const a = entryCamera('bois', bois.camera, areas.bureau), b = entryCamera('bois', farther, areas.bureau);

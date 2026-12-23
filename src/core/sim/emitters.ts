@@ -238,6 +238,9 @@ export class WetFuel {
     this.steam[index] = { x, y, z, height, born: time, phase: this.births * 2.39996 };
   }
 
+  /** C203: a puff where water lands on something hot that is not a source of the recipe. */
+  steamAt(id: string, p: Vec3, height: number, time: number): void { this.emitSteam(id, p[0], p[1], p[2], height, time); }
+
   readonly bed = new Uint8Array(BED_SIZE ** 2).fill(255);
   private readonly doses = new Float32Array(BED_SIZE ** 2);
   revision = 0;

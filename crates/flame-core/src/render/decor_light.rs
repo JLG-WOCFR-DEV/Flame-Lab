@@ -16,7 +16,7 @@ pub fn reference_gain(id: &str) -> f32 {
         "bougie" | "fumee" => 10.,
         "torche" => 30.,
         "lance" | "festival" => 1.5,
-        "cabane" => 28.,
+        "cabane" => 60.,
         "couloir" => crate::scene::catalogue::catalogue().corridor.lighting.gain,
         "arene" => 100.,
         _ => 1.,

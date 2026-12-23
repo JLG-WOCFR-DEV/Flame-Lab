@@ -9,14 +9,17 @@ import type { WindGust } from './sim/windGust.ts';
  */
 import * as THREE from 'three/webgpu';
 import {
-  attribute, cameraPosition, cos, cross, float, floor, ivec3, materialColor, mix, modelWorldMatrix, modelWorldMatrixInverse, normalWorld, positionGeometry, positionWorld,
-  select, sin, smoothstep, texture3D, varying, vec3, vec4,
+  attribute, cameraPosition, float, floor, ivec3, materialColor, mix, modelWorldMatrix, normalWorld, positionGeometry, positionWorld,
+  select, smoothstep, texture3D, varying, vec3, vec4,
 } from 'three/tsl';
 import { createPaddleHeat } from './render/heatedMetal.ts';
 import { createCoalBed } from './render/coalBed.ts';
 import { HearthLook, hasHearthLook, type WoodLook } from './render/hearthLook.ts';
+import { CabinLook, hasCabinLook } from './render/cabinLook.ts';
 import { CandleLook } from './render/candleLook.ts';
 import { CANDLE_WICK, CandleWick, SMOULDER } from './candle.ts';
+import { CabinRescue, RESCUE, type RescueView } from './rescue.ts';
+import { initialTally, readTallyRow } from './sim/woodTally.ts';
 import { PaddleRunoff } from './paddleRunoff.ts';
 import { createRunoffMesh, createFireSteam, createWaterSpray, SPRAY_ROSE_HEIGHT } from './render/waterSpray.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -41,7 +44,8 @@ import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
 import { type FoyerMode } from './foyer.ts';
 import { FoyerSession, type LogWetnessBinding, type WetnessState } from './foyerSession.ts';
 import { wetAt } from './render/woodWetnessNode.ts';
-import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
+import { buildCollapseLayout, type CollapseLayout } from './sim/collapse.ts';
+import { applyFall, type LogFall } from './render/collapseMotion.ts';
 import { DEFAULT_DECOR_LIGHT, DEFAULT_HEAT_HAZE, getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
 import { ScenePaddle, type MetalShape, type PaddlePose } from './ScenePaddle.ts';
 import { BUCHE, type PropModel } from './props/buche.ts';
@@ -177,7 +181,7 @@ export class FlameCore implements FlameEngine {
   private drawnPour?: { plan: PourPlan; lanes: PourLanes };
   /** C126: reduced motion at the last rendered image; the haze is motion and stays off under it. */
   private hazeStill = false;
-  private readonly keyLight = new THREE.DirectionalLight(0xfff1e0, 0.35);
+  private readonly keyLight = new THREE.DirectionalLight(KEY_LIGHT, 0.35);
   private readonly hemisphereLight = new THREE.HemisphereLight(0x8899aa, 0x1a1410, 0.25);
   /** C66: first-person view and carried tool, only for recipes with `firstPerson`. */
   private view: FirstPersonView | null = null;
@@ -227,6 +231,12 @@ export class FlameCore implements FlameEngine {
   private coalBed?: ReturnType<typeof createCoalBed>;
   /** C187: logs, coals and stones of the hearths whose logs burn on their own wood; `?bois=c171` leaves it out. */
   private hearth?: HearthLook;
+  /** C203: the logs of the cabin; `?bois=c171` leaves it out. */
+  private cabin?: CabinLook;
+  /** C203: the house to save, and the rescue under way. */
+  private house: { readonly layout: CollapseLayout; readonly whole: number } | null = null;
+  private rescueRun: CabinRescue | null = null;
+  private rescueCount = Number.NEGATIVE_INFINITY;
   private woodLook: WoodLook = 'c187';
   /** C202: the wick and the drawing of a recipe with a candle. */
   private wick?: CandleWick;
@@ -543,6 +553,8 @@ export class FlameCore implements FlameEngine {
     this.coalBed?.dispose();
     this.hearth?.dispose();
     this.hearth = undefined;
+    this.cabin?.dispose();
+    this.cabin = undefined;
     this.candleLook?.dispose();
     this.candleLook = undefined;
     this.surfacePicker?.dispose();
@@ -907,6 +919,7 @@ export class FlameCore implements FlameEngine {
     this.foyerSession?.reset(this.preset);
     this.hearth?.reset();
     this.wick?.reset();
+    this.rescueRun = null;
     this.smoulder(false);
     if (added > 0) this.solver.removeAddedLogs(this.occupancyWith(0), this.preset.props.length);
     this.placeAddedLogs();
@@ -1497,6 +1510,33 @@ export class FlameCore implements FlameEngine {
     this.wetFuel?.dry();
     return true;
   }
+
+  /** C203: the rescue of the house on screen (null: none under way), and whether this recipe has one. */
+  get rescue(): RescueView | null { return this.rescueRun?.view ?? null; }
+  get canRescue(): boolean { return Boolean(this.house); }
+
+  /** C203: the fire starts again and the firebrands come. False without a house to save. */
+  startRescue(): boolean {
+    if (this.disposed || this.warming || this.exportRun || !this.house || !this.preset.rescue) return false;
+    this.resetSimulation();
+    this.rescueRun = new CabinRescue(this.preset.rescue);
+    this.rescueCount = Number.NEGATIVE_INFINITY;
+    return true;
+  }
+
+  /**
+   * C203: one count of the house, asked for by the page, never by a frame. At most one per
+   * RESCUE.every simulated seconds; the answer of a rescue that is over or replaced is dropped.
+   */
+  async countRescue(): Promise<void> {
+    const run = this.rescueRun, house = this.house, solver = this.solver, time = solver.simulationTime;
+    if (!run || !house || this.disposed || this.deviceLost || run.view.phase !== 'running' || time - this.rescueCount < RESCUE.every) return;
+    this.rescueCount = time;
+    const row = await solver.readTally();
+    if (!row || run !== this.rescueRun || this.disposed) return;
+    const { min } = solver.bounds;
+    run.judge(readTallyRow(row, house.layout, house.whole, [min.x, min.y, min.z], solver.grid.cellSize), time);
+  }
   setGust(gust?: WindGust) { this.solver.gust = gust; }
   get effectiveWind() { return this.solver.effectiveWind; }
   setFlow(patch: Partial<FlowParams>): void { this.solver.setFlow(patch); }
@@ -1607,7 +1647,7 @@ export class FlameCore implements FlameEngine {
    */
   pickWater(ndcX: number, ndcY: number): WaterAim | null {
     const height = this.preset.worldHeight;
-    const radius = height * WATER_BRUSH.radius;
+    const radius = height * WATER_BRUSH.radius * (this.house ? RESCUE.water : 1);
     const raycaster = (this.pickRaycaster ??= new THREE.Raycaster());
     raycaster.setFromCamera((this.pickNdc ??= new THREE.Vector2()).set(ndcX, ndcY), this.camera);
     const { origin, direction } = raycaster.ray;
@@ -1695,9 +1735,12 @@ export class FlameCore implements FlameEngine {
     this.coalBed?.dispose();
     this.hearth?.dispose();
     this.hearth = undefined;
+    this.cabin?.dispose();
+    this.cabin = undefined;
     this.candleLook?.dispose();
     this.candleLook = undefined;
     this.keptCombustion = undefined;
+    this.rescueRun = null;
     this.wick = preset.candle ? new CandleWick(preset.brushes, preset.worldHeight) : undefined;
     // C170.1: a rebuilt scene invalidates every earlier aim.
     this.surfacePicker?.dispose();
@@ -1720,9 +1763,10 @@ export class FlameCore implements FlameEngine {
       ? woodBoxOf(grid.dims, rasterizeCombustible(grid, [0, 0, 0], preset.solids), preset.reserveLogs?.map((log) => rasterizeSolids(grid, [0, 0, 0], [log])))
       : null;
     const collapse = layout && preset.collapse ? { layout, groups: preset.collapse } : null;
+    this.house = layout && preset.rescue ? { layout, whole: initialTally(layout, { ...DEFAULT_SOLID_FUEL, ...preset.solidFuel }.woodLoad) } : null;
     // C171.3: one wetness grid per C55 log of a combustible recipe (none in the catalogue).
     const wetness = this.foyerSession?.configureForBuild(preset, Boolean(woodBox));
-    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, woodVapour: preset.solidFuel?.vapourSpread, collapse, movingObstacle: paddleEnabled, wetness,
+    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, woodVapour: preset.solidFuel?.vapourSpread, wallWater: Boolean(preset.solidFuel?.soakRate), collapse, movingObstacle: paddleEnabled, wetness,
       emptyPressureDomain: preset.id === 'brasier' && this.tier === 'M' });
     this.solver.setEmptyPressureEnabled(this.renderProfileId === 'detailed' || this.renderProfileId === 'ultra');
     if (paddleEnabled) {
@@ -1804,6 +1848,7 @@ export class FlameCore implements FlameEngine {
     // C66 scene lights per recipe (guarded: CPU harnesses build a core without the constructor).
     if (this.hemisphereLight) this.hemisphereLight.intensity = preset.sceneLight?.hemisphere ?? 0.25;
     this.keyLight.intensity = preset.sceneLight?.key ?? 0.35;
+    this.keyLight.color.setHex(preset.sceneLight?.keyColor ?? KEY_LIGHT);
     // C66: first-person recipes own the camera; orbit controls are idle there.
     const wasFirstPerson = Boolean(this.view);
     this.view = null;
@@ -1841,6 +1886,7 @@ export class FlameCore implements FlameEngine {
   /** C171.1/C185a: the recipe brushes of this step (the preset's own array without priming). */
   private get recipeBrushes(): readonly FlameBrush[] {
     if (this.wick) return this.wick.brushes;
+    if (this.rescueRun) return this.rescueRun.source(this.preset.brushes);
     return this.foyerSession ? this.foyerSession.recipeBrushes(this.preset) : this.preset.brushes;
   }
 
@@ -1896,7 +1942,7 @@ export class FlameCore implements FlameEngine {
     input.tool = aim?.tool ?? 'none';
     input.radiusScale = playback ? undefined : this.toolRadiusScales?.[input.tool];
     // C171.3b: on a log with a water trace, the water cools only around its impact.
-    input.waterQuench = this.foyerSession?.waterQuenchScale;
+    input.waterQuench = this.house ? RESCUE.water : this.foyerSession?.waterQuenchScale;
     input.active = aim?.active ?? false;
     input.point = aim?.point ?? IDLE_POINT;
     input.cameraForward = aim?.cameraForward ?? IDLE_FORWARD;
@@ -1914,7 +1960,9 @@ export class FlameCore implements FlameEngine {
     // C66: then the carried tool (pilot, jet), only in first-person recipes.
     const carried = this.advanceCarried(dt, MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length);
     // Pyrotechnics (detonation, powders) and later CPU effects take the room the score, spells and carried tool leave.
-    const fx = this.advanceEffects(dt, MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length);
+    let fx = this.advanceEffects(dt, MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length);
+    // C203: the firebrands, with the water of the step before.
+    if (this.rescueRun) fx = [...this.rescueRun.step(dt, this.solver.simulationTime, this.sessionBrushes, input.active && input.tool === 'eau'), ...fx].slice(0, MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length - 1);
     input.room = MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length - fx.length;
     // Remember the old count before the borrowed session buffer is overwritten:
     // the last release step must remove stale tool slots from the solver too.
@@ -1937,7 +1985,7 @@ export class FlameCore implements FlameEngine {
     this.sessionBrushes = brushes;
     const runoff = this.runoff;
     if (runoff && this.scenePaddle) runoff.step(this.scenePaddle.body, brushes.find(b => b.id === 'outil-eau'), dt, input.domainHeight);
-    if (!primed && !this.wick && !runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && fx.length === 0 && previousCount === 0) return;
+    if (!primed && !this.wick && !this.rescueRun && !runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && fx.length === 0 && previousCount === 0) return;
     let transient = brushes;
     if (show.length > 0 || spells.length > 0 || carried.length > 0 || fx.length > 0) {
       // Light and activity read toolBrushes: the score and the spells count as transient brushes.
@@ -1964,6 +2012,11 @@ export class FlameCore implements FlameEngine {
     const combined = this.stepBrushes;
     let count = 0;
     if (!this.wetFuel && brushes.some(b => b.kind === 'quench')) this.wetFuel = new WetFuel();
+    // C203: water on a house that burns turns to steam where it lands.
+    if (this.rescueRun && this.rescueRun.fire > 0) {
+      const water = brushes.find((b) => b.id === 'outil-eau' && b.enabled);
+      if (water) this.wetFuel?.steamAt('cabane', water.a, this.preset.worldHeight * 0.4, this.solver.simulationTime);
+    }
     const reachingFire = runoff?.intercepted ? NO_BRUSHES : brushes;
     const water = runoff?.impacts.length ? [...reachingFire, ...runoff.impacts] : reachingFire;
     for (const source of this.recipeBrushes) {
@@ -2114,6 +2167,11 @@ export class FlameCore implements FlameEngine {
       this.candleLook = new CandleLook(preset.candle, preset.solids[0].a, this.volume, this.solver.noise);
       this.candleLook.gain.value = this.fireModel === 'field' ? this.fireField?.intensity ?? 0 : 0;
       this.scene.add(this.candleLook.group);
+      return;
+    }
+    if (field && view && hasCabinLook(preset) && this.woodLook === 'c187') {
+      this.cabin = new CabinLook(preset, this.solver);
+      this.scene.add(this.cabin.group);
       return;
     }
     for (const [piece, prop] of preset.props.entries()) {
@@ -2323,9 +2381,11 @@ export class FlameCore implements FlameEngine {
     const held = (this.toolInput?.active === true && (this.toolInput.tool === 'lance' || this.toolInput.tool === 'gaz'))
       || this.carried?.state.firing === true;
     this.metrics.activity.fire = Number.isFinite(fire) ? fire : 0;
+    // C203: during a rescue the counts tell how much burns, not the brush that started it.
+    if (this.rescueRun) this.metrics.activity.fire = Math.max(this.rescueRun.fire, rest > 0 ? 0.35 * burning / rest : 0);
     this.metrics.activity.jet = held ? 1 : 0;
     // Share of the recipe's own fuel that water has put out (0 dry, 1 drowned).
-    const soaked = rest > 0 ? 1 - burning / rest : 0;
+    const soaked = rest > 0 && !this.rescueRun ? 1 - burning / rest : 0;
     this.metrics.activity.soaked = Number.isFinite(soaked) ? Math.max(0, Math.min(1, soaked)) : 0;
     const fx = this.metrics.fx;
     if (fx) {
@@ -2531,13 +2591,6 @@ function modelGeometry(model: PropModel): THREE.BufferGeometry {
   return geometry;
 }
 
-/** C53: how a log takes part in a collapse group. */
-interface LogFall {
-  readonly kind: 'member' | 'debris';
-  readonly index: number;
-  readonly group: CollapseGroup;
-}
-
 /**
  * C171.4: the surface of a burning C55 log, from its wood field only (no CPU
  * work per frame). Continuous states, several at once on one log:
@@ -2585,6 +2638,9 @@ const LOG_STATES = {
   scorch: [0.1, 0.4], black: [0.2, 0.85], reserve: [0.2, 0.7],
   browned: [0.14, 0.065, 0.028], charcoal: [0.028, 0.025, 0.024], ash: [0.25, 0.24, 0.225],
 } as const;
+
+/** Colour of the key light of a recipe that names none. */
+const KEY_LIGHT = 0xfff1e0;
 
 /** C171.4: fixed steps of preheat per displayed frame (one simulated second). */
 const PREHEAT_STEPS_PER_FRAME = 60;
@@ -2674,25 +2730,7 @@ function createLogMaterial(
   material.alphaTest = 0.5;
   if (!fall) return material;
 
-  // Fall (collapse.ts fallProgress): quadratic rotation around the pivot axis plus a drop.
-  const state = texture3D(view.state).load(ivec3(fall.index, 0, 0)).level(float(0));
-  const fallen = state.x.greaterThan(0.5);
-  const t = view.time.sub(state.y).div(COLLAPSE_FALL_SECONDS).clamp(0, 1);
-  const done = fallen.and(t.greaterThanEqual(1));
-  if (fall.kind === 'debris') {
-    material.positionNode = select(done, positionGeometry, vec3(0));
-    return material;
-  }
-  const { pivot, axis, angle, drop } = fall.group;
-  const length = Math.hypot(...axis) || 1;
-  const k = vec3(axis[0] / length, axis[1] / length, axis[2] / length);
-  const progress = t.mul(t);
-  const theta = progress.mul(angle);
-  const v = restWorld.sub(vec3(...pivot));
-  const rotated = v.mul(cos(theta)).add(cross(k, v).mul(sin(theta))).add(k.mul(k.dot(v)).mul(float(1).sub(cos(theta))))
-    .add(vec3(...pivot)).sub(vec3(0, progress.mul(drop), 0));
-  const moved = modelWorldMatrixInverse.mul(vec4(select(fallen, rotated, restWorld), 1)).xyz;
-  material.positionNode = select(done, vec3(0), moved);
+  applyFall(material, view, fall);
   return material;
 }
 

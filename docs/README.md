@@ -201,6 +201,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C203](refonte/journal/C203.md) — cabane à sauver : rondins et clairière, brandons, arrosoir, murs qui gardent l’eau, jauge comptée par la carte graphique.
 - [C207](refonte/journal/C207.md) — bougie qui fond : bord, bassin et coulures calculés, mèche qui porte la flamme, lumière diffusée dans la cire, fin et bougie neuve.
 - [C208](refonte/journal/C208.md) — lumière de la bougie sur une table habitée : ombres douces calculées depuis la flamme simulée, souffle léger qui les fait danser.
+- [C209](refonte/journal/C209.md) — effondrement de la cabane : rondins brisés en morceaux, gerbe de braises, cendre, choc sourd, chute de la charpente en fin de partie.
 - [C206](refonte/journal/C206.md) — première visite : programmes graphiques compilés en parallèle et une seule fois ; guide des premiers pas (souffler, bûche, arroser).
 - [C172](refonte/journal/C172.md) — les bûches dans la clairière en scène d’accueil : ce que chaque adresse ouvre, choix gardé, temps d’ouverture.
 - [C205](refonte/journal/C205.md) — flamme 2D : noms des curseurs lisibles de nouveau, calcul GPU réduit de plus d’un tiers à simulation égale.

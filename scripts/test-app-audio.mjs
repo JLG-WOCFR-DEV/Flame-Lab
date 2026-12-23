@@ -105,7 +105,7 @@ muted.sample({ simulationTime: 1, activity: { fire: 2, jet: 1 } }, 0); muted.tic
 assert.equal(mutedCreations, 0); muted.dispose();
 
 // Effect sounds: bounded synthesis, counted from the core's growing counters.
-for (const kind of ['blast', 'backdraft', 'ignite', 'powder']) {
+for (const kind of ['blast', 'backdraft', 'ignite', 'powder', 'crash']) {
   const data = synthFx(kind, 8000);
   assert.equal(data.length, Math.ceil(8000 * FX_SECONDS[kind]));
   assert.ok(data.every((v) => Number.isFinite(v) && Math.abs(v) <= 1), kind);
@@ -117,6 +117,7 @@ assert.deepEqual(fxEvents(zero, { ...zero, blasts: 1 }), ['blast']);
 assert.deepEqual(fxEvents(zero, { ...zero, blasts: 1, backdrafts: 1 }), ['backdraft'], 'a backdraft replaces its own blast');
 assert.deepEqual(fxEvents(zero, { blasts: 3, backdrafts: 0, ignitions: 1, powders: 1 }), ['blast', 'blast', 'blast', 'ignite']);
 assert.deepEqual(fxEvents(zero, { ...zero, logs: 1 }), ['log'], 'C176.2: a log landing');
+assert.deepEqual(fxEvents({ ...zero, falls: 1 }, { ...zero, falls: 3 }), ['crash', 'crash'], 'C209: parts of the cabin landing');
 assert.equal(fxEvents(zero, { ...zero, blasts: 99 }).length, MAX_FX_VOICES);
 assert.deepEqual(fxEvents({ ...zero, blasts: 5 }, zero), [], 'never negative');
 assert.deepEqual(fxLevels(undefined), { trail: 0, steam: 0 });

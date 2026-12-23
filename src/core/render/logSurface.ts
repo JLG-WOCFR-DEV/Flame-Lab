@@ -16,7 +16,7 @@
 import * as THREE from 'three/webgpu';
 import {
   atan, attribute, cameraPosition, cross, dFdx, dFdy, faceDirection, float, floor, fwidth, ivec3, mix, modelWorldMatrix, normalViewGeometry, normalWorldGeometry,
-  positionGeometry, positionView, positionWorld, select, sin, smoothstep, texture, texture3D, varying, vec2, vec3, vec4,
+  positionGeometry, positionView, positionWorld, select, sin, smoothstep, texture, texture3D, varying, vec2, vec3, vec4, cameraViewMatrix,
 } from 'three/tsl';
 import type { LogFrame } from '../sim/woodWetness.ts';
 
@@ -55,6 +55,13 @@ export interface LogSurfaceInput {
   readonly seed: number;
   /** C203: wood at or below this share of its load is gone: the log is cut there, with a ragged edge. Absent: never cut. */
   readonly erosion?: Node;
+  /** C209: a log that moves away from where its wood is read (rubbleLook.ts). */
+  readonly moved?: {
+    /** World normal once moved (varying), and share of the frozen heat still there, 0…1. */
+    readonly normal: Node; readonly heat: Node;
+    /** Heat of a fresh break, 0…1: 0 on the bark and on the sawn ends. */
+    readonly fresh: Node;
+  };
 }
 
 const color3 = (c: readonly number[]): Node => vec3(c[0], c[1], c[2]);
@@ -157,7 +164,7 @@ export function createLogSurfaceMaterial(input: LogSurfaceInput): THREE.MeshStan
   // Relief: bark, then plates, from two more reads of the tile (Mikkelsen's bump).
   const heightOf = (t: Node) => mix(t.r.mul(LOG_LOOK.barkDepth).mul(cap.oneMinus()), t.g.mul(LOG_LOOK.charDepth), black);
   const h0 = heightOf(tile), hx = heightOf(read(uv.add(dx))).sub(h0), hy = heightOf(read(uv.add(dy))).sub(h0);
-  const n: Node = normalViewGeometry, sx = dFdx(positionView), sy = dFdy(positionView);
+  const n: Node = input.moved ? cameraViewMatrix.mul(vec4(input.moved.normal, 0)).xyz.normalize().toVar() : normalViewGeometry, sx = dFdx(positionView), sy = dFdy(positionView);
   const rx = cross(sy, n), ry = cross(n, sx), det = sx.dot(rx).mul(faceDirection);
   const slope = det.sign().mul(rx.mul(hx).add(ry.mul(hy)));
   material.normalNode = det.abs().mul(n).sub(slope).normalize();
@@ -168,6 +175,7 @@ export function createLogSurfaceMaterial(input: LogSurfaceInput): THREE.MeshStan
   let heat: Node = flaming.mul(0.8).max(reserve);
   // Above hot coals charred wood keeps its embers (drawing only: the field is not fed).
   if (input.bed) heat = heat.max(input.bed(positionWorld).pow(0.7).mul(positionWorld.y.max(0).mul(-3.2).exp()).mul(smoothstep(0.3, 0.75, char)).mul(1.15).min(0.85));
+  if (input.moved) heat = heat.mul(input.moved.heat);
   // Embers breathe slowly and by zones; whole areas stay black.
   const breath = noiseAt(rest.add(vec3(0, input.time.mul(-0.012), input.time.mul(0.007))), 4.5);
   const zone = smoothstep(0.38, 0.62, cloud.mul(0.55).add(breath.mul(0.45)).add(tile.b.sub(0.5).mul(0.12)));
@@ -183,6 +191,11 @@ export function createLogSurfaceMaterial(input: LogSurfaceInput): THREE.MeshStan
 
   let shade: Node = surface, rough: Node = mix(float(0.93), float(0.82), black.mul(ash.oneMinus()));
   let glow: Node = tint.mul(strength);
+  if (input.moved) {
+    // A log that has just broken shows its red heart, splinter by splinter; it goes dark as it cools.
+    const heart = input.moved.fresh.mul(smoothstep(0.2, 0.7, char)).mul(smoothstep(0.35, 0.8, tile.b.mul(0.5).add(wobble.add(0.5).mul(0.7)))).toVar();
+    glow = glow.add(mix(vec3(1, 0.05, 0.006), vec3(1, 0.22, 0.03), heart).mul(heart).mul(0.75));
+  }
   if (input.bed) {
     // The coals light the faces turned to them; the light dies out within a hand's breadth.
     const down = smoothstep(0.45, -0.9, normal.y), near = positionWorld.y.max(0).mul(-9).exp();

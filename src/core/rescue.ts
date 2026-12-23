@@ -20,6 +20,8 @@ export interface RescueSpec {
   readonly brands: readonly Firebrand[];
   /** The recipe brush that starts the fire burns out by itself: full until `hold`, gone `fade` seconds later. */
   readonly pile: { readonly id: string; readonly hold: number; readonly fade: number };
+  /** C209: a lost house comes down: collapse groups in their order, seconds after the end. */
+  readonly ruin?: readonly { readonly group: string; readonly after: number }[];
 }
 
 export const RESCUE = {
@@ -36,7 +38,7 @@ export const RESCUE = {
   /** Seconds without a flame before the house is safe: the wood may still flare up. */
   calm: 2,
   /** Simulated seconds between two counts. */
-  every: 0.8,
+  every: 0.4,
   /** Burning cells at which the fire sounds at its loudest. */
   loud: 5000,
 } as const;
@@ -59,9 +61,10 @@ export interface RescueView {
 export class CabinRescue {
   private readonly spec: RescueSpec;
   private phase: RescuePhase = 'running';
-  private tally: WoodTally = { sound: 1, burning: 0, hottest: null, fallen: [] };
+  private tally: WoodTally = { sound: 1, burning: 0, hottest: null, fallen: [], fellAt: [] };
   private time = 0;
   private calmSince: number | null = null;
+  private lostAt: number | null = null;
   private dryCan = false;
   /** Water received by each firebrand (s of full jet). */
   private readonly wet: number[];
@@ -103,11 +106,17 @@ export class CabinRescue {
     return out;
   }
 
+  /** C209: collapse groups that nothing holds any more at `time`. */
+  ruined(time: number): readonly string[] {
+    const lost = this.lostAt;
+    return lost === null ? [] : (this.spec.ruin ?? []).filter(({ after }) => time - lost >= after).map(({ group }) => group);
+  }
+
   /** A count of the house taken at `time`. */
   judge(tally: WoodTally, time: number): void {
     if (this.phase !== 'running') return;
     this.tally = tally;
-    if (tally.fallen.some(Boolean) || tally.sound < RESCUE.ruin) { this.phase = 'lost'; return; }
+    if (tally.fallen.some(Boolean) || tally.sound < RESCUE.ruin) { this.phase = 'lost'; this.lostAt = time; return; }
     const last = Math.max(0, ...this.spec.brands.map((brand, i) => (this.wet[i] >= RESCUE.drown ? brand.at : brand.at + RESCUE.burns)));
     if (tally.burning > 0 || time < last) { this.calmSince = null; return; }
     this.calmSince ??= time;

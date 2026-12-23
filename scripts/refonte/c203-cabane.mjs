@@ -37,7 +37,7 @@ async function visitor(name, run, viewport = { width: 1280, height: 800 }) {
         // Three seconds of water, then the can fills again.
         held = point ? (held + 1) % 228 : 0; const f = c.camera.getWorldDirection(c.camera.position.clone());
         c.setToolInput({ tool: 'eau', active: Boolean(point) && held < 180, point: point ?? [0, 1, 0], cameraForward: [f.x, f.y, f.z] });
-        c.stepSimulation(); if (i % 48 === 47) await c.countRescue();
+        c.stepSimulation(); if (i % 48 === 47) await c.countHouse();
       }
       c.setToolInput({ tool: 'eau', active: false, point: [0, 1, 0], cameraForward: [0, 0, -1] });
       return c.rescue && { phase: c.rescue.phase, sound: Math.round(c.rescue.sound * 100), burning: c.rescue.burning, seconds: Math.round(c.rescue.seconds) };
@@ -73,7 +73,7 @@ const count = (tier) => visitor(`comptage ${tier}`, async (v) => {
   const out = await v.page.evaluate(async (read) => {
     const c = window.__FLAME_CORE__; c.startRescue(); for (let i = 0; i < 600; i += 1) { c.stepSimulation(); if (i % 60 === 59) await new Promise((r) => setTimeout(r)); }
     const { tallyWood, readTallyRow } = await import('/src/core/sim/woodTally.ts'), { effectiveSolid, emptyGroupStates } = await import('/src/core/sim/collapse.ts');
-    const { layout, whole } = c.house, { grid, solidFuel, bounds: { min } } = c.solver, row = await c.solver.readTally(), wood = await (0, eval)(`(${read})`)(c), states = emptyGroupStates();
+    const { layout, whole } = c.house, { grid, solidFuel, bounds: { min } } = c.solver, row = await (async () => { for (;;) { const r = await c.solver.readTally(); if (r) return r; await new Promise((f) => setTimeout(f, 20)); } })(), wood = await (0, eval)(`(${read})`)(c), states = emptyGroupStates();
     const mask = effectiveSolid(grid.dims, layout, wood, states, solidFuel.erosionThreshold), [nx, ny] = grid.dims, [ox, oy, oz] = layout.box.offset, [bx, by] = layout.box.dims;
     const mirror = tallyWood(wood, layout, states, (i) => mask[i % bx + ox + nx * (Math.floor(i / bx) % by + oy + ny * (Math.floor(i / (bx * by)) + oz))] > 0.5);
     const see = (r) => readTallyRow(r, layout, whole, [min.x, min.y, min.z], grid.cellSize); return { gpu: see(row), cpu: see(mirror) };

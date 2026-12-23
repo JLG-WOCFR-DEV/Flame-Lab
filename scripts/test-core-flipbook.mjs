@@ -761,7 +761,7 @@ test('embers seam: real embers advance once per export step, through stepSimulat
   const { embers, solver, computed } = core;
   globalThis.requestAnimationFrame = (callback) => { setImmediate(() => callback(0)); return 1; };
   globalThis.cancelAnimationFrame = () => {};
-  Object.assign(core, { running: false, paused: false, accumulator: 0, advanceTools() {} });
+  Object.assign(core, { running: false, paused: false, accumulator: 0, advanceTools() {}, advanceFalls() {} });
   core.renderer.setAnimationLoop = () => {};
   const seen = [];
   core.volume.renderExport = () => { seen.push(embers.steps); };

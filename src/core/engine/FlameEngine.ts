@@ -141,7 +141,7 @@ export interface FlameCoreMetrics {
    * (detonations, backdrafts, trail ignitions, powders) and two levels (puddles
    * burning, steam 0–1 from rain or snow on the fire).
    */
-  readonly fx?: Readonly<{ blasts: number; backdrafts: number; ignitions: number; powders: number; logs?: number; trail: number; steam: number }>;
+  readonly fx?: Readonly<{ blasts: number; backdrafts: number; ignitions: number; powders: number; logs?: number; falls?: number; trail: number; steam: number }>;
   /** C62 score position; null without a score, absent on the wasm engine. */
   readonly show?: Readonly<ShowPosition> | null;
   /** C66 carried flamethrower (live, borrowed); null outside first-person recipes, absent on wasm. */
@@ -319,7 +319,7 @@ export interface FlameEngine {
   readonly canRescue?: boolean;
   readonly rescue?: RescueView | null;
   startRescue?(): boolean;
-  countRescue?(): Promise<void>;
+  countHouse?(): Promise<void>;
   /** C178 (TSL engine): whether the smoke is sculpted (render/smokeLook.ts), and the hot switch. */
   readonly smokeLook?: boolean;
   setSmokeLook?(choice: boolean | null): void;

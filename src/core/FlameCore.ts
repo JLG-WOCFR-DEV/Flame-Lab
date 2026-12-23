@@ -39,6 +39,7 @@ import { ReactiveMeshes, TrailMesh } from './render/reactiveMeshes.ts';
 import { PaperMeshes } from './render/paperMesh.ts';
 import { PaperFire } from './sim/paperBurn.ts';
 import { FlameEmbers } from './embers/FlameEmbers.ts';
+import { planBurst } from './embers/burst.ts';
 import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createGridSpec, type GridTier } from './sim/gridSpec.ts';
 import { MAX_BRUSHES, WetFuel, brushWeight, estimateBrushPower, type FlameBrush, type SteamPuff, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
@@ -46,7 +47,8 @@ import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
 import { type FoyerMode } from './foyer.ts';
 import { FoyerSession, type LogWetnessBinding, type WetnessState } from './foyerSession.ts';
 import { wetAt } from './render/woodWetnessNode.ts';
-import { buildCollapseLayout, type CollapseLayout } from './sim/collapse.ts';
+import { buildCollapseLayout, collapsePuffs, type CollapseLayout } from './sim/collapse.ts';
+import { buildRubble, type Rubble } from './sim/rubble.ts';
 import { applyFall, type LogFall } from './render/collapseMotion.ts';
 import { DEFAULT_DECOR_LIGHT, DEFAULT_HEAT_HAZE, getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
 import { ScenePaddle, type MetalShape, type PaddlePose } from './ScenePaddle.ts';
@@ -93,7 +95,7 @@ function propModel(id: PropModelId | undefined): PropModel | undefined {
 
 type MutableMetrics = { -readonly [K in keyof FlameCoreMetrics]: FlameCoreMetrics[K] } & {
   activity: { fire: number; jet: number; soaked: number };
-  fx?: { blasts: number; backdrafts: number; ignitions: number; powders: number; logs: number; trail: number; steam: number };
+  fx?: { blasts: number; backdrafts: number; ignitions: number; powders: number; logs: number; falls: number; trail: number; steam: number };
   show?: ShowPosition | null;
   spells?: Readonly<SpellBookState> | null;
 };
@@ -126,6 +128,8 @@ export type DetailNoiseSource = 'volume' | 'lattice';
 
 let instanceSequence = 0;
 
+/** C209: the first knocks come before the bulk of a fall; a fall known later than this after its knock stays silent (s). */
+const LANDING_LEAD = 0.12, LATE_FALL = 0.5;
 /** Slowest simulation speed: bullet time (one step about every 50 frames at 60 i/s). */
 export const MIN_TIME_SCALE = 0.02;
 /** Saturation that gives AgX back the fire's colour (its highlights desaturate). */
@@ -238,9 +242,13 @@ export class FlameCore implements FlameEngine {
   /** C203: the logs of the cabin; `?bois=c171` leaves it out. */
   private cabin?: CabinLook;
   /** C203: the house to save, and the rescue under way. */
+  private rubble: Rubble | null = null;
   private house: { readonly layout: CollapseLayout; readonly whole: number } | null = null;
   private rescueRun: CabinRescue | null = null;
   private rescueCount = Number.NEGATIVE_INFINITY;
+  /** C209: falls already known, and those whose pieces are still in the air (simulated s). */
+  private readonly fallsSeen = new Set<number>();
+  private readonly landings: { readonly at: number; readonly power: number }[] = [];
   private woodLook: WoodLook = 'c187';
   /** C202: the wick and the drawing of a recipe with a candle. */
   private wick?: CandleWick;
@@ -422,7 +430,7 @@ export class FlameCore implements FlameEngine {
     this.metrics = {
       fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0,
       dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois', quality: this.qualityState, activity: { fire: 0, jet: 0, soaked: 0 },
-      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, trail: 0, steam: 0 },
+      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, falls: 0, trail: 0, steam: 0 },
     };
     this.build(options.preparedRecipe?.preset ?? getPreset(options.preset ?? 'bois'), true, false, undefined, options.preparedRecipe);
 
@@ -990,6 +998,8 @@ export class FlameCore implements FlameEngine {
     this.wick?.reset();
     if (this.melt) { this.melt.reset(); this.followCandle(); }
     this.rescueRun = null;
+    this.fallsSeen?.clear(); if (this.landings) this.landings.length = 0;
+    this.rescueCount = Number.NEGATIVE_INFINITY;
     this.smoulder(false);
     if (added > 0) this.solver.removeAddedLogs(this.occupancyWith(0), this.preset.props.length);
     this.placeAddedLogs();
@@ -1107,6 +1117,7 @@ export class FlameCore implements FlameEngine {
     this.advanceTools(SIMULATION_DT);
     this.solver.step(SIMULATION_DT);
     this.paddleHeat?.step(this.toolBrushes);
+    if (this.house) this.advanceFalls();
     // C77: the embers follow the solver's step, on the interactive and the export clock alike.
     this.embers?.step(SIMULATION_DT);
   }
@@ -1604,18 +1615,39 @@ export class FlameCore implements FlameEngine {
     return true;
   }
 
+  /** C209: once per simulated step: what a lost house drops, and the knock of what lands. */
+  private advanceFalls(): void {
+    const time = this.solver.simulationTime;
+    for (const id of this.rescueRun?.ruined(time) ?? []) this.solver.releaseGroup(this.preset.collapse?.findIndex((group) => group.id === id) ?? -1);
+    for (let i = this.landings.length - 1; i >= 0; i -= 1) {
+      const { at, power } = this.landings[i];
+      if (time < at) continue;
+      this.landings.splice(i, 1);
+      this.punch.shake = Math.max(this.punch.shake, 0.1 + 0.3 * power);
+      if (this.metrics.fx) this.metrics.fx.falls += 1;
+    }
+  }
+
   /**
    * C203: one count of the house, asked for by the page, never by a frame. At most one per
    * RESCUE.every simulated seconds; the answer of a rescue that is over or replaced is dropped.
    */
-  async countRescue(): Promise<void> {
-    const run = this.rescueRun, house = this.house, solver = this.solver, time = solver.simulationTime;
-    if (!run || !house || this.disposed || this.deviceLost || run.view.phase !== 'running' || time - this.rescueCount < RESCUE.every) return;
+  async countHouse(): Promise<void> {
+    const run = this.rescueRun, house = this.house, solver = this.solver, time = solver?.simulationTime, all = this.preset?.collapse?.length ?? 0;
+    if (!house || this.disposed || this.deviceLost || this.exportRun || (run?.view.phase !== 'running' && this.fallsSeen.size >= all) || time - this.rescueCount < RESCUE.every) return;
     this.rescueCount = time;
     const row = await solver.readTally();
-    if (!row || run !== this.rescueRun || this.disposed) return;
-    const { min } = solver.bounds;
-    run.judge(readTallyRow(row, house.layout, house.whole, [min.x, min.y, min.z], solver.grid.cellSize), time);
+    // A reset in between starts another fire: this answer belongs to the one before.
+    if (!row || run !== this.rescueRun || solver !== this.solver || this.disposed || solver.simulationTime < time) return;
+    const { min } = solver.bounds, tally = readTallyRow(row, house.layout, house.whole, [min.x, min.y, min.z], solver.grid.cellSize);
+    run?.judge(tally, time);
+    tally.fellAt.forEach((at, g) => {
+      if (at === null || this.fallsSeen.has(g)) return;
+      this.fallsSeen.add(g);
+      // Known before the pieces land, most of the time: the knock is then heard when it is seen.
+      const lands = at + (this.rubble?.landing[g] ?? 0) - LANDING_LEAD;
+      if (solver.simulationTime - lands < LATE_FALL) this.landings.push({ at: lands, power: Math.min(1, (this.rubble?.pieces.filter((piece) => piece.group === g).length ?? 0) / 30) });
+    });
   }
   setGust(gust?: WindGust) { this.solver.gust = gust; }
   get effectiveWind() { return this.solver.effectiveWind; }
@@ -1821,6 +1853,8 @@ export class FlameCore implements FlameEngine {
     this.candleLook = undefined;
     this.keptCombustion = undefined;
     this.rescueRun = null;
+    this.fallsSeen?.clear(); if (this.landings) this.landings.length = 0;
+    this.rescueCount = Number.NEGATIVE_INFINITY;
     this.wick = preset.candle ? new CandleWick(preset.brushes, preset.worldHeight) : undefined;
     // C207: another grid keeps the candle as it has melted; another recipe, or a reset, gives a new one.
     if (this.candleDrop) { this.camera.position.y += this.candleDrop; this.controls.target.y += this.candleDrop; }
@@ -1846,7 +1880,9 @@ export class FlameCore implements FlameEngine {
     const woodBox = prepared?.fuel ? prepared.fuel.woodBox : layout ? layout.box : preset.solids.some((solid) => solid.combustible)
       ? woodBoxOf(grid.dims, rasterizeCombustible(grid, [0, 0, 0], preset.solids), preset.reserveLogs?.map((log) => rasterizeSolids(grid, [0, 0, 0], [log])))
       : null;
-    const collapse = layout && preset.collapse ? { layout, groups: preset.collapse } : null;
+    // C209: how every group falls, worked out once (rubble.ts).
+    this.rubble = layout && preset.collapse ? buildRubble(preset.solids, preset.collapse) : null;
+    const collapse = layout && preset.collapse ? { layout, groups: preset.collapse, puffs: collapsePuffs(preset.collapse.length, this.rubble!.knocks, this.rubble!.landing) } : null;
     this.house = layout && preset.rescue ? { layout, whole: initialTally(layout, { ...DEFAULT_SOLID_FUEL, ...preset.solidFuel }.woodLoad) } : null;
     // C171.3: one wetness grid per C55 log of a combustible recipe (none in the catalogue).
     const wetness = this.foyerSession?.configureForBuild(preset, Boolean(woodBox));
@@ -1867,7 +1903,8 @@ export class FlameCore implements FlameEngine {
     this.solver.setSolidMask(this.recipeMask ?? rasterizeSolids(grid, [0, 0, 0], preset.solids));
     const embers = preset.embers?.rate
       ? new FlameEmbers({ renderer: this.renderer, solver: this.solver, brushes: preset.brushes, params: preset.embers,
-        obstacle: this.solver.movingObstacleCoverage })
+        obstacle: this.solver.movingObstacleCoverage,
+        ...(this.rubble && preset.collapse ? { burst: { plan: planBurst(this.rubble, preset.collapse), view: this.solver.collapseView! } } : {}) })
       : null;
     this.embers = embers;
     this.volume = new FlameVolumeRenderer({
@@ -2255,7 +2292,7 @@ export class FlameCore implements FlameEngine {
       return;
     }
     if (field && view && hasCabinLook(preset) && this.woodLook === 'c187') {
-      this.cabin = new CabinLook(preset, this.solver);
+      this.cabin = new CabinLook(preset, this.solver, this.rubble!);
       this.scene.add(this.cabin.group);
       return;
     }

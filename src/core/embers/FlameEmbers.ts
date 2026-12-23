@@ -17,13 +17,14 @@ import {
   varyingProperty, vec2, vec3, vec4,
 } from 'three/tsl';
 import { BLACKBODY_LUT_SIZE, BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, generateBlackbodyLut } from '../../shared/blackbody.ts';
-import type { FlameSolver } from '../sim/FlameSolver.ts';
+import type { CollapseView, FlameSolver } from '../sim/FlameSolver.ts';
 import type { FlameBrush } from '../sim/emitters.ts';
 import type { MovingObstacleNodes } from '../sim/movingObstacleNodes.ts';
 import {
-  EMBER_ATTEMPTS, EMBER_COLD_K, EMBER_FADE_IN, EMBER_FADE_OUT, EMBER_MAX_SPEED, EMBER_OUTSIDE_LENGTH, EMBER_ROW, EMBER_SMOKE_STEPS,
+  EMBER_ATTEMPTS, EMBER_COLD_K, MAX_EMBERS, EMBER_FADE_IN, EMBER_FADE_OUT, EMBER_MAX_SPEED, EMBER_OUTSIDE_LENGTH, EMBER_ROW, EMBER_SMOKE_STEPS,
   birthWindow, emberCapacity, packEmberSources, resolveEmbers, type EmberParams,
 } from './emberModel.ts';
+import { BURST, type BurstPlan } from './burst.ts';
 
 // TSL r185 nodes are dynamically typed, as in FlameSolver.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -37,6 +38,8 @@ export interface FlameEmbersOptions {
   params: Partial<EmberParams>;
   /** C74 moving wall, when the solver has one. */
   obstacle?: Pick<MovingObstacleNodes, 'coverage'>;
+  /** C209: embers thrown by the falls of a recipe with collapse groups. */
+  burst?: { readonly plan: BurstPlan; readonly view: CollapseView };
 }
 
 /** Smallest drawn half-width, in pixels; dimmer instead of thinner below it. */
@@ -45,6 +48,9 @@ const MIN_PIXEL_RADIUS = 1.1;
 export class FlameEmbers {
   readonly params: EmberParams;
   readonly capacity: number;
+  /** Slots of the ring; the burst of the falls (burst.ts) has the next ones. */
+  private readonly ring: number;
+  private readonly burst: { readonly data: THREE.Data3DTexture; readonly view: CollapseView } | null = null;
   /** Quads only; rendered by the pass built by radiance(). */
   readonly scene = new THREE.Scene();
 
@@ -68,8 +74,19 @@ export class FlameEmbers {
 
   constructor(options: FlameEmbersOptions) {
     this.params = resolveEmbers(options.params);
-    this.capacity = emberCapacity(this.params);
-    if (this.capacity === 0) throw new RangeError('Braises : débit nul, rien à construire.');
+    this.ring = emberCapacity(this.params);
+    const burst = options.burst?.plan.count ? options.burst : null;
+    this.capacity = this.ring + (burst?.plan.count ?? 0);
+    if (this.capacity > MAX_EMBERS) throw new RangeError(`Braises : ${this.capacity} emplacements avec la gerbe, ${MAX_EMBERS} au plus.`);
+    if (burst) {
+      const data = new THREE.Data3DTexture(burst.plan.data as Float32Array<ArrayBuffer>, EMBER_ROW, burst.plan.count / EMBER_ROW, 2);
+      data.name = 'core/embers-burst';
+      data.format = THREE.RGBAFormat; data.type = THREE.FloatType;
+      data.minFilter = data.magFilter = THREE.NearestFilter;
+      data.needsUpdate = true;
+      this.burst = { data, view: burst.view };
+    }
+    if (this.ring === 0) throw new RangeError('Braises : débit nul, rien à construire.');
     this.renderer = options.renderer;
     this.solver = options.solver;
     this.obstacle = options.obstacle;
@@ -114,7 +131,7 @@ export class FlameEmbers {
   /** One fixed step, after the solver's. */
   step(dt: number): void {
     if (this.disposed) throw new Error('Braises détruites.');
-    const window = birthWindow(this.stepIndex, this.params.rate, dt, this.capacity);
+    const window = birthWindow(this.stepIndex, this.params.rate, dt, this.ring);
     this.u.dt.value = dt;
     this.u.step.value = this.stepIndex;
     this.u.birthStart.value = window.start;
@@ -182,6 +199,7 @@ export class FlameEmbers {
     for (const node of Object.values(this.passes)) node.dispose?.();
     for (const field of this.states) field.dispose();
     this.lut.dispose();
+    this.burst?.data.dispose();
   }
 
   // ---------------------------------------------------------------------------
@@ -230,12 +248,73 @@ export class FlameEmbers {
     const p = this.params;
     const random = this.random(this.pcg(uint(slot).add(uint(0x5bd1e995))));
     const a = random(), b = random(), c = random(), d = random();
-    return {
+    const own = {
       life: a.mul(a).mul(p.lifeMax - p.lifeMin).add(p.lifeMin),
       fall: b.add(0.5).mul(p.fall),
       size: c.mul(c).mul(c).mul(1.1).add(0.45).mul(p.radius),
       phase: d,
     };
+    if (!this.burst) return own;
+    const thrown = this.burstTraits(slot.sub(int(this.ring))), isThrown = slot.greaterThanEqual(int(this.ring));
+    return { life: select(isThrown, thrown.life, own.life), fall: own.fall, size: select(isThrown, thrown.size, own.size), phase: select(isThrown, thrown.phase, own.phase) };
+  }
+
+  // --- burst.ts mirrors (C209) -------------------------------------------------------
+
+  private burstTraits(slot: Node): { life: Node; size: Node; phase: Node } {
+    const random = this.random(this.pcg(uint(slot).add(uint(0x71c3a5)))), a = random(), c = random(), d = random();
+    return {
+      life: a.mul(a).mul(BURST.lifeMax - BURST.lifeMin).add(BURST.lifeMin),
+      size: c.mul(c).mul(1.1).add(0.5).mul(this.params.radius * BURST.size),
+      phase: d,
+    };
+  }
+
+  /** birthBurst and stepBurst of a slot of the burst (`slot` counts from its first one). */
+  private burstStep(slot: Node, s0: Node, s1: Node, out0: Node, out1: Node): void {
+    const { solver, params: p } = this, { data, view } = this.burst!, { origin, h, time } = solver.uniforms, dt = this.u.dt;
+    const place: Node = (texture3D(data) as Node).load(this.texel(slot, 0)).level(float(0)).toVar();
+    const launch: Node = (texture3D(data) as Node).load(this.texel(slot, 1)).level(float(0)).toVar();
+    const state: Node = (texture3D(view.state) as Node).load(ivec3(int(launch.w.floor()), 0, 0)).level(float(0)).toVar();
+    const since: Node = time.sub(state.y).toVar(), traits = this.burstTraits(slot), light: Node = launch.w.fract();
+    If(state.x.greaterThan(0.5).and(since.greaterThanEqual(place.w)).and(since.sub(dt).lessThan(place.w)), () => {
+      out0.assign(vec4(place.xyz, 0));
+      out1.assign(vec4(launch.xyz, traits.phase.mul(BURST.heatMax - BURST.heatMin).add(BURST.heatMin)));
+    }).ElseIf(s0.w.greaterThanEqual(0), () => {
+      const position: Node = s0.xyz.toVar();
+      const weight = exp(this.outside(position).div(-EMBER_OUTSIDE_LENGTH)).toVar();
+      const gas: Node = texture3D(solver.velocity, this.uvw(position), 0).xyz.mul(weight).toVar();
+      const response: Node = light.mul(light).mul(BURST.light - BURST.heavy).add(BURST.heavy).toVar();
+      const noise = texture3D(solver.noise, position.mul(p.flutterScale).add(traits.phase), 0).xyz.sub(0.5);
+      const moving = s1.xyz.add(gas.sub(vec3(0, float(BURST.gravity).div(response), 0)).sub(s1.xyz).mul(float(1).sub(exp(dt.mul(response).negate()))))
+        .add(noise.mul(light.mul(dt).mul(BURST.flutter)));
+      const resting = length(s1.xyz).equal(0).and(gas.y.mul(response).lessThan(BURST.gravity));
+      const velocity: Node = select(resting, vec3(0), moving).toVar();
+      velocity.mulAssign(min(float(EMBER_MAX_SPEED).div(max(length(velocity), 1e-6)), 1));
+      const next: Node = position.add(velocity.mul(dt)).toVar();
+      const bounce = (n: Node) => {
+        const into: Node = velocity.dot(n).min(0).toVar();
+        velocity.assign(select(into.lessThan(0), velocity.sub(n.mul(into)).mul(BURST.slide).sub(n.mul(into).mul(BURST.bounce)), velocity));
+        velocity.assign(select(length(velocity).lessThan(BURST.still), vec3(0), velocity));
+      };
+      const floorY = origin.y.add(0.004);
+      If(next.y.lessThan(floorY), () => { next.y.assign(floorY); bounce(vec3(0, 1, 0)); });
+      const blocked = (at: Node) => this.outside(at).lessThanEqual(0).and(this.solidAt(at).greaterThan(0.5));
+      If(blocked(next), () => {
+        const slope = (axis: Node) => this.solidAt(next.sub(axis.mul(h))).sub(this.solidAt(next.add(axis.mul(h))));
+        const n: Node = vec3(slope(vec3(1, 0, 0)), slope(vec3(0, 1, 0)).add(1e-3), slope(vec3(0, 0, 1))).normalize().toVar();
+        next.assign(select(blocked(position), position.add(n.mul(h.mul(0.25))), position));
+        bounce(n);
+      });
+      const heat = texture3D(solver.scalars, this.uvw(next), 0).y.mul(weight);
+      const sheltered = float(1).sub(heat.sub(0.2).div(0.8).clamp(0, 1).mul(BURST.shelter));
+      const temperature = s1.w.add(float(p.ambient).sub(s1.w).mul(float(1).sub(exp(sheltered.mul(dt).mul(-BURST.cooling))))).toVar();
+      const age = s0.w.add(dt).toVar();
+      If(age.lessThan(traits.life).and(temperature.greaterThan(EMBER_COLD_K)), () => {
+        out0.assign(vec4(next, age));
+        out1.assign(vec4(velocity, temperature));
+      });
+    });
   }
 
   private direction(r0: Node, r1: Node, lift: number): Node {
@@ -291,8 +370,9 @@ export class FlameEmbers {
       const s1: Node = texture3D(from).load(this.texel(slot, 1)).level(float(0)).toVar();
       const out0: Node = vec4(0, 0, 0, -1).toVar();
       const out1: Node = vec4(0).toVar();
-      const ring: Node = uint(slot).add(uint(this.capacity)).sub(this.u.birthStart).mod(uint(this.capacity));
+      const ring: Node = uint(slot).add(uint(this.ring)).sub(this.u.birthStart).mod(uint(this.ring));
 
+      const ordinary = () => {
       If(ring.lessThan(this.u.birthCount), () => {
         const random = this.random(this.pcg(uint(slot).add(this.pcg(this.u.step))));
         const pick = random();
@@ -355,6 +435,10 @@ export class FlameEmbers {
           out1.assign(vec4(velocity, temperature));
         });
       });
+      };
+      // C209: the slots after the ring belong to the falls.
+      if (this.burst) If(slot.lessThan(int(this.ring)), ordinary).Else(() => { this.burstStep(slot.sub(int(this.ring)), s0, s1, out0, out1); });
+      else ordinary();
       textureStore(to, this.texel(slot, 0), out0).toWriteOnly();
       textureStore(to, this.texel(slot, 1), out1).toWriteOnly();
     })().compute(this.capacity);
@@ -433,7 +517,7 @@ export class FlameEmbers {
         const heat: Node = s1.w.sub(EMBER_COLD_K).div(Math.max(1, p.heatMax - EMBER_COLD_K)).max(0);
         const fade = smoothstep(0, EMBER_FADE_IN, s0.w).mul(float(1).sub(smoothstep(traits.life.mul(1 - EMBER_FADE_OUT), traits.life, s0.w)));
         const twinkle = sin(s0.w.mul(traits.phase.mul(14).add(9)).add(traits.phase.mul(40))).mul(0.2).add(0.8);
-        const radiance = heat.pow(2.2).mul(p.intensity).mul(fade).mul(twinkle);
+        const radiance = heat.pow(2.2).mul(this.burst ? select(slot.lessThan(int(this.ring)), float(p.intensity), float(p.intensity * BURST.glow)) : p.intensity).mul(fade).mul(twinkle);
         // A thin or fast ember keeps its energy: dimmer, not brighter.
         const energy = traits.size.div(half).pow(2).mul(half.div(along).max(0.35));
         const entry: Node = floor(s1.w.sub(BLACKBODY_TEMPERATURE_MIN_K).div(BLACKBODY_TEMPERATURE_MAX_K - BLACKBODY_TEMPERATURE_MIN_K)

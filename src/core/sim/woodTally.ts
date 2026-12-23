@@ -22,6 +22,8 @@ export interface WoodTally {
   readonly hottest: Vec3 | null;
   /** Fallen groups, by index. */
   readonly fallen: readonly boolean[];
+  /** Simulated second of each fall, by index; null while the group stands. */
+  readonly fellAt: readonly (number | null)[];
 }
 
 const isDebris = (layout: CollapseLayout, i: number) => layout.groups[i * 4 + 2] > 0;
@@ -58,5 +60,6 @@ export function readTallyRow(row: ArrayLike<number>, layout: Pick<CollapseLayout
     sound: whole > 0 ? Math.min(1, sound / whole) : 0, burning,
     hottest: best < 0 ? null : [at(0, row[best * 4 + 2] / row[best * 4 + 1]), at(1, row[best * 4 + 3] / row[best * 4 + 1]), at(2, best)],
     fallen: Array.from({ length: MAX_COLLAPSE_GROUPS }, (_, g) => row[(bz + g) * 4] > 0.5),
+    fellAt: Array.from({ length: MAX_COLLAPSE_GROUPS }, (_, g) => (row[(bz + g) * 4] > 0.5 ? row[(bz + g) * 4 + 1] : null)),
   };
 }

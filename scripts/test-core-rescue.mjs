@@ -49,6 +49,7 @@ const read = (wood, states = emptyGroupStates()) => readTallyRow(tallyWood(wood,
   assert.ok(front.sound < 1 && front.sound > 0.8, 'le bois noirci ne compte plus');
   const down = emptyGroupStates(); down[0] = { collapsed: 1, time: 3 }; const fell = read(resetWood(layout.box, params), down);
   assert.ok(fell.fallen[0] && !fell.fallen[1] && fell.sound < 0.95, 'un pan tombé est compté tombé et perdu');
+  assert.deepEqual([fell.fellAt[0], fell.fellAt[1], fresh.fellAt[0]], [3, null, null], 'C209 : date de la chute');
   // Wet wood does not catch where dry wood does.
   const burnt = (m) => { const w = resetWood(layout.box, params), solid = new Uint8Array(grid.cellCount); layout.occupancy.forEach((v, i) => { solid[i] = v > 127 ? 1 : 0; });
     const domain = { dims: grid.dims, h: grid.cellSize, solid, heat: new Float32Array(grid.cellCount).fill(1.2), fuel: new Float32Array(grid.cellCount), box: layout.box, wood: w };

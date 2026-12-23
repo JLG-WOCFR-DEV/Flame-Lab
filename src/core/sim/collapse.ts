@@ -187,3 +187,46 @@ export function fallProgress(time: number, state: GroupState): number {
   const t = Math.min(1, Math.max(0, (time - state.time) / COLLAPSE_FALL_SECONDS));
   return t * t;
 }
+
+/**
+ * C209: when the pieces of a group land (rubble.ts), the air they push out carries ash along the ground and
+ * makes the coals flare. `at`, `half`: the box where they land; `peak`: s after the fall.
+ */
+export interface CollapsePuff { readonly at: Vec3; readonly half: Vec3; readonly peak: number }
+export const PUFF = {
+  /** Lead over the peak, rise and fading time (s); softness of the box (m). */
+  lead: 0.16, rise: 0.1, fade: 0.26, soft: 0.16,
+  /** Per second at full strength: ash, gas of the coals, volume of air pushed out. */
+  ash: 46, gas: 7, gust: 10,
+} as const;
+
+/** Strength of the puff in time, `since` seconds after the fall. */
+export function puffTime(since: number, peak: number): number {
+  const t = since - (peak - PUFF.lead);
+  if (t <= 0) return 0;
+  const x = Math.min(1, t / PUFF.rise);
+  return x * x * (3 - 2 * x) * Math.exp(-Math.max(0, t - PUFF.rise) / PUFF.fade);
+}
+
+/** Strength of the puffs of the fallen groups at `p`. */
+export function puffAt(p: Vec3, puffs: readonly CollapsePuff[], states: readonly GroupState[], time: number): number {
+  return puffs.reduce((sum, puff, g) => {
+    if (states[g].collapsed < 0.5) return sum;
+    const d = Math.hypot(...[0, 1, 2].map((k) => Math.max(0, Math.abs(p[k] - puff.at[k]) - puff.half[k]))), x = Math.min(1, d / PUFF.soft);
+    return sum + (1 - x * x * (3 - 2 * x)) * puffTime(time - states[g].time, puff.peak);
+  }, 0);
+}
+
+/**
+ * Boxes of the puffs of `groups` groups: low, around the places where the pieces of each one knock.
+ * A group whose pieces never knock has an empty box that never blows.
+ */
+export function collapsePuffs(groups: number, knocks: readonly { group: number; point: Vec3; power: number }[], landing: readonly number[]): CollapsePuff[] {
+  return Array.from({ length: groups }, (_, g) => {
+    const mine = knocks.filter((knock) => knock.group === g), total = mine.reduce((sum, knock) => sum + knock.power, 0);
+    if (total <= 0) return { at: [0, 0, 0], half: [0, 0, 0], peak: 1e9 };
+    const mean = (f: (p: Vec3) => number) => mine.reduce((sum, knock) => sum + f(knock.point) * knock.power, 0) / total;
+    const x = mean((p) => p[0]), z = mean((p) => p[2]);
+    return { at: [x, 0.08, z], half: [Math.sqrt(mean((p) => (p[0] - x) ** 2)), 0.04, Math.sqrt(mean((p) => (p[2] - z) ** 2))], peak: landing[g] };
+  });
+}

@@ -84,7 +84,7 @@ import { SPONGE_TOP_SCALE, VISCOSITY_DIFFUSION_CAP } from './stabilizers.ts';
 import { CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, VAPOUR_MIN_SHARE, vapourBox, vapourWeights, type SolidFuelParams, type WoodBox } from './solidFuel.ts';
 import type { WoodWetness } from './woodWetness.ts';
 import { wetNearest } from '../render/woodWetnessNode.ts';
-import { MAX_COLLAPSE_GROUPS, type CollapseGroup, type CollapseLayout } from './collapse.ts';
+import { MAX_COLLAPSE_GROUPS, PUFF, type CollapseGroup, type CollapseLayout, type CollapsePuff } from './collapse.ts';
 import { TALLY_BURNING } from './woodTally.ts';
 
 /** TSL nodes are dynamically typed in r185; keep `any` confined to this alias. */
@@ -173,12 +173,15 @@ export interface FlameSolverOptions {
   /** C203: the wood keeps the water it receives (solidFuel.ts soakWood); false or absent: the historic graph. */
   wallWater?: boolean;
   /** C53: erosion and collapse groups (its box replaces `woodBox`). */
-  collapse?: { layout: CollapseLayout; groups: readonly CollapseGroup[] } | null;
+  collapse?: { layout: CollapseLayout; groups: readonly CollapseGroup[]; puffs?: readonly CollapsePuff[] } | null;
   /** C171.3: wetness of the logs (woodWetness.ts) and its texture, read by the pyrolysis. */
   wetness?: { readonly map: THREE.DataTexture; readonly wetness: WoodWetness } | null;
 }
 
 /** C53 views for the log material: fall flags/times per group and the erosion threshold. */
+/** Support wood no group ever has (C209). */
+const RELEASED_LIMIT = 1e9;
+
 export interface CollapseView {
   /** RGBA32F, MAX_COLLAPSE_GROUPS × 1 × 1: [fallen, fall time, support sum, 0]. */
   readonly state: THREE.Storage3DTexture;
@@ -290,6 +293,10 @@ export class FlameSolver {
     limits: [Node, Node];
     limitValues: number[];
   } | null = null;
+  /** C209: where and when the fallen groups land (none: no puff of ash). */
+  private readonly puffs: readonly CollapsePuff[] = [];
+  /** C209: groups whose supports no longer hold, whatever wood they have left (until the reset). */
+  private readonly released: boolean[] = Array<boolean>(MAX_COLLAPSE_GROUPS).fill(false);
   private collapsePasses: { reset: Node; tick: Node[] } | null = null;
   /** C203: count of the standing wood, encoded only when asked for (readTally). */
   private readonly tally: { readonly row: THREE.Storage3DTexture; readonly pass: Node; pending: boolean } | null = null;
@@ -463,6 +470,7 @@ export class FlameSolver {
 
     if (options.collapse && box) {
       const { layout, groups } = options.collapse;
+      this.puffs = options.collapse.puffs ?? [];
       const [bx, by, bz] = box.dims;
       const data = new THREE.Data3DTexture(layout.groups.slice(), bx, by, bz);
       data.name = 'core/collapse-groups';
@@ -644,6 +652,9 @@ export class FlameSolver {
     } finally { tally.pending = false; }
   }
 
+  /** C209: group `index` falls at the next tick, whatever its supports have left. */
+  releaseGroup(index: number): void { if (index >= 0 && index < MAX_COLLAPSE_GROUPS) this.released[index] = true; }
+
   /** Zero every field on the next step (scene reset). */
   reset(): void {
     this.clearPending = true;
@@ -651,6 +662,7 @@ export class FlameSolver {
     this.setWoodBellows(null);
     // C53: the effective solid follows the reset wood and fall flags.
     if (this.collapsePasses) { this.solidDirty = true; this.nextTick = 0; }
+    this.released.fill(false);
   }
 
   /** Clear fields and pressure now, without stepping or changing simulated time. */
@@ -818,7 +830,7 @@ export class FlameSolver {
       for (const key of Object.keys(this.solidFuelUniforms) as (keyof SolidFuelParams)[]) this.solidFuelUniforms[key].value = this.solidFuel[key];
     }
     if (this.collapseData) {
-      const v = this.collapseData.limitValues;
+      const v = this.collapseData.limitValues.map((limit, g) => (this.released[g] && limit > 0 ? RELEASED_LIMIT : limit));
       this.collapseData.limits[0].value.set(v[0], v[1], v[2], v[3]);
       this.collapseData.limits[1].value.set(v[4], v[5], v[6], v[7]);
     }
@@ -1254,6 +1266,13 @@ export class FlameSolver {
         heat.assign(max(heat, s.emberHeat.mul(smoothstep(0, s.emberRate, released))));
       }
 
+      if (this.puffs.length > 0) {
+        // C209: ash and gas of the coals, thrown up by what lands; uneven, like dust.
+        const puff: Node = this.puffAt(p).toVar(), dust = smoothstep(0.38, 0.72, texture3D(this.noise, p.mul(5).add(vec3(0, this.uniforms.time.mul(2), 0)), 0).x);
+        soot.addAssign(puff.mul(dust.mul(1.7).add(0.1)).mul(dt).mul(PUFF.ash));
+        fuel.addAssign(puff.mul(dt).mul(PUFF.gas));
+      }
+
       // Combustion (combustion.ts, same order).
       let reaction: Node;
       let oxygenFactor: Node | null = null;
@@ -1518,6 +1537,19 @@ export class FlameSolver {
     return this.load(this.collapseData!.stateA, ivec3(g, int(0), int(0)));
   }
 
+  /** C209 (collapse.ts puffAt): strength at `p` of the puffs of the groups that have just landed. */
+  private puffAt(p: Node): Node {
+    let sum: Node = float(0);
+    this.puffs.forEach((puff, g) => {
+      const state = this.load(this.collapseData!.stateA, ivec3(int(g), int(0), int(0)));
+      const t: Node = this.uniforms.time.sub(state.y).sub(puff.peak - PUFF.lead);
+      const strength = smoothstep(0, PUFF.rise, t).mul(exp(t.sub(PUFF.rise).max(0).div(-PUFF.fade)));
+      const d: Node = length(max(abs(p.sub(vec3(...puff.at))).sub(vec3(...puff.half)), vec3(0)) as Node);
+      sum = sum.add(select(state.x.greaterThan(0.5), strength.mul(float(1).sub(smoothstep(0, PUFF.soft, d))), float(0)));
+    });
+    return sum;
+  }
+
   private collapseResetPass(): Node {
     const { stateA, stateB } = this.collapseData!;
     return Fn(() => {
@@ -1770,7 +1802,8 @@ export class FlameSolver {
         div = div.add(side(1).sub(side(-1)));
       }
       const divergence = div.div(this.uniforms.h.mul(2));
-      const source = this.combustionUniforms.expansion.mul(this.load(this.scalars, c).w);
+      let source: Node = this.combustionUniforms.expansion.mul(this.load(this.scalars, c).w);
+      if (this.puffs.length > 0) source = source.add(this.puffAt(this.worldOf(this.uvwOf(c, dims))).mul(PUFF.gust));
       const fluid = this.solidAt(this.pressure[0], c).lessThan(SOLID_CELL);
       textureStore(rhs, c, vec4(select(fluid, divergence.sub(source), float(0)), 0, 0, 0)).toWriteOnly();
     })().compute(this.grid.cellCount).setName('core/divergence');

@@ -2,17 +2,18 @@
  * Synthesised sounds of the visual effects (CPU, deterministic, no assets):
  * one-shots for a detonation (sub thump + crack + rumble), a backdraft (rising
  * whoosh then thump), a trail catching fire (fwoomp) and a chemical powder
- * (crackle), a log landing on the others (dull knock, bark rustle); loops for burning gasoline (crackle bed) and steam (sizzle).
+ * (crackle), a log landing on the others (dull knock, bark rustle), a part of the cabin
+ * coming down (sub thump, a dozen knocks of wood, a breath of ash); loops for burning gasoline (crackle bed) and steam (sizzle).
  * Every sample is finite and within [-1, 1].
  */
 
-export type FxSound = 'blast' | 'backdraft' | 'ignite' | 'powder' | 'log';
+export type FxSound = 'blast' | 'backdraft' | 'ignite' | 'powder' | 'log' | 'crash';
 export type FxLoop = 'trail' | 'steam';
 
-export const FX_SECONDS: Readonly<Record<FxSound, number>> = { blast: 1.6, backdraft: 1.3, ignite: 0.7, powder: 0.55, log: 0.45 };
+export const FX_SECONDS: Readonly<Record<FxSound, number>> = { blast: 1.6, backdraft: 1.3, ignite: 0.7, powder: 0.55, log: 0.45, crash: 1.5 };
 export const LOOP_SECONDS = 2;
 /** Relative loudness of each sound before the user volume. */
-export const FX_GAIN: Readonly<Record<FxSound | FxLoop, number>> = { blast: 0.5, backdraft: 0.45, ignite: 0.32, powder: 0.28, log: 0.34, trail: 0.22, steam: 0.12 };
+export const FX_GAIN: Readonly<Record<FxSound | FxLoop, number>> = { blast: 0.5, backdraft: 0.45, ignite: 0.32, powder: 0.28, log: 0.34, crash: 0.5, trail: 0.22, steam: 0.12 };
 
 function random(seed: number) {
   let state = seed >>> 0;
@@ -33,10 +34,16 @@ function normalise(data: Float32Array, peak = 0.95): Float32Array {
   return data;
 }
 
+/** Knocks of the logs of a fall: when (s), pitch (Hz), loudness. */
+const KNOCKS = Array.from({ length: 13 }, (_, i): [number, number, number] => {
+  const spread = Math.sin(i * 12.9898) * 43758.5453, r = spread - Math.floor(spread);
+  return [0.85 * (i / 12) ** 1.5 + 0.03 * r, 105 + 170 * r, 0.75 * Math.exp(-i / 5) + 0.08];
+});
+
 export function synthFx(kind: FxSound, rate: number): Float32Array {
   const n = Math.ceil(rate * FX_SECONDS[kind]);
   const out = new Float32Array(n);
-  const noise = random(kind === 'blast' ? 0xb1a57 : kind === 'backdraft' ? 0xbac7d : kind === 'ignite' ? 0x16417e : kind === 'log' ? 0x10611 : 0x90d3e);
+  const noise = random(kind === 'blast' ? 0xb1a57 : kind === 'backdraft' ? 0xbac7d : kind === 'ignite' ? 0x16417e : kind === 'log' ? 0x10611 : kind === 'crash' ? 0xc4a54 : 0x90d3e);
   const low = lowPass(rate), low2 = lowPass(rate);
   let phase = 0;
   for (let i = 0; i < n; i += 1) {
@@ -65,6 +72,14 @@ export function synthFx(kind: FxSound, rate: number): Float32Array {
       const knock = (u: number, gain: number) => (u < 0 ? 0 : gain * Math.min(1, u / 0.002)
         * (Math.sin(2 * Math.PI * 142 * u) * Math.exp(-u / 0.05) + 0.6 * Math.sin(2 * Math.PI * 318 * u) * Math.exp(-u / 0.022)));
       v = knock(t, 1) + knock(t - 0.11, 0.45) + (low(w, 1800) - low2(w, 350)) * 0.5 * Math.exp(-t / 0.07);
+    } else if (kind === 'crash') {
+      // The roof lands: one heavy thump, then logs that knock on each other ever more softly, and the ash that settles.
+      phase += 2 * Math.PI * (34 + 40 * Math.exp(-t / 0.07)) / rate;
+      v = Math.sin(phase) * Math.min(1, t / 0.003) * Math.exp(-t / 0.2) * 1.1 + (low(w, 900) - low2(w, 140)) * Math.min(1, t / 0.05) * Math.exp(-t / 0.4) * 0.9;
+      for (const [at, tone, gain] of KNOCKS) {
+        const u = t - at;
+        if (u >= 0 && u < 0.3) v += gain * Math.min(1, u / 0.0015) * (Math.sin(2 * Math.PI * tone * u) * Math.exp(-u / 0.035) + 0.5 * Math.sin(2 * Math.PI * tone * 2.31 * u) * Math.exp(-u / 0.014));
+      }
     } else {
       // Powder: sparse bright crackles over a soft hiss.
       const crackle = Math.abs(w) > 0.985 ? w * 3 : 0;

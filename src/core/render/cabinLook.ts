@@ -1,7 +1,8 @@
 /**
  * C203: look of a house of logs that burns on its own wood (« Cabane »): bark, sawn ends, charcoal and
- * ash of the hearth (logSurface.ts), water that darkens the walls, a stone base. The logs of one collapse
- * group are one mesh and one material: their frames travel on the vertices. No CPU work per frame.
+ * ash of the hearth (logSurface.ts), water that darkens the walls, a stone base. The logs that stay are one
+ * mesh, those that may fall are another, already in pieces (rubbleLook.ts, C209): their frames travel on
+ * the vertices. No CPU work per frame.
  */
 import * as THREE from 'three/webgpu';
 import { float, floor, ivec3, mix, mx_noise_float, positionWorld, select, smoothstep, texture3D, vec3 } from 'three/tsl';
@@ -11,8 +12,9 @@ import type { FlameSolver } from '../sim/FlameSolver.ts';
 import type { SolidShape } from '../sim/solids.ts';
 import { logFrame } from '../sim/woodWetness.ts';
 import { createBarkTexture } from './barkTexture.ts';
-import { applyFall, type LogFall } from './collapseMotion.ts';
 import { createLogSurfaceMaterial, setLogAttributes } from './logSurface.ts';
+import { RubbleLook } from './rubbleLook.ts';
+import type { Rubble } from '../sim/rubble.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TSL node typing, as in the other render files.
 type Node = any;
@@ -41,25 +43,17 @@ export class CabinLook {
   private readonly bark = createBarkTexture();
   private readonly owned: { dispose(): void }[] = [this.bark];
 
-  constructor(preset: FlamePreset, solver: FlameSolver) {
+  constructor(preset: FlamePreset, solver: FlameSolver, rubble: Rubble) {
     this.group.name = 'core/cabin';
-    const groups = preset.collapse ?? [], view = solver.collapseView!;
     const logs = preset.solids.filter((solid) => solid.combustible && solid.shape === 'capsule');
-    const groupOf = (solid: SolidShape) => groups.findIndex((group) => solid.tag !== undefined && group.members.includes(solid.tag));
-    const seeds = new Map(logs.map((log, i) => [log, i + 1]));
-    const add = (solids: readonly SolidShape[], name: string, fall?: LogFall) => {
-      if (solids.length === 0) return;
-      const parts = solids.map((solid, i) => logGeometry(solid, seeds.get(solid) ?? 100 + i)), geometry = mergeGeometries(parts);
-      for (const part of parts) part.dispose();
-      const material = this.material(solver);
-      if (fall) applyFall(material, view, fall);
-      this.mesh(geometry, material, name);
-    };
-    add(logs.filter((log) => groupOf(log) < 0), 'walls');
-    groups.forEach((group, index) => {
-      add(logs.filter((log) => groupOf(log) === index), group.id, { kind: 'member', index, group });
-      add(group.debris, `${group.id}-debris`, { kind: 'debris', index, group });
-    });
+    const falling = new Set(rubble.pieces.map((piece) => piece.log)), seeds = new Map(logs.map((log, i) => [log, i + 1]));
+    const parts = logs.filter((log) => !falling.has(log)).map((log) => logGeometry(log, seeds.get(log)!));
+    this.mesh(mergeGeometries(parts), this.material(solver), 'walls');
+    for (const part of parts) part.dispose();
+    const pieces = new RubbleLook(rubble, solver.collapseView!, (piece) => seeds.get(piece.log)!), material = this.material(solver, pieces.moved);
+    material.positionNode = pieces.position;
+    this.mesh(pieces.geometry, material, 'rubble').frustumCulled = false;
+    this.owned.push(pieces);
     for (const prop of preset.props) {
       if (prop.solid.combustible || prop.solid.shape !== 'box') continue;
       const { a, b } = prop.solid;
@@ -75,10 +69,10 @@ export class CabinLook {
     return mesh;
   }
 
-  private material(solver: FlameSolver): THREE.MeshStandardNodeMaterial {
+  private material(solver: FlameSolver, moved?: RubbleLook['moved']): THREE.MeshStandardNodeMaterial {
     const material = createLogSurfaceMaterial({
       noise: solver.noise, bark: this.bark, cellSize: solver.grid.cellSize, min: solver.bounds.min, wood: solver.woodField!, woodLoad: solver.woodLoadNode,
-      time: solver.uniforms.time, frame: null, seed: 3, erosion: solver.collapseView!.erosionThreshold,
+      time: solver.uniforms.time, frame: null, seed: 3, erosion: solver.collapseView!.erosionThreshold, moved,
       ...(solver.wallWater ? { wetness: (rest: Node) => waterAt(solver, rest) } : {}),
     });
     // Where a log has burnt through, its far side shows from inside.

@@ -69,13 +69,15 @@ Un seul décor, très soigné : sol de terre et d’herbe éclairé par le feu, 
 Cire translucide, bassin qui reflète la flamme, mèche courbe, base bleue. Petite scène, gros effet, et le souffle peut l’éteindre pour de vrai.
 
 Depuis C207, elle fond, coule et se consume jusqu’au bout, la flamme tient sur sa mèche et la lumière se diffuse dans la cire ([journal](journal/C207.md)). Image et durée à juger par l’utilisateur.
-Depuis C208, elle éclaire sa table, ses objets et le mur, avec des ombres qui suivent la flamme ([journal](journal/C208.md)). Image à juger par l’utilisateur.
+Depuis C208, elle éclaire sa table, ses objets et le mur, avec des ombres qui suivent la flamme ([journal](journal/C208.md)). Image validée par l’utilisateur le 23 décembre.
 
 ### 6. Une propagation qu’on combat · C203
 
 **Livrée le 23 décembre 2026, image et difficulté à juger par l’utilisateur** ([journal](journal/C203.md)).
 
 Sa forêt et sa ville impressionnent, mais sur une grille simplifiée. Notre Cabane brûle et s’effondre selon son bois. L’éclairer correctement, lui donner la matière de l’étape 1, et en faire un jeu clair : la sauver avec l’eau.
+
+Depuis C209, elle se casse en morceaux qui tombent, avec braises, cendre et choc sourd ([journal](journal/C209.md)). Image et son à juger par l’utilisateur.
 
 ### 7. Se montrer · C204
 

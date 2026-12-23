@@ -176,7 +176,8 @@ function cabin(): SolidShape[] {
 
 /**
  * C53 collapse groups of the cabin. A group falls when the solid wood left in
- * its supports drops below 35 % of the initial wood; the lintel takes the front
+ * its supports drops below its threshold (C209: 60 to 75 % of the initial wood, so
+ * that the roof comes down while the fire is at its height); the lintel takes the front
  * top log with it, which then removes support from the front pan (cascade).
  * Debris: latent logs on the floor, solid and pre-heated once fallen.
  */
@@ -184,13 +185,13 @@ function cabinCollapse(): CollapseGroup[] {
   const debris = (a: Vec3, b: Vec3, radius = 0.04): SolidShape => ({ shape: 'capsule', a, b, radius, combustible: true });
   const pan = (side: 1 | -1) => [0.12, 0.2, 0.28].map((z) => debris([-0.4, 0.09, side * z], [0.4, 0.09, side * z]));
   return [
-    { id: 'toit-avant', members: ['toit-avant'], supports: ['sabliere-avant', 'pignon-bas', 'pignon-haut'], threshold: 0.35,
+    { id: 'toit-avant', members: ['toit-avant'], supports: ['sabliere-avant', 'pignon-bas', 'pignon-haut'], threshold: 0.75,
       pivot: [0, 0.6, 0.55], axis: [-1, 0, 0], angle: Math.PI / 2, drop: 0.05, debris: pan(1) },
-    { id: 'toit-arriere', members: ['toit-arriere'], supports: ['sabliere-arriere', 'pignon-bas', 'pignon-haut'], threshold: 0.35,
+    { id: 'toit-arriere', members: ['toit-arriere'], supports: ['sabliere-arriere', 'pignon-bas', 'pignon-haut'], threshold: 0.7,
       pivot: [0, 0.6, -0.55], axis: [1, 0, 0], angle: Math.PI / 2, drop: 0.05, debris: pan(-1) },
-    { id: 'faitage', members: ['faitage'], supports: ['pignon-haut'], threshold: 0.35,
+    { id: 'faitage', members: ['faitage'], supports: ['pignon-haut'], threshold: 0.75,
       pivot: [0, 1, 0], axis: [1, 0, 0], angle: 0, drop: 0.9, debris: [debris([-0.42, 0.095, 0], [0.42, 0.095, 0], 0.045)] },
-    { id: 'linteau', members: ['linteau', 'sabliere-avant'], supports: ['jambage'], threshold: 0.35,
+    { id: 'linteau', members: ['linteau', 'sabliere-avant'], supports: ['jambage'], threshold: 0.6,
       pivot: [0, 0.55, 0.4], axis: [0, 0, 1], angle: 0.3, drop: 0.45,
       debris: [debris([-0.1, 0.085, 0.4], [0.1, 0.085, 0.4], 0.035), debris([-0.1, 0.085, 0.52], [0.3, 0.085, 0.52], 0.04)] },
   ];
@@ -419,6 +420,8 @@ export const PRESETS: readonly FlamePreset[] = [
     sceneLight: { hemisphere: 1.1, key: 2.2, keyColor: 0x9db4ff },
     // Every firebrand lands where the camera of the recipe sees it.
     rescue: {
+      // C209: once lost, the roof comes down, then the front.
+      ruin: [{ group: 'faitage', after: 0.4 }, { group: 'toit-avant', after: 0.9 }, { group: 'toit-arriere', after: 2.4 }, { group: 'linteau', after: 3.9 }],
       pile: { id: 'allumage', hold: 35, fade: 10 },
       brands: [
         { at: 5, point: [0.3, 0.76, 0.4] }, { at: 13, point: [0.59, 0.2, 0.2] }, { at: 21, point: [-0.24, 0.94, 0.16] }, { at: 29, point: [0.36, 0.18, 0.48] },

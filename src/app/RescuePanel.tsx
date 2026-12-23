@@ -5,7 +5,7 @@ import { Icon } from './Icon.tsx';
 import { useActionKey } from './PyroPanel.tsx';
 
 /** How often the page looks at the rescue (ms); the core counts the house less often than that. */
-const LOOK_MS = 250;
+const LOOK_MS = 200;
 /** The rule of the game stays on screen for the first seconds of the fire (simulated s). */
 const RULE_SECONDS = 4.5;
 /** Height of the eaves of the house (m). */
@@ -26,20 +26,22 @@ export function RescuePanel({ coreRef, shortcutsEnabled, onStart }: {
 }) {
   const [view, setView] = useState<RescueView | null>(null);
   const [message, setMessage] = useState('');
-  const running = view?.phase === 'running', shown = view !== null;
+  const running = view?.phase === 'running';
   useEffect(() => {
-    if (!shown) return;
     const timer = setInterval(() => {
-      const core = coreRef.current, next = core?.rescue ?? null;
+      const core = coreRef.current;
+      if (!core) return;
+      // Asked here, between two frames; a lost device or a closed studio simply gives no answer.
+      // C209: without a rescue too, the count says when a part of the house falls (its sound).
+      void core.countHouse?.().catch(() => undefined);
+      const next = core.rescue ?? null;
       setView(next);
-      if (!core || !next) return;
+      if (!next) return;
       const p = core.camera.position;
       setMessage(rescueMessage(next, [p.x, p.y, p.z]));
-      // Asked here, between two frames; a lost device or a closed studio simply gives no answer.
-      void core.countRescue?.().catch(() => undefined);
     }, LOOK_MS);
     return () => clearInterval(timer);
-  }, [shown, coreRef]);
+  }, [coreRef]);
   const start = () => {
     const core = coreRef.current;
     if (!core?.startRescue?.()) return;

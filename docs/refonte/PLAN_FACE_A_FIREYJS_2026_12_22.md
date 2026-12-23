@@ -69,6 +69,7 @@ Un seul décor, très soigné : sol de terre et d’herbe éclairé par le feu, 
 Cire translucide, bassin qui reflète la flamme, mèche courbe, base bleue. Petite scène, gros effet, et le souffle peut l’éteindre pour de vrai.
 
 Depuis C207, elle fond, coule et se consume jusqu’au bout, la flamme tient sur sa mèche et la lumière se diffuse dans la cire ([journal](journal/C207.md)). Image et durée à juger par l’utilisateur.
+Depuis C208, elle éclaire sa table, ses objets et le mur, avec des ombres qui suivent la flamme ([journal](journal/C208.md)). Image à juger par l’utilisateur.
 
 ### 6. Une propagation qu’on combat · C203
 

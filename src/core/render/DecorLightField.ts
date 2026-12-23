@@ -281,6 +281,30 @@ export class DecorLightField {
     })().compute(count).setName('core/decor-lights');
   }
 
+  /**
+   * C208: the flame as one ball of light, summed over its `count` brightest clusters: centre in the
+   * world (w: vertical deviation), power (irradiance = power / r²; w: sideways deviation). Mirror:
+   * decorFlame. Constant over a mesh: to be evaluated per vertex, never per pixel.
+   */
+  flame(count: number): { at: Node; power: Node } {
+    const run = (wanted: 'at' | 'power') => (Fn(() => {
+      const listed: Node = (int(texture3D(this.lightList).load(ivec3(0, 0, 0)).level(float(0)).r) as Node).min(count).toVar();
+      const power: Node = vec3(0).toVar(), centre: Node = vec3(0).toVar(), square: Node = vec3(0).toVar(), luma: Node = float(0).toVar();
+      Loop({ start: int(0), end: listed, type: 'int', condition: '<' }, ({ i: slot }: { i: Node }) => {
+        const { cluster, to } = this.lightAt(slot);
+        const rgb: Node = texture3D(this.clusterPower).load(cluster).level(float(0)).rgb.toVar(), l: Node = dot(rgb, vec3(...DECOR_LIGHT_LUMA)).toVar();
+        power.addAssign(rgb); luma.addAssign(l); centre.addAssign(to.mul(l)); square.addAssign(to.mul(to).mul(l));
+      });
+      const mean: Node = centre.div(max(luma, 1e-20)).toVar(), size = this.blockWorld;
+      // One emission cell of its own, or a flame in a single cluster would be a point.
+      const spread: Node = max(square.div(max(luma, 1e-20)).sub(mean.mul(mean)), vec3(0)).add(1 / 3).sqrt().mul(size).toVar();
+      return wanted === 'at'
+        ? vec4(mean.mul(size).add(vec3(this.boxMin.x, this.boxMin.y, this.boxMin.z)), spread.y)
+        : vec4(power.mul((DECOR_LIGHT_CLUSTER * size) ** 3), spread.x.add(spread.z).mul(0.5));
+    }) as Node)().toVarying(`v_flame_${wanted}`);
+    return { at: run('at'), power: run('power') };
+  }
+
   /** Centre of a listed cluster, in emission cells (mirror: the `to` of decorGather). */
   private lightAt(slot: Node): { cluster: Node; to: Node } {
     const clusters = this.clusterDims;

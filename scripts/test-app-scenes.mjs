@@ -69,6 +69,7 @@ if (process.argv.includes('--browser')) {
       assert.equal(admitted.document.preset, scene.preset);
       assert.equal(admitted.document.tier, 'M');
       assert.deepEqual(admitted.document.camera, scene.camera);
+      assert.deepEqual(admitted.document.gust, scene.draught, `${scene.id}: the air of its room`);
       assert.equal(Object.hasOwn(admitted.document, 'scene'), false);
       assert.equal(new URL(url).hash, '');
       assert.equal(new URL(url).searchParams.get('unrelated'), 'keep');
@@ -266,13 +267,22 @@ if (process.argv.includes('--browser')) {
           }
         }
         if (scene.id === 'bougie') {
-          // C202: in the studio the recipe draws and holds its own candle; only the table is left of the model.
+          // C202: in the studio the recipe draws and holds its own candle. C208: it stands on a dressed table,
+          // drawn by code; the mask reads the table and the plain shapes that hide the flame.
           root.remove(gltf.scene);
           const table = assembleDecor(gltf.scene, scene);
-          assert.deepEqual(table.meshes.map((mesh) => mesh.name), ['Table/plateau', ...Array(4).fill('Table/pied')]);
+          assert.deepEqual(table.meshes.map((mesh) => mesh.name), ['Table/plateau', ...Array(table.root.userData.fireOccluders.length).fill('Table/solide')]);
+          for (const tier of ['S', 'M']) {
+            const grid = createGridSpec(tier, 0.16), mask = voxelizeObstacles({ grid, floorCenter: [0, 0, 0], meshes: snapshots(table.meshes) });
+            assert.ok(mask.every((value) => value === 0), `${tier}: nothing of the table inside the simulated box`);
+          }
+          // A widened box reaches the things: their plain solids are closed and hold the smoke.
+          const wide = createGridSpec('S', 0.16, [4, 2, 4]), held = voxelizeObstacles({ grid: wide, floorCenter: [0, 0, 0], meshes: snapshots(table.meshes) });
+          assert.equal(sample(held, wide, [0.134, 0.03, 0]), 255, 'apple'); assert.equal(sample(held, wide, [-0.14, 0.02, -0.06]), 255, 'books');
+          assert.equal(sample(held, wide, [0, 0.07, 0]), 0, 'flame');
           for (const name of ['Socle', 'Cire', 'MecheSombre', 'Meche']) assert.equal(table.root.getObjectByName(name).visible, false, name);
-          for (const mesh of table.meshes) { mesh.geometry.dispose(); mesh.material.dispose(); mesh.removeFromParent(); }
           root.add(gltf.scene);
+          disposeDecor(table.root);
         }
       } finally {
         disposeDecor(root); disposeDecor(root);

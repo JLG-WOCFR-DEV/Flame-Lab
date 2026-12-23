@@ -26,7 +26,9 @@ un id de scène explicite prime sur l'autosave et recale la caméra du catalogue
   0,0253 m enveloppe son support analytique, y compris au pied légèrement
   irrégulier du modèle. L'asset ne contient pas de table :
   un plateau de **0,32 × 0,012 × 0,26 m** et quatre pieds sont ajoutés sous y=0.
-  Depuis C202, le studio masque la bougie de ce modèle et n'en garde que la table :
+  Depuis C208, le studio dessine à la place une table habitée (`stillLife.ts`, sans
+  asset), éclairée par la flamme de la recette ; voir le journal C208.
+  Depuis C202, le studio masque la bougie de ce modèle :
   la recette dessine la sienne. Le catalogue natif garde le modèle entier.
 
 Le sol studio nommé `core/floor` est masqué pendant le décor et sa visibilité

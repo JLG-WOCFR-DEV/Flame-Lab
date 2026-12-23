@@ -29,6 +29,7 @@ import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
 import type { SmokeLookParams } from './render/smokeLook.ts';
 import { recipeSheets, sheetsSuit, type FlameSheetParams } from './render/flameSheets.ts';
 import { FireFieldLight, registerFireFieldLight } from './render/FireFieldLight.ts';
+import { FlameShadows, type FireOccluder } from './render/flameShadows.ts';
 import { createFanProp, createFlowArrows, createJetTrail, createLanceProp, createShockRing, guideRim, placeJetTrail } from './render/guideProps.ts';
 import { POWDERS, PyroSession, type PowderId } from './fx/pyro.ts';
 import { Ambience, Weather, type AmbienceId, type WeatherId } from './render/ambience.ts';
@@ -159,6 +160,8 @@ export class FlameCore implements FlameEngine {
    * per build (its field belongs to the volume renderer); null before the first.
    */
   private fireField: FireFieldLight | null = null;
+  /** C208: shapes of the decor that hide the candle's flame from the things around it. */
+  private readonly flameShadows = new FlameShadows();
   /** C125: forced model (bench, rollback); null lets the profile and the recipe decide. */
   private fireLightOverride: FireLightModel | null = null;
   private fireModel: FireLightModel = 'point';
@@ -246,6 +249,8 @@ export class FlameCore implements FlameEngine {
   private melt?: CandleMelt;
   private meltedSolid = 0;
   private candleDrop = 0;
+  /** Revision of the wax the shadows were last given. */
+  private shadedRim = -1;
   private readonly candleLean: [number, number] = [0, 0];
   /** Mask given by the scene (setObstacleMask), kept for the solids that move with the candle. */
   private obstacleMask: Uint8Array | null = null;
@@ -715,6 +720,14 @@ export class FlameCore implements FlameEngine {
     if (down !== this.meltedSolid) { this.meltedSolid = down; this.setObstacleMask(this.obstacleMask); }
   }
 
+  /** C208: the rim as it stands now throws the candle's own shadow on the table. */
+  private shadeCandle(): void {
+    const { melt } = this, key = melt?.revision ?? -1;
+    if (key === this.shadedRim || !this.flameShadows) return;
+    this.shadedRim = key;
+    this.flameShadows.setCandle(melt && this.preset.solids[0].a, melt?.spec.radius, melt?.rim, melt?.level);
+  }
+
   /** C207: camera and target go down with the flame, less than it does: the dish comes into view. */
   private lowerCamera(): void {
     const drop = this.melt ? this.melt.sunk * 0.7 : 0, by = this.candleDrop - drop;
@@ -741,6 +754,9 @@ export class FlameCore implements FlameEngine {
     this.extraProps.clear();
     for (const object of objects) this.extraProps.add(object);
     this.scene.add(this.extraProps);
+    // C208: a decor lists the plain shapes that hide the flame (guarded: CPU harnesses skip the constructor).
+    const lit = objects.find((object) => object.userData.fireOccluders);
+    this.flameShadows?.setOccluders((lit?.userData.fireOccluders ?? []) as readonly FireOccluder[], lit?.position);
   }
 
   /** C125: the light model in force: the GPU light field, or the CPU point light. */
@@ -1808,7 +1824,7 @@ export class FlameCore implements FlameEngine {
     this.wick = preset.candle ? new CandleWick(preset.brushes, preset.worldHeight) : undefined;
     // C207: another grid keeps the candle as it has melted; another recipe, or a reset, gives a new one.
     if (this.candleDrop) { this.camera.position.y += this.candleDrop; this.controls.target.y += this.candleDrop; }
-    this.candleDrop = 0; this.meltedSolid = 0; this.obstacleMask = null;
+    this.candleDrop = 0; this.meltedSolid = 0; this.obstacleMask = null; this.shadedRim = -1;
     this.melt = preset.candle ? (this.preset?.candle === preset.candle && this.melt ? this.melt : new CandleMelt(preset.candle)) : undefined;
     // C170.1: a rebuilt scene invalidates every earlier aim.
     this.surfacePicker?.dispose();
@@ -1875,7 +1891,7 @@ export class FlameCore implements FlameEngine {
     // C125: a new field, so a new light (guarded: CPU harnesses build a core without the constructor).
     if (this.fireLight) {
       if (this.fireField) this.scene.remove(this.fireField);
-      this.fireField = new FireFieldLight(this.volume.decorLight);
+      this.fireField = new FireFieldLight(this.volume.decorLight, 1, this.flameShadows);
       this.scene.add(this.fireField);
     }
     if (this.renderProfileId && this.renderProfileId !== 'balanced') {
@@ -2475,6 +2491,7 @@ export class FlameCore implements FlameEngine {
       this.candleLook.ember.value = this.wick.ember(this.solver.simulationTime);
       this.candleLook.lit.value = this.wick.lit ? 1 : 0;
       this.candleLook.update();
+      this.shadeCandle();
       this.lowerCamera();
     }
     const lance = this.lanceProp, fan = this.fanProp;
@@ -2519,7 +2536,8 @@ export class FlameCore implements FlameEngine {
     }
     const [wx, , wz] = this.solver.effectiveWind;
     const speed = Math.hypot(wx, wz);
-    fan.visible = !this.view && speed > 0.02;
+    // C208: among the things of a table the air is a draught of the room, not a fan.
+    fan.visible = !this.view && speed > 0.02 && !this.flameShadows?.dressed;
     if (fan.visible) {
       const { min, size } = this.solver.bounds;
       const ux = wx / speed, uz = wz / speed;

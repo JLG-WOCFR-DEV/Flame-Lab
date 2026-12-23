@@ -207,6 +207,23 @@ export function decorLightList(count: number, clusterAt: (index: number) => Deco
   return list;
 }
 
+/**
+ * C208: the flame as one ball of light, summed over the first `count` listed clusters. Emission cells
+ * for the centre and the two deviations (sideways, upward), one cell of width of its own included.
+ */
+export function decorFlame(count: number, list: readonly number[], clusters: Dims, clusterAt: (index: number) => DecorCluster): { centre: [number, number, number]; power: [number, number, number]; side: number; up: number } {
+  const power: [number, number, number] = [0, 0, 0], sum = [0, 0, 0], square = [0, 0, 0];
+  let luma = 0;
+  for (const index of list.slice(0, count)) {
+    const cluster = clusterAt(index), cell = [index % clusters[0], Math.floor(index / clusters[0]) % clusters[1], Math.floor(index / (clusters[0] * clusters[1]))], l = decorLuma(cluster.rgb);
+    luma += l;
+    for (let a = 0; a < 3; a += 1) { const at = (cell[a] + cluster.centre[a]) * DECOR_LIGHT_CLUSTER; power[a] += cluster.rgb[a]; sum[a] += at * l; square[a] += at * at * l; }
+  }
+  const centre = sum.map((v) => v / Math.max(luma, 1e-20)) as [number, number, number];
+  const spread = square.map((v, a) => Math.sqrt(Math.max(v / Math.max(luma, 1e-20) - centre[a] ** 2, 0) + 1 / 3));
+  return { centre, power, side: (spread[0] + spread[2]) / 2, up: spread[1] };
+}
+
 /** Share of the light an emission cell lets through: a plane one fine cell thick across the block is opaque. */
 export function decorCellTransmission(meanSolid: number, block: number): number {
   return 1 - Math.min(1, Math.max(0, meanSolid * block));

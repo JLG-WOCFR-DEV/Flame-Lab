@@ -4,6 +4,7 @@ import { decorPositionId, positionableDecor } from '../../core/persistence/scene
 import type { PresetId } from '../../core/presets.ts';
 import { GRID_TIERS, type GridTier } from '../../core/sim/gridSpec.ts';
 import type { Vec3 } from '../../core/sim/emitters.ts';
+import type { WindGust } from '../../core/sim/windGust.ts';
 
 export type StudioSceneId = 'piece' | 'bougie';
 export interface StudioScene {
@@ -15,6 +16,8 @@ export interface StudioScene {
   readonly scale: Vec3;
   readonly position: Vec3;
   readonly camera: CameraPose;
+  /** Air of the room, set when the scene opens; the wind controls show it and change it. */
+  readonly draught?: WindGust;
 }
 
 // Served under the build base (relative builds, artifact hosting); '/' in the dev server and in Node tests.
@@ -26,9 +29,11 @@ export const STUDIO_SCENES: readonly StudioScene[] = [
   { id: 'piece', label: 'Pièce avec cheminée', description: 'Feu de bois visuel, hotte creuse et conduit ouvert à travers le plafond.',
     asset: withBase('/scene-library/piece-v2.gltf'), preset: 'bois', scale: [0.45, 0.45, 0.45], position: [-0.81, -0.054, 0.5625],
     camera: { position: [0.65, 1.2, 3.3], target: [-0.45, 0.58, 0.25], fov: 48 } },
-  { id: 'bougie', label: 'Bougie sur table', description: 'Une flamme calme sur une table en bois.',
+  { id: 'bougie', label: 'Bougie sur table', description: 'Une flamme sur une table en bois, des objets autour, des ombres qui dansent.',
     asset: withBase('/scene-library/bougie-v1.gltf'), preset: 'bougie', scale: [0.11, 0.088, 0.11], position: [0, 0, 0],
-    camera: { position: [0.21, 0.14, 0.3], target: [0, 0.055, 0], fov: 38 } },
+    camera: { position: [0.21, 0.14, 0.3], target: [0, 0.055, 0], fov: 38 },
+    // C208: a breath now and then, or the shadows would stand still.
+    draught: { frequency: 24, peak: [0.36, 0, 0.12], spread: 30, variation: 70, durationVariation: 50, gapVariation: 60 } },
 ];
 
 export function getStudioScene(id: string | null): StudioScene | null {
@@ -72,6 +77,11 @@ export function withoutStudioDecorAnchor(document: SceneDocument): SceneDocument
   return validateSceneDocument({ ...document, obstacles });
 }
 
+/** The recipe as a scene shows it when nothing was changed: its view and the air of its room. */
+export function sceneDefaults(document: SceneDocument, scene: StudioScene): SceneDocument {
+  return { ...document, camera: scene.camera, ...(scene.draught ? { gust: scene.draught } : {}) };
+}
+
 /** A new catalogue entry uses its defaults. An edited entry may recover its own save. */
 export function admitStudioScene(url: string, fallback: SceneDocument, entryState?: unknown): { document: SceneDocument; scene: StudioScene | null; message: string } {
   const parsed = new URL(url);
@@ -84,5 +94,5 @@ export function admitStudioScene(url: string, fallback: SceneDocument, entryStat
     return { document: fallback, scene, message: '' };
   }
   const tier = GRID_TIERS.find((entry) => entry === parsed.searchParams.get('tier')) ?? fallback.tier;
-  return { document: validateSceneDocument({ ...createSceneDocument(scene.preset, tier), camera: scene.camera }), scene, message: '' };
+  return { document: validateSceneDocument(sceneDefaults(createSceneDocument(scene.preset, tier), scene)), scene, message: '' };
 }

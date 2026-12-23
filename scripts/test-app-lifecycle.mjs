@@ -7,6 +7,7 @@ import { parseAst } from 'rolldown/parseAst';
 import { applyStudioScene, initialStudioProfile, saveStudioProfile, studioEngineForProfile, studioRenderOverrides } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
 import { AUTOSAVE_KEY, createSceneDocument, createShareUrl, serializeSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
+import { sceneDefaults } from '../src/app/scenes/catalogue.ts';
 import { readStudioScene, sceneWithParameter } from '../src/app/sceneState.ts';
 import { cameraPosesEqual } from '../src/app/sceneCamera.ts';
 import { applyParameter, PARAMETERS } from '../src/app/parameters.ts';
@@ -144,7 +145,7 @@ const savedStartupTiers = [];
 const context = {
   movedStudioScene, withoutStudioDecorAnchor, hasScenePositions, prepareMovedDecor, preparePlacedRecipe,
   DEFAULT_DOMAIN_STEPS,
-  createCoreHost, createSceneDocument, applyStudioScene, studioRenderOverrides, saveStudioProfile, getPreset, presetSupportsPaddle,
+  createCoreHost, createSceneDocument, sceneDefaults, applyStudioScene, studioRenderOverrides, saveStudioProfile, getPreset, presetSupportsPaddle,
   profileRef: { current: 'balanced' }, setProfile() {},
   canDetectStudioProfile: () => true, requestedStudioEngine: () => 'tsl',
   startupRenderProfile: () => 'fluid', navigator: { gpu: {} }, URL,

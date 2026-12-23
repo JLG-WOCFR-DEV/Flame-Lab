@@ -28,7 +28,7 @@ import { usePyroVj } from './audio/usePyroVj.ts';
 import { requestedFoyer } from '../core/engine/select.ts';
 import type { FoyerMode } from '../core/foyer.ts';
 import { LOGS_PREVIEW, openingFire, rememberWelcomeFire, showsLogs, urlWithFire } from './welcomeFire.ts';
-import { movedStudioScene, studioSceneUrl, withoutStudioDecorAnchor } from './scenes/catalogue.ts';
+import { movedStudioScene, sceneDefaults, studioSceneUrl, withoutStudioDecorAnchor } from './scenes/catalogue.ts';
 import { createSceneSaves, sceneSlotKey, slotRevision, type SceneSaveView } from './sceneSaves.ts';
 import { createSceneHistory, settingsNeedRebuild, type HistoryDirection } from './sceneHistory.ts';
 import { createSceneSession, prepareMovedDecor, prepareSceneDecor } from './scenes/session.ts';
@@ -566,7 +566,7 @@ export function useFlameStudio() {
   const defaultSceneDocument = (preset: PresetId, tier: GridTier) => {
     const document = createSceneDocument(preset, tier);
     const scene = studioSceneRef.current;
-    return scene?.preset === preset ? { ...document, camera: scene.camera } : document;
+    return scene?.preset === preset ? sceneDefaults(document, scene) : document;
   };
   const rebuildDocument = async (next: SceneDocument, { paddle, cancel, retainDecor = true, edit, restore, message = '' }: RebuildOptions = {}) => {
     const host = hostRef.current;

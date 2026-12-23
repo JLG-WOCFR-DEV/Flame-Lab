@@ -1,8 +1,9 @@
-// C202: the wick of the candle (breath, smoke, relight, water) and the drawing's geometry, CPU only.
+// C202, C207: the wick of the candle (breath, smoke, relight, water), its wax that melts and the drawn surfaces, CPU only.
 import assert from 'node:assert/strict';
 import { CANDLE_WICK, CandleWick, SMOULDER } from '../src/core/candle.ts';
 import { getPreset, PRESETS } from '../src/core/presets.ts';
-import { candleWall } from '../src/core/render/candleLook.ts';
+import { CANDLE_MELT, CandleMelt, wickPoint } from '../src/core/candleMelt.ts';
+import { CandleShape } from '../src/core/render/candleShape.ts';
 import { DEFAULT_COMBUSTION, reactCell } from '../src/core/sim/combustion.ts';
 import { WetFuel } from '../src/core/sim/emitters.ts';
 import { createToolBrushes } from '../src/core/tools.ts';
@@ -97,18 +98,65 @@ const above = (wick, share, aside = 0) => [wick.point[0] + aside * h, wick.point
   assert.equal(wet.apply(body, [], h, DT, 6), body);
   checks.push('une mèche séchée retrouve toute sa flamme');
 }
-// 6. The wall is closed and finite, and stays above the solid that holds the light's reading point.
+// 6. C207: the wax. Whole life in calm air: it sinks steadily, spills on several sides, stays finite and bounded, and ends.
+const calm = { burning: true, lean: [0, 0], heats: [] }, spec = preset.candle;
+const burn = (melt, seconds, air = calm) => { for (let i = 0; i < Math.round(seconds / DT); i += 1) melt.step(DT, air); return melt; };
+const low = (melt) => Math.min(...melt.rim), high = (melt) => Math.max(...melt.rim), amount = (field) => field.reduce((a, b) => a + b, 0);
 {
-  const wall = candleWall(preset.candle);
-  let crest = 0;
-  for (let ring = 0; ring < wall.rings; ring += 1) for (let s = 0; s < 64; s += 1) {
-    const at = wall.at(ring, s / 64 * Math.PI * 2); assert.ok(at.every(Number.isFinite));
-    assert.ok(Math.hypot(at[0], at[2]) < preset.candle.radius * 1.2); crest = Math.max(crest, at[1]);
+  const melt = new CandleMelt(spec); assert.equal(melt.level, spec.pool); assert.ok(Math.abs(high(melt) - spec.rim) < 0.002 && low(melt) > spec.pool - 0.002);
+  assert.ok(melt.born > 0 && amount(melt.coat) > 0, 'elle apparaît déjà coulée');
+  const notches = new Set(); let life = 0, last = melt.level;
+  while (!melt.spent && life < 600) {
+    burn(melt, 1); life += 1; if (melt.spilling >= 0) notches.add(Math.floor(melt.spilling / CANDLE_MELT.sectors * 8));
+    assert.ok(melt.level < last, 'le bassin descend'); last = melt.level;
+    assert.ok(low(melt) > melt.level - 0.0012, 'le bord retient le bassin'); assert.ok(high(melt) < melt.level + 0.006);
   }
-  assert.ok(Math.abs(crest - preset.candle.rim) < 0.002);
-  const solid = preset.solids[0]; assert.ok(solid.b[1] + solid.radius < preset.candle.pool, 'le bassin est au-dessus du solide');
-  const tip = preset.candle.wick.at(-1), body = preset.brushes.at(-1);
-  assert.ok(Math.hypot(tip[0] - body.a[0], tip[1] - body.a[1], tip[2] - body.a[2]) < 0.006, 'la mèche est dans la flamme');
-  checks.push('cire fermée et finie, mèche dans la flamme');
+  assert.ok(life > 200 && life < 330, `une vie de ${life} s`); assert.ok(notches.size >= 3, `coule de ${notches.size} côtés`);
+  assert.ok(melt.runs.length < 12 && [...melt.coat].every((v) => v >= 0 && v <= CANDLE_MELT.thick + 1e-9) && [...melt.fresh].every((v) => v >= 0 && v <= 1));
+  assert.ok(amount(melt.foot) > 0, 'la cire atteint la coupelle'); assert.equal(melt.vigor, 0);
+  const revision = melt.revision; burn(melt, 200, { ...calm, burning: false }); assert.equal(melt.liquid, 0); assert.ok([...melt.fresh].every((v) => v === 0)); assert.equal(melt.runs.length, 0);
+  const still = melt.revision; assert.ok(still > revision); burn(melt, 1, { ...calm, burning: false }); assert.equal(melt.revision, still, 'froide, plus rien ne bouge ni ne se redessine');
+  melt.reset(); const fresh = new CandleMelt(spec); burn(melt, 40); burn(fresh, 40);
+  for (const field of ['rim', 'coat', 'fresh', 'foot']) assert.deepEqual(melt[field], fresh[field], `remise à neuf identique : ${field}`);
+  assert.deepEqual(melt.runs, fresh.runs); assert.equal(melt.level, fresh.level);
+  checks.push(`cire : ${life} s de vie, coule de ${notches.size} côtés sur 8, fige, repart à neuf à l’identique`);
+}
+// 7. The side the flame leans to, or a torch held near, melts first; elsewhere nothing changes much.
+{
+  const side = (melt, sign) => { let sum = 0, count = 0; for (let i = 0; i < CANDLE_MELT.sectors; i += 1) { const c = Math.cos(i / CANDLE_MELT.sectors * Math.PI * 2) * sign; if (c > 0.8) { sum += melt.rim[i] - melt.level; count += 1; } } return sum / count; };
+  const still = burn(new CandleMelt(spec), 15), windy = burn(new CandleMelt(spec), 15, { ...calm, lean: [0.6, 0] });
+  assert.ok(side(windy, 1) < side(still, 1) - 0.0002, 'le côté du vent fond');
+  const torch = burn(new CandleMelt(spec), 1.5, { ...calm, heats: [{ at: [-spec.radius, spec.rim, 0], reach: 0.008 }] });
+  assert.ok(side(torch, -1) < side(burn(new CandleMelt(spec), 1.5), -1) - 0.0004, 'la flamme de l’outil fond le bord');
+  checks.push('le bord fond du côté du vent et sous la flamme d’un outil');
+}
+// 8. The wick carries the flame down, then starves it; blown, it stays where the wax left it.
+{
+  const c = candle(), melt = burn(new CandleMelt(spec), 60), first = c.wick.point, tip = melt.wickAt(0.85), start = melt.firstWickAt(0.85);
+  const shift = [tip[0] - start[0], tip[1] - start[1], tip[2] - start[2]]; c.wick.carry(shift, 1); c.run(DT);
+  assert.ok(Math.abs(c.wick.point[1] - first[1] - shift[1]) < 1e-12 && shift[1] < -0.008); assert.ok(Math.abs(c.wick.brushes[1].b[1] - preset.brushes[1].b[1] - shift[1]) < 1e-12);
+  c.wick.carry(shift, 0.4); c.run(DT); const weak = c.wick.brushes[1].fuelRate; assert.ok(weak < preset.brushes[1].fuelRate * 0.7 && weak > 0, 'elle baisse');
+  c.wick.carry(shift, 0); c.run(DT); assert.equal(c.wick.lit, false); assert.equal(c.wick.smoking(c.time), true, 'puis meurt en fumant');
+  c.wick.reset(); assert.equal(c.wick.brushes, preset.brushes); assert.deepEqual(c.wick.point, first);
+  const at = wickPoint(CANDLE_MELT.wickLength, CANDLE_MELT.curl, 1), [foot, body] = preset.brushes;
+  assert.ok(at[1] > 0.008 && Math.hypot(at[0], at[2]) < body.radius + body.softness, 'le bout de la mèche est dans la flamme');
+  assert.ok(foot.a[1] < spec.pool + at[1] * 0.5 && body.a[1] < spec.pool + at[1], 'la flamme prend sur la mèche, pas au-dessus');
+  checks.push('la flamme descend avec la mèche, faiblit, puis s’éteint faute de cire');
+}
+// 9. Drawn surfaces: finite, closed around the solid, normals outwards, at every age.
+{
+  const melt = new CandleMelt(spec), shape = new CandleShape(melt);
+  for (const age of [0, 80, 100, 100]) {
+    burn(melt, age); shape.update(); shape.updateWick();
+    for (const surface of [shape.wax, shape.pool, shape.wick]) assert.ok([...surface.position, ...surface.normal, ...surface.wet].every(Number.isFinite));
+    const { position: p, normal: n, sides } = shape.wax; let outward = 0;
+    for (let i = 0; i < sides; i += 1) { const o = (20 * sides + i) * 3; outward += Number(p[o] * n[o] + p[o + 2] * n[o + 2] > 0); }
+    assert.ok(outward > sides * 0.98, `côté tourné vers l’extérieur ${outward}/${sides}`);
+    const up = shape.pool.normal[(8 * sides + 3) * 3 + 1]; assert.ok(up > 0.9, 'le bassin regarde vers le haut');
+    for (let i = 0; i < p.length; i += 3) assert.ok(Math.hypot(p[i], p[i + 2]) < 0.041 && p[i + 1] >= -1e-6, 'la cire reste dans la coupelle');
+    assert.ok([...shape.entries].every(Number.isFinite));
+  }
+  const solid = preset.solids[0]; assert.ok(solid.b[1] + solid.radius < spec.pool, 'le bassin est au-dessus du solide');
+  checks.push('surfaces finies et bien tournées à tout âge');
 }
 console.log(`core candle PASS\n- ${checks.join('\n- ')}`);

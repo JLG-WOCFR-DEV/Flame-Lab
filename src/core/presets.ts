@@ -97,7 +97,7 @@ export interface FlamePreset {
   readonly flameSheets?: boolean | Partial<FlameSheetParams>;
   /** C201 décor (render/ambience.ts) this recipe opens on; absent: the studio. Recipe data only, like `embers`. */
   readonly ambience?: AmbienceId;
-  /** C202 candle with a wick that can be blown out and lit again (candle.ts, render/candleLook.ts). Recipe data only, like `embers`; TSL only. */
+  /** C202 candle with a wick that can be blown out and lit again, C207 and wax that melts (candle.ts, candleMelt.ts, render/candleLook.ts). Recipe data only, like `embers`; TSL only. */
   readonly candle?: CandleSpec;
   /** C203 the house can be saved from its fire (rescue.ts); needs `collapse`. Recipe data only, like `embers`; TSL only. */
   readonly rescue?: RescueSpec;
@@ -256,14 +256,14 @@ export const PRESETS: readonly FlamePreset[] = [
     // 1.25 mm cells in M: the blue base spans several cells above the wax.
     worldHeight: 0.16,
     boundary: OPEN,
-    // C202: slower gas and more expansion swell the flame in its middle, a real teardrop.
-    combustion: { burnRate: 28, heatRelease: 2.6, sootYield: 0.1, sootOxidation: 35, sootOxidationFuelCut: 4, sootDissipation: 2, linearCooling: 7.5, radiativeCooling: 1.6, fuelDissipation: 1, expansion: 1.1 },
+    // C202, C207: slower gas and more expansion swell the flame in its middle, a real teardrop.
+    combustion: { burnRate: 28, heatRelease: 2.6, sootYield: 0.1, sootOxidation: 35, sootOxidationFuelCut: 4, sootDissipation: 2, linearCooling: 7.5, radiativeCooling: 1.6, fuelDissipation: 1, expansion: 1.6 },
     flow: { buoyancy: 0.7, turbulence: 0.025, vorticity: 0.025, vorticityFlameBoost: 0.2, turbulenceScale: 35, turbulenceRise: 0.04, drag: 2, sootWeight: 0 },
-    render: { exposure: 7, gasGlow: 20, emissionGamma: 1.1, kelvinBase: 1500, kelvinPerHeat: 350, blueStrength: 40, blueSootCut: 0.01, blueColor: [0.04, 0.22, 1], sootExtinction: 40, detailAmplitude: 0.15, detailScale: 55, detailRise: 0.05, raySteps: 128, bloomStrength: 0.25, bloomThreshold: 0.8 },
+    render: { exposure: 7, gasGlow: 20, emissionGamma: 0.95, kelvinBase: 1500, kelvinPerHeat: 350, blueStrength: 40, blueSootCut: 0.01, blueColor: [0.04, 0.22, 1], sootExtinction: 40, detailAmplitude: 0.15, detailScale: 55, detailRise: 0.05, raySteps: 128, bloomStrength: 0.25, bloomThreshold: 0.8 },
     brushes: [
-      // Two visual source zones: a cool blue foot, then the luminous body.
-      createBrush('base-meche', { kind: 'fuel', shape: 'capsule', a: [0, 0.0585, 0], b: [0, 0.063, 0], radius: 0.003, softness: 0.002, fuelRate: 2.5, heat: 0.42, speed: 0.08, velocityResponse: 10, direction: [0, 1, 0], flicker: 0.04 }),
-      createBrush('meche', { kind: 'fuel', shape: 'capsule', a: [0, 0.065, 0], b: [0, 0.068, 0], radius: 0.0028, softness: 0.003, fuelRate: 32, heat: 0.75, speed: 0.06, velocityResponse: 6, direction: [0, 1, 0], flicker: 0.04 }),
+      // Two visual source zones: a cool blue cup around the wick, then the luminous body on its upper part.
+      createBrush('base-meche', { kind: 'fuel', shape: 'capsule', a: [0, 0.0565, 0], b: [0.0004, 0.06, 0.0001], radius: 0.003, softness: 0.002, fuelRate: 5, heat: 0.42, speed: 0.08, velocityResponse: 10, direction: [0, 1, 0], flicker: 0.04 }),
+      createBrush('meche', { kind: 'fuel', shape: 'capsule', a: [0.0008, 0.0615, 0.0002], b: [0.0017, 0.065, 0.0005], radius: 0.0025, softness: 0.003, fuelRate: 21, heat: 0.5, speed: 0.06, velocityResponse: 6, direction: [0, 1, 0], flicker: 0.04 }),
     ],
     solids: [
       // C202: a hair lower than the drawn wax, so the light of the fire is read above the pool.
@@ -273,10 +273,9 @@ export const PRESETS: readonly FlamePreset[] = [
       { solid: { shape: 'capsule', a: [0, -0.02, 0], b: [0, 0.035, 0], radius: 0.022 }, color: '#efe6d6' },
     ],
     candle: {
-      radius: 0.022, rim: 0.0565, pool: 0.0535, poolRadius: 0.0172,
-      wick: [[0, 0.049, 0], [0.0002, 0.0555, 0], [0.0009, 0.0605, 0.0003], [0.0026, 0.0636, 0.0009], [0.0044, 0.0641, 0.0014]],
+      radius: 0.022, rim: 0.0565, pool: 0.0535,
     },
-    camera: { position: [0.113, 0.112, 0.181], target: [0, 0.068, 0], fov: 32 },
+    camera: { position: [0.113, 0.112, 0.181], target: [0, 0.061, 0], fov: 32 },
     lightGain: 1200,
     decorLight: 10,
     heatHaze: 1,

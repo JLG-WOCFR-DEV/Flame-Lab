@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createSceneDocument, createShareUrl } from '../src/core/persistence/index.ts';
+import { getPreset } from '../src/core/presets.ts';
 
 const base = process.env.APP_URL ?? 'http://127.0.0.1:5626/';
 const reference = createSceneDocument('bougie', 'S');
@@ -70,7 +71,7 @@ try {
   legacy.hash = '#flame-core-v1=' + Buffer.from(JSON.stringify({ ...reference, version: 1 })).toString('base64url');
   await page.goto(legacy.href);
   await ready();
-  assert.deepEqual(await page.evaluate(() => window.__FLAME_CORE__.preset.brushes.find(brush => brush.id === 'meche').a), [0, 0.065, 0]);
+  assert.deepEqual(await page.evaluate(() => window.__FLAME_CORE__.preset.brushes.find(brush => brush.id === 'meche').a), getPreset('bougie').brushes.find(brush => brush.id === 'meche').a);
   assert.deepEqual(errors, []);
   console.log(`[C156a] Autosave v2 sous l’ancienne clé et lien v1 prioritaires. Chrome ${browser.version()}, headless.`);
 } finally {

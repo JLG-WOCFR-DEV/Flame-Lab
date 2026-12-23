@@ -311,7 +311,8 @@ export interface FlameEngine {
   readonly logFeed?: { readonly count: number; readonly capacity: number; readonly falling: boolean; readonly lit: boolean } | null;
   addLog?(): boolean;
   /** C202 (TSL engine): whether the candle on screen burns (null: no candle), a breath on its wick, and a match. */
-  readonly candle?: { readonly lit: boolean } | null;
+  /** C207: `spent` when no wax is left, `left` its share. */
+  readonly candle?: { readonly lit: boolean; readonly spent?: boolean; readonly left?: number } | null;
   blowCandle?(): boolean;
   lightCandle?(): boolean;
   /** C203 (TSL engine): a house on screen that can be saved, the rescue under way (null: none), its start, and one count of the house (outside the frame loop). */

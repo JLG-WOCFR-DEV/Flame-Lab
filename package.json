@@ -38,6 +38,7 @@
     "c172:accueil:browser": "node scripts/refonte/c172-accueil.mjs",
     "c206:premiers-pas:browser": "node scripts/refonte/c206-premiers-pas.mjs",
     "c203:cabane:browser": "node scripts/refonte/c203-cabane.mjs",
+    "c207:fonte:browser": "node scripts/refonte/c207-fonte.mjs",
     "c202:bougie:browser": "node scripts/refonte/c202-bougie.mjs",
     "c201:clairiere:browser": "node scripts/refonte/c201-clairiere.mjs",
     "c205:planar:browser": "node scripts/refonte/c205-planar.mjs",

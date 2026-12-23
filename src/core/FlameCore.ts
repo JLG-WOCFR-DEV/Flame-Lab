@@ -18,6 +18,7 @@ import { HearthLook, hasHearthLook, type WoodLook } from './render/hearthLook.ts
 import { CabinLook, hasCabinLook } from './render/cabinLook.ts';
 import { CandleLook } from './render/candleLook.ts';
 import { CANDLE_WICK, CandleWick, SMOULDER } from './candle.ts';
+import { CandleMelt, type CandleHeat } from './candleMelt.ts';
 import { CabinRescue, RESCUE, type RescueView } from './rescue.ts';
 import { initialTally, readTallyRow } from './sim/woodTally.ts';
 import { PaddleRunoff } from './paddleRunoff.ts';
@@ -38,7 +39,7 @@ import { PaperMeshes } from './render/paperMesh.ts';
 import { PaperFire } from './sim/paperBurn.ts';
 import { FlameEmbers } from './embers/FlameEmbers.ts';
 import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createGridSpec, type GridTier } from './sim/gridSpec.ts';
-import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type SteamPuff, type Vec3 } from './sim/emitters.ts';
+import { MAX_BRUSHES, WetFuel, brushWeight, estimateBrushPower, type FlameBrush, type SteamPuff, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
 import { type FoyerMode } from './foyer.ts';
@@ -241,6 +242,13 @@ export class FlameCore implements FlameEngine {
   /** C202: the wick and the drawing of a recipe with a candle. */
   private wick?: CandleWick;
   private candleLook?: CandleLook;
+  /** C207: the wax that melts, how far (m) the solver's solid and the camera have followed it, and the lean of the flame. */
+  private melt?: CandleMelt;
+  private meltedSolid = 0;
+  private candleDrop = 0;
+  private readonly candleLean: [number, number] = [0, 0];
+  /** Mask given by the scene (setObstacleMask), kept for the solids that move with the candle. */
+  private obstacleMask: Uint8Array | null = null;
   /** Combustion of the scene while the blown wick smokes with its own (candle.ts SMOULDER). */
   private keptCombustion?: Partial<CombustionParams>;
   private readonly puffForward = new THREE.Vector3();
@@ -659,8 +667,9 @@ export class FlameCore implements FlameEngine {
    * change discards it: rebuild the mask for the new grid.
    */
   setObstacleMask(mask: Uint8Array | null): void {
-    const grid = this.solver.grid;
-    const base = this.recipeMask ? (mask ? this.recipeMask.slice() : this.recipeMask) : rasterizeSolids(grid, [0, 0, 0], this.preset.solids);
+    this.obstacleMask = mask;
+    const grid = this.solver.grid, own = this.meltedSolid ? undefined : this.recipeMask;
+    const base = own ? (mask ? own.slice() : own) : rasterizeSolids(grid, [0, 0, 0], this.candleSolids());
     if (mask) {
       if (mask.length !== grid.cellCount) throw new RangeError(`Masque d'obstacles : ${mask.length} valeurs pour ${grid.cellCount} cellules.`);
       for (let i = 0; i < base.length; i += 1) base[i] = Math.max(base[i], mask[i]);
@@ -668,6 +677,59 @@ export class FlameCore implements FlameEngine {
     this.solver.setSolidMask(base);
     // C125: the decor light is occluded by this mask (guarded: CPU harnesses without a volume).
     this.volume?.invalidateDecorLight?.();
+  }
+
+  /** C207: the solids of the recipe, those of a candle as low as its wax. */
+  private candleSolids(): readonly SolidShape[] {
+    const down = this.meltedSolid;
+    if (!down) return this.preset.solids;
+    const lower = (p: Vec3): Vec3 => [p[0], p[1] - down, p[2]];
+    return this.preset.solids.map((solid) => ({ ...solid, a: lower(solid.a), b: lower(solid.b) }));
+  }
+
+  /** C207: one step of the wax. The solid follows by whole cells of the grid: a mask every few seconds, never per frame. */
+  private stepCandle(dt: number, tools: readonly FlameBrush[]): void {
+    const { melt, wick } = this;
+    if (!melt || !wick) return;
+    const wind = this.solver.effectiveWind, lean = this.candleLean, foot = this.preset.solids[0].a, height = this.preset.worldHeight;
+    const rise = Math.max(0.2, this.solver.flow.buoyancy);
+    let x = wind[0] / rise, z = wind[2] / rise;
+    const heats: CandleHeat[] = [];
+    for (const tool of tools) {
+      if (!tool.enabled) continue;
+      if (tool.kind === 'force') { const push = brushWeight(tool, wick.point) * Math.min(1, tool.strength / (height * 25)); x += tool.direction[0] * push; z += tool.direction[2] * push; }
+      else if ((tool.kind === 'heat' || tool.kind === 'fuel') && tool.heat >= 0.5) heats.push({ at: [tool.a[0] - foot[0], tool.a[1] - foot[1], tool.a[2] - foot[2]], reach: tool.radius + tool.softness });
+    }
+    const size = Math.max(1, Math.hypot(x, z)), keep = Math.exp(-dt / 0.4);
+    lean[0] = lean[0] * keep + x / size * (1 - keep); lean[1] = lean[1] * keep + z / size * (1 - keep);
+    melt.step(dt, { burning: wick.lit, lean, heats });
+    this.followCandle();
+  }
+
+  private followCandle(): void {
+    const { melt, wick } = this;
+    if (!melt || !wick) return;
+    const tip = melt.wickAt(0.85), start = melt.firstWickAt(0.85);
+    wick.carry([tip[0] - start[0], tip[1] - start[1], tip[2] - start[2]], melt.vigor);
+    const cell = this.solver.grid.cellSize, down = Math.max(0, Math.round(melt.sunk / cell)) * cell;
+    if (down !== this.meltedSolid) { this.meltedSolid = down; this.setObstacleMask(this.obstacleMask); }
+  }
+
+  /** C207: camera and target go down with the flame, less than it does: the dish comes into view. */
+  private lowerCamera(): void {
+    const drop = this.melt ? this.melt.sunk * 0.7 : 0, by = this.candleDrop - drop;
+    if (by === 0) return;
+    this.candleDrop = drop;
+    this.camera.position.y += by; this.controls.target.y += by;
+    this.camera.updateMatrixWorld();
+  }
+
+  /** C207: lets the wax burn `seconds` at once, without its flame (captures, tests). */
+  ageCandle(seconds: number): boolean {
+    if (this.disposed || this.warming || !this.melt || !this.wick?.lit || !(seconds > 0)) return false;
+    for (let i = 0; i < Math.min(600, seconds) * 60; i += 1) this.melt.step(SIMULATION_DT, { burning: true, lean: this.candleLean, heats: [] });
+    this.followCandle();
+    return true;
   }
 
   /**
@@ -910,6 +972,7 @@ export class FlameCore implements FlameEngine {
     this.foyerSession?.reset(this.preset);
     this.hearth?.reset();
     this.wick?.reset();
+    if (this.melt) { this.melt.reset(); this.followCandle(); }
     this.rescueRun = null;
     this.smoulder(false);
     if (added > 0) this.solver.removeAddedLogs(this.occupancyWith(0), this.preset.props.length);
@@ -1362,12 +1425,15 @@ export class FlameCore implements FlameEngine {
   getCameraPose(): CameraPose {
     const p = this.camera.position;
     const t = this.controls.target;
-    return { position: [p.x, p.y, p.z], target: [t.x, t.y, t.z], fov: this.camera.fov };
+    // C207: as if the candle had not melted, so that a pose saved now frames a new one.
+    const up = this.candleDrop || 0;
+    return { position: [p.x, p.y + up, p.z], target: [t.x, t.y + up, t.z], fov: this.camera.fov };
   }
 
   setCameraPose(pose: CameraPose): void {
     this.camera.position.set(...pose.position);
     this.controls.target.set(...pose.target);
+    if (this.candleDrop) { this.camera.position.y -= this.candleDrop; this.controls.target.y -= this.candleDrop; }
     this.camera.fov = pose.fov;
     this.camera.updateProjectionMatrix();
     // C66: a first-person pose moves the eye (kept clear of solids) and sets the view.
@@ -1493,14 +1559,18 @@ export class FlameCore implements FlameEngine {
   }
 
   /** C202: whether the candle of the scene burns; null when the recipe has none. */
-  get candle(): { readonly lit: boolean } | null { return this.wick ? { lit: this.wick.lit } : null; }
+  get candle(): { readonly lit: boolean; readonly spent: boolean; readonly left: number } | null {
+    return this.wick ? { lit: this.wick.lit, spent: this.melt?.spent ?? false, left: this.melt?.left ?? 1 } : null;
+  }
 
   /** C202: a breath on the wick, from the camera. False without a lit candle. */
   blowCandle(): boolean { return !this.disposed && !this.warming && !this.exportRun && (this.wick?.blow() ?? false); }
 
-  /** C202: light the wick again, dry. False without a candle or when it burns. */
+  /** C202: light the wick again, dry; C207: of a new candle when the wax is all burnt. False without a candle or when it burns. */
   lightCandle(): boolean {
-    if (this.disposed || this.warming || this.exportRun || !this.wick?.light(this.solver.simulationTime)) return false;
+    if (this.disposed || this.warming || this.exportRun || !this.wick || this.wick.lit) return false;
+    if (this.melt?.spent) { this.melt.reset(); this.followCandle(); }
+    this.wick.light(this.solver.simulationTime);
     this.wetFuel?.dry();
     return true;
   }
@@ -1736,6 +1806,10 @@ export class FlameCore implements FlameEngine {
     this.keptCombustion = undefined;
     this.rescueRun = null;
     this.wick = preset.candle ? new CandleWick(preset.brushes, preset.worldHeight) : undefined;
+    // C207: another grid keeps the candle as it has melted; another recipe, or a reset, gives a new one.
+    if (this.candleDrop) { this.camera.position.y += this.candleDrop; this.controls.target.y += this.candleDrop; }
+    this.candleDrop = 0; this.meltedSolid = 0; this.obstacleMask = null;
+    this.melt = preset.candle ? (this.preset?.candle === preset.candle && this.melt ? this.melt : new CandleMelt(preset.candle)) : undefined;
     // C170.1: a rebuilt scene invalidates every earlier aim.
     this.surfacePicker?.dispose();
     this.surfacePicker = undefined;
@@ -1997,6 +2071,7 @@ export class FlameCore implements FlameEngine {
     // C202: breath, sparks and flames of every origin act on the wick.
     if (this.wick) {
       const lit = this.wick.lit;
+      this.stepCandle(dt, transient);
       this.wick.step(dt, this.solver.simulationTime, transient);
       this.wickDrops = transient.some((b) => b.kind === 'quench' && b.enabled) ? 0 : this.wickDrops + dt;
       // The wick itself remembers that it is out; lit, it dries soon after the last drop.
@@ -2158,7 +2233,7 @@ export class FlameCore implements FlameEngine {
     };
     if (preset.candle) {
       // C202: the candle draws itself; the first solid tells where it stands (scene positions move it).
-      this.candleLook = new CandleLook(preset.candle, preset.solids[0].a, this.volume, this.solver.noise);
+      this.candleLook = new CandleLook(this.melt!, preset.solids[0].a, this.volume, this.solver.noise);
       this.candleLook.gain.value = this.fireModel === 'field' ? this.fireField?.intensity ?? 0 : 0;
       this.scene.add(this.candleLook.group);
       return;
@@ -2379,7 +2454,9 @@ export class FlameCore implements FlameEngine {
     if (this.rescueRun) this.metrics.activity.fire = Math.max(this.rescueRun.fire, rest > 0 ? 0.35 * burning / rest : 0);
     this.metrics.activity.jet = held ? 1 : 0;
     // Share of the recipe's own fuel that water has put out (0 dry, 1 drowned).
-    const soaked = rest > 0 && !this.rescueRun ? 1 - burning / rest : 0;
+    // C207: a candle that ends, or takes a breath, is weak but not wet.
+    const dry = this.wick?.lit ? this.recipeBrushes.reduce((sum, b) => sum + estimateBrushPower(b), 0) : rest;
+    const soaked = rest > 0 && !this.rescueRun ? 1 - burning / Math.max(1e-9, dry) : 0;
     this.metrics.activity.soaked = Number.isFinite(soaked) ? Math.max(0, Math.min(1, soaked)) : 0;
     const fx = this.metrics.fx;
     if (fx) {
@@ -2397,6 +2474,8 @@ export class FlameCore implements FlameEngine {
     if (this.candleLook && this.wick) {
       this.candleLook.ember.value = this.wick.ember(this.solver.simulationTime);
       this.candleLook.lit.value = this.wick.lit ? 1 : 0;
+      this.candleLook.update();
+      this.lowerCamera();
     }
     const lance = this.lanceProp, fan = this.fanProp;
     if (!lance || !fan) return;

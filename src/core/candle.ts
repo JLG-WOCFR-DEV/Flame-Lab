@@ -8,6 +8,7 @@
  *   lit        the recipe's own brushes, the very same array
  *   blown      a breath held on the wick starves the flame, then puts it out: ember and smoke
  *   smoking    for a few seconds a flame near the smoke, even above, lights the wick again
+ *   starved    C207: the wax is all burnt (candleMelt.ts): the flame shrinks, then goes out in smoke
  *   drowned    water puts it out without smoke; any flame on the wick dries and lights it
  * Visual effects only.
  */
@@ -17,12 +18,9 @@ import type { CombustionParams } from './sim/combustion.ts';
 /** Drawing of the candle, in metres from the foot of its solid (render/candleLook.ts). */
 export interface CandleSpec {
   readonly radius: number;
-  /** Crest of the rim, surface of the melted wax and its radius. */
+  /** Crest of the rim and surface of the melted wax when the candle appears; then candleMelt.ts moves them. */
   readonly rim: number;
   readonly pool: number;
-  readonly poolRadius: number;
-  /** Wick from the wax to its bent tip. */
-  readonly wick: readonly Vec3[];
 }
 
 export const CANDLE_WICK = {
@@ -54,7 +52,12 @@ export const SMOULDER: Readonly<Partial<CombustionParams>> = Object.freeze({
 
 export class CandleWick {
   private readonly source: readonly FlameBrush[];
-  private readonly tip: Vec3;
+  private readonly rest: Vec3;
+  /** C207: the recipe's brushes where the melting candle carries them; the very same array while it has not moved. */
+  private carried: readonly FlameBrush[];
+  private shift: Vec3 = [0, 0, 0];
+  private vigor = 1;
+  private tip: Vec3;
   private readonly height: number;
   private current: readonly FlameBrush[];
   private burning = true;
@@ -66,10 +69,22 @@ export class CandleWick {
 
   constructor(source: readonly FlameBrush[], domainHeight: number) {
     this.source = source;
+    this.carried = source;
     this.current = source;
     this.height = domainHeight;
     const body = source[source.length - 1];
-    this.tip = [(body.a[0] + body.b[0]) / 2, (body.a[1] + body.b[1]) / 2, (body.a[2] + body.b[2]) / 2];
+    this.rest = [(body.a[0] + body.b[0]) / 2, (body.a[1] + body.b[1]) / 2, (body.a[2] + body.b[2]) / 2];
+    this.tip = this.rest;
+  }
+
+  /** C207: the wick has moved by `shift` since the candle was new, and the wax left feeds this share of the flame. */
+  carry(shift: Vec3, vigor: number): void {
+    this.vigor = vigor;
+    if (shift[0] === this.shift[0] && shift[1] === this.shift[1] && shift[2] === this.shift[2]) return;
+    const move = (p: Vec3): Vec3 => [p[0] + shift[0], p[1] + shift[1], p[2] + shift[2]];
+    this.shift = [shift[0], shift[1], shift[2]];
+    this.carried = shift[0] === 0 && shift[1] === 0 && shift[2] === 0 ? this.source : this.source.map((brush) => ({ ...brush, a: move(brush.a), b: move(brush.b) }));
+    this.tip = move(this.rest);
   }
 
   get lit(): boolean { return this.burning; }
@@ -105,6 +120,7 @@ export class CandleWick {
   reset(): void {
     this.burning = true; this.wet = false; this.breath = 0; this.puffLeft = 0;
     this.since = Number.NEGATIVE_INFINITY;
+    this.carry([0, 0, 0], 1);
     this.current = this.source;
   }
 
@@ -118,7 +134,8 @@ export class CandleWick {
         if (tool.kind === 'force' && tool.enabled) flow = Math.max(flow, brushWeight(tool, this.tip) * Math.min(1, tool.strength / (this.height * 25)));
       }
       this.breath = flow > breathMin ? this.breath + dt * flow : Math.max(0, this.breath - dt * recover);
-      if (this.breath >= blowOut) { this.burning = false; this.since = time; this.breath = 0; this.puffLeft = 0; }
+      // C207: blown out, or no wax left to feed it.
+      if (this.breath >= blowOut || this.vigor <= 0) { this.burning = false; this.since = time; this.breath = 0; this.puffLeft = 0; }
     } else if (tools.some((tool) => this.lights(tool, time))) this.light(time);
     const next = this.compose(time);
     const changed = next !== this.current;
@@ -137,14 +154,14 @@ export class CandleWick {
   private compose(time: number): readonly FlameBrush[] {
     const { blowOut, growth, spark, smoke } = CANDLE_WICK;
     if (this.burning) {
-      const level = Math.min(1, spark + (1 - spark) * Math.max(0, time - this.since) / growth) * (1 - 0.7 * Math.min(1, this.breath / blowOut));
-      return level >= 1 ? this.source : this.source.map((brush) => ({ ...brush, fuelRate: brush.fuelRate * level }));
+      const level = Math.min(1, spark + (1 - spark) * Math.max(0, time - this.since) / growth) * (1 - 0.7 * Math.min(1, this.breath / blowOut)) * (0.25 + 0.75 * this.vigor);
+      return level >= 1 ? this.carried : this.carried.map((brush) => ({ ...brush, fuelRate: brush.fuelRate * level }));
     }
     const left = this.smoking(time) ? 1 - (time - this.since) / smoke : 0;
     // The thread of smoke leans slowly from side to side: it leaves the wick straight, then curls.
     const lean: Vec3 = [Math.sin(time * 5.1) * 0.6 + Math.sin(time * 9.7 + 1) * 0.3, 1, Math.cos(time * 4.3) * 0.6];
     // The first slot carries the smoke: a blown candle asks the solver for no extra brush.
-    return this.source.map((brush, index) => (index > 0 || left <= 0 ? { ...brush, enabled: false } : createBrush(brush.id, {
+    return this.carried.map((brush, index) => (index > 0 || left <= 0 ? { ...brush, enabled: false } : createBrush(brush.id, {
       kind: 'fuel', shape: 'sphere', a: this.tip, radius: 0.0095 * this.height, softness: 0.006 * this.height,
       fuelRate: 55 * left, heat: 0.42, speed: this.height, velocityResponse: 12, direction: lean, flicker: 0,
     })));

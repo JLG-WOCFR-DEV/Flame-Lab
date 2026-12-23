@@ -17,7 +17,7 @@ import { compareFingerprints } from './refonte/c127-recipes-identity.mjs';
 import { sameMarch } from './refonte/c127-march-shader.mjs';
 import { uniform } from 'three/tsl';
 import { OPENNESS_PATHS, OPENNESS_SAMPLES, SHOULDER_KNEE, SMOKE_LOOK, TEAR_FREQUENCY, rimColour, rimDirection, scatterAlbedo, shoulderColour, skyOpenness, smokeCoolness, tearFactor, tearPhase } from '../src/core/render/smokeLook.ts';
-import { FLAME_SHEETS, sheetEmission, sheetMean, sheetsSuit } from '../src/core/render/flameSheets.ts';
+import { FLAME_SHEETS, recipeSheets, sheetEmission, sheetMean, sheetsSuit } from '../src/core/render/flameSheets.ts';
 import { Ambience, AMBIENCES, Weather } from '../src/core/render/ambience.ts';
 import { bladePlaces, CLEARING, firGeometry, groundHeight, treePlaces, trunkGeometry } from '../src/core/render/nightClearing.ts';
 import { DETAIL_FLOW_MAX_SPEED, DETAIL_FLOW_PERIOD, blendFlowDetail, flowDetailWithFineOctave, clampFlowVelocity, detailFlowCoordinate, detailFlowOffset, detailFlowPhases } from '../src/core/render/detailFlow.ts';
@@ -2234,6 +2234,18 @@ test('C188: a skin thinner than the step is averaged exactly, whatever the steps
   assert.ok(sheetEmission(0.8, 0.8, 1, 1) < 0.01 * sheetEmission(0.8, 0.8, 1, 0), 'le gaz non brûlé contre le bois reste sombre');
   assert.equal(sheetEmission(0.8, 0.8, 1, 0), FLAME_SHEETS.strength / (1 + FLAME_SHEETS.soot));
   assert.deepEqual(['bougie', 'chalumeau', 'bois', 'torche', 'brasier'].map((id) => sheetsSuit({ id })), [false, false, true, true, true]);
+});
+
+test('C188: a recipe may set its own sheets; the Torch keeps the whole of its clear core', () => {
+  for (const preset of PRESETS) { const p = recipeSheets(preset); assert.deepEqual(Object.keys(p), Object.keys(FLAME_SHEETS)); assert.ok(Object.values(p).every(Number.isFinite) && p.strength > 0 && p.width > 0 && p.body > 0 && p.body <= 1); }
+  const torch = PRESETS.find((preset) => preset.id === 'torche'), own = recipeSheets(torch);
+  assert.equal(own.body, 1, 'le cœur n’est pas assombri'); assert.ok(own.strength < FLAME_SHEETS.strength); assert.equal(sheetEmission(1, 1, 0, 0, own), 0, 'pied bleu gardé');
+  for (const id of ['bois', 'brasier', 'fumee']) assert.deepEqual(recipeSheets(PRESETS.find((preset) => preset.id === id)), { ...FLAME_SHEETS });
+  // Settings given while off, as at the build of a recipe: nothing is drawn, the button then uses them.
+  const volume = c127Volume(); volume.setFlameSheets(false, own);
+  assert.equal(volume.flameSheets, false); assert.equal(volume.sheetUniforms.body.value, 1);
+  volume.setFlameSheets(true); assert.deepEqual(Object.fromEntries(Object.entries(volume.sheetUniforms).map(([k, u]) => [k, u.value])), own);
+  volume.dispose();
 });
 
 test('C188: the sheets are uniforms only; an export keeps its own', () => {

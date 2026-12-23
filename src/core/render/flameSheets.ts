@@ -1,5 +1,5 @@
 /**
- * C188 — luminous sheets (trial; on by default only on the logs that burn out). CPU mirror of
+ * C188 — luminous sheets (on by default on the recipes that say so: `flameSheets` in presets.ts). CPU mirror of
  * the thin layer the raymarch adds to the fire. Look-only (VFX).
  *
  * The emission of before fills the whole hot volume: tongues that cross in front of one another
@@ -28,6 +28,10 @@ export interface FlameSheetParams {
 }
 
 export const FLAME_SHEETS: Readonly<FlameSheetParams> = Object.freeze({ strength: 10, heat: 0.8, width: 0.12, soot: 0.3, fuel: 5, body: 0.4 });
+
+/** Settings of a recipe: those above, but the ones it gives itself (the Torch keeps its clear core). */
+export const recipeSheets = (preset: Pick<FlamePreset, 'flameSheets'>): FlameSheetParams =>
+  ({ ...FLAME_SHEETS, ...(typeof preset.flameSheets === 'object' ? preset.flameSheets : {}) });
 
 /** Flames whose look is their blue cone and clear core: the switch is not offered there. */
 const BLUE_FLAMES: readonly string[] = ['bougie', 'chalumeau'];

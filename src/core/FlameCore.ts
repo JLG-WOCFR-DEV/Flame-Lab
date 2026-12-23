@@ -21,7 +21,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
 import type { SmokeLookParams } from './render/smokeLook.ts';
-import { sheetsSuit, type FlameSheetParams } from './render/flameSheets.ts';
+import { recipeSheets, sheetsSuit, type FlameSheetParams } from './render/flameSheets.ts';
 import { FireFieldLight, registerFireFieldLight } from './render/FireFieldLight.ts';
 import { createFanProp, createFlowArrows, createJetTrail, createLanceProp, createShockRing, guideRim, placeJetTrail } from './render/guideProps.ts';
 import { POWDERS, PyroSession, type PowderId } from './fx/pyro.ts';
@@ -799,7 +799,7 @@ export class FlameCore implements FlameEngine {
   /** C188: whether the luminous sheets are drawn at present; null where they do not suit the flame (blue cones). */
   get flameSheets(): boolean | null { return sheetsSuit(this.preset) ? this.volume.flameSheets ?? false : null; }
 
-  private wantedFlameSheets(): boolean { return sheetsSuit(this.preset) && (this.flameSheetsChoice ?? this.preset.flameSheets ?? false); }
+  private wantedFlameSheets(): boolean { return sheetsSuit(this.preset) && (this.flameSheetsChoice ?? Boolean(this.preset.flameSheets)); }
 
   /** C188: hot switch of the luminous sheets (render/flameSheets.ts); off is the image of before, null follows the recipe. Same rules as setSmokeLook. */
   setFlameSheets(choice: boolean | null, params?: Partial<FlameSheetParams>): void {
@@ -1729,7 +1729,8 @@ export class FlameCore implements FlameEngine {
     this.applyHeatHaze();
     this.applyDetailNoise();
     if (this.wantedSmokeLook() && !this.deviceLost) this.volume.setSmokeLook(true);
-    if (this.wantedFlameSheets() && !this.deviceLost) this.volume.setFlameSheets(true);
+    // The settings of the recipe are given even while off: the button may turn them on later.
+    if (!this.deviceLost) this.volume.setFlameSheets(this.wantedFlameSheets(), recipeSheets(preset));
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
       pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1, detailOctaves: this.volume.params.detailOctaves,

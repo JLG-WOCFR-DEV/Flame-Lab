@@ -40,7 +40,7 @@ Le plus gros écart, et la condition pour que nos gestes donnent envie.
 
 ### 2. Flammes en nappes · C188
 
-**Livré le 22 décembre 2026 et retenu par l’utilisateur sur le foyer expérimental, Bois et Brasier, au bouton ailleurs** ([journal](journal/C188.md)).
+**Livré le 22 décembre 2026 et retenu par l’utilisateur sur le foyer expérimental, Bois et Brasier ; sur la Torche depuis le 23 décembre, image à juger ; au bouton ailleurs** ([journal](journal/C188.md)).
 
 Une flamme réelle brille surtout sur une couche mince, là où le gaz rencontre l’air. FireyJS intègre cette couche de façon exacte entre deux échantillons du rayon ; elle reste donc nette même avec peu d’échantillons. Notre rendu colore tout le volume chaud, puis ajoute du bruit : d’où le grain.
 
@@ -50,7 +50,7 @@ Une flamme réelle brille surtout sur une couche mince, là où le gaz rencontre
 
 ### 3. Un décor de nuit pour le foyer · C201
 
-**Livré le 22 décembre 2026, au choix dans le panneau Ambiance, image à juger** ([journal](journal/C201.md)).
+**Livré le 22 décembre 2026 et retenu par l’utilisateur : d’office avec « Bûches qui se consument », au choix ailleurs** ([journal](journal/C201.md)).
 
 Un seul décor, très soigné : sol de terre et d’herbe éclairé par le feu, lisière et relief lointains, ciel sombre. Il donne l’échelle et la profondeur qui manquent au fond noir. Le fond noir reste disponible.
 

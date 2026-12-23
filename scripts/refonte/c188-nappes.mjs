@@ -51,6 +51,8 @@ async function cost(page) {
       return [...sums.values()].sort((a, b) => a - b)[sums.size >> 1];
     };
     const march = { off: [], on: [] };
+    // The GPU starts at full clock: the first window reads up to 40 % low, whichever state it draws. Thrown away.
+    await window.__draw(false, 12); await measure('raymarch', 80, () => core.renderFrame());
     for (const on of [false, true, true, false, false, true, true, false]) { await window.__draw(on, 12); march[on ? 'on' : 'off'].push(await measure('raymarch', 40, () => core.renderFrame())); }
     const gas = core.solverForTools.vapourPasses?.length ? [] : null, step = [];
     for (let k = 0; k < 3; k += 1) {
@@ -80,8 +82,8 @@ async function run(name) {
   }
   if (modes.includes('cost')) {
     Object.assign(got, await cost(page));
-    // The least loaded window of each: this machine is shared.
-    const off = Math.min(...got.march.off), on = Math.min(...got.march.on);
+    // Medians: a single fast window must not decide.
+    const median = (list) => { const s = list.toSorted((a, b) => a - b), k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; }, off = median(got.march.off), on = median(got.march.on);
     got.marchMs = { off, on, change: on / off - 1 };
     console.log(`${name} : marche ${off.toFixed(2)} → ${on.toFixed(2)} ms (${(got.marchMs.change * 100).toFixed(0)} %) · pas ${Math.min(...got.step).toFixed(2)} ms${got.gas ? ` dont gaz ${Math.min(...got.gas).toFixed(2)} ms` : ''}`,
       JSON.stringify(got.march, (_, v) => (typeof v === 'number' ? Number(v.toFixed(2)) : v)));

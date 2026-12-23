@@ -11,6 +11,7 @@ import type { FlowParams } from './sim/FlameSolver.ts';
 import type { BoundaryFlags } from './sim/multigrid.ts';
 import type { SolidShape } from './sim/solids.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
+import type { FlameSheetParams } from './render/flameSheets.ts';
 import type { AmbienceId } from './render/ambience.ts';
 import type { SolidFuelParams } from './sim/solidFuel.ts';
 import type { CollapseGroup } from './sim/collapse.ts';
@@ -90,8 +91,8 @@ export interface FlamePreset {
   readonly reserveLogs?: readonly SolidShape[];
   /** C178 sculpted smoke (render/smokeLook.ts) drawn by default on this recipe. Recipe data only, like `embers`. */
   readonly smokeLook?: boolean;
-  /** C188 luminous sheets (render/flameSheets.ts) drawn by default on this recipe. Recipe data only, like `embers`. */
-  readonly flameSheets?: boolean;
+  /** C188 luminous sheets (render/flameSheets.ts) drawn by default on this recipe, with its own settings if given. Recipe data only, like `embers`. */
+  readonly flameSheets?: boolean | Partial<FlameSheetParams>;
   /** C201 décor (render/ambience.ts) this recipe opens on; absent: the studio. Recipe data only, like `embers`. */
   readonly ambience?: AmbienceId;
   /** C66 scene light intensities; default hemisphere 0.25 and key 0.35. */
@@ -319,6 +320,9 @@ export const PRESETS: readonly FlamePreset[] = [
     lightGain: 160,
     decorLight: 30,
     heatHaze: 1.5,
+    // Whole body kept, wide and hotter skin: with the common settings the foot went dull and a second bright
+    // ball shone at mid-height, where the plume cools through the heat of the skin (journal C188).
+    flameSheets: { body: 1, strength: 4, heat: 0.95, width: 0.16 },
   },
   {
     id: 'brasier',

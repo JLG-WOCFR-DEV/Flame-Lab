@@ -205,7 +205,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C210](refonte/journal/C210.md) — d’après de vraies flammes : douze films de bois qui brûle regardés et mesurés, langues jaunes séparées par du noir aux Bûches, au Feu de bois, au Brasier et à la Cabane.
 - [C206](refonte/journal/C206.md) — première visite : programmes graphiques compilés en parallèle et une seule fois ; guide des premiers pas (souffler, bûche, arroser).
 - [C172](refonte/journal/C172.md) — les bûches dans la clairière en scène d’accueil : ce que chaque adresse ouvre, choix gardé, temps d’ouverture.
-- [C204](refonte/journal/C204.md) — se montrer : lien partagé qui garde décor, météo et rendu, liens de l’accueil admis par l’app de bureau.
+- [C204](refonte/journal/C204.md) — se montrer : lien partagé qui garde décor, météo et rendu, liens de l’accueil admis par l’app de bureau, bande-annonce de 30 s.
 - [C205](refonte/journal/C205.md) — flamme 2D : noms des curseurs lisibles de nouveau, calcul GPU réduit de plus d’un tiers à simulation égale.
 - [C176](refonte/journal/C176.md) — souffler sur les braises (C176.3, table corrigée) et ajouter une bûche sans réinitialiser (C176.2) sur le foyer expérimental, plus la lecture des bancs corrigée.
 - [C186a](refonte/journal/C186a.md) — Correctif `outil-souffle` (`brush.strength`) et profilage CPU opt-in zéro allocation de `ApproxFlameEngine` (`c186:profile`, 430–545 dégradés/image, verdict `indéterminé` sur M4).

@@ -85,6 +85,8 @@ Depuis C209, elle se casse en morceaux qui tombent, avec braises, cendre et choc
 
 ### 7. Se montrer · C204
 
+**Livré le 24 décembre 2026, film à juger par l’utilisateur** ([journal](journal/C204.md)). Le composant attend une demande.
+
 - Ouverture directe sur le Foyer, première image la plus rapide possible, mesurée avant et après.
 - Lien partagé qui rouvre le cadrage et les réglages.
 - Bande-annonce sonore de 30 s tournée avec les gestes, à partir des prises rejouables (C192).

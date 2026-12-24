@@ -17,18 +17,17 @@ export const LOG_DROP = { height: 0.5, seconds: 0.32 } as const;
 
 /**
  * Estimated release of one added log over the peak of the three logs, against
- * the time since it landed (s): the mean of logs added at 60, 120 and 180 s, the end
- * from those of 60 and 120 s (browser, grid M, spread vapour, journal C188). It drives the
- * sound and the gauges, never the image.
+ * the time since it landed (s): the mean of logs added at 60, 120 and 180 s
+ * (browser, grid M, journal C210). It drives the sound and the gauges, never the image.
  */
-export const ADDED_LOG_CURVE = [[0, 0], [10, 0.14], [20, 0.2], [45, 0.24], [90, 0.27], [130, 0.24], [170, 0.13], [210, 0.03], [260, 0]] as const;
+export const ADDED_LOG_CURVE = [[0, 0], [10, 0.15], [20, 0.22], [45, 0.28], [90, 0.3], [130, 0.26], [170, 0.16], [210, 0.02], [260, 0]] as const;
 
 /**
  * Estimated strength under which the hearth no longer lights a fresh log:
- * one added at 180 s (0.37) catches, one added at 240 s (0.04) never does, even
- * with the bellows (journal C176.2). In between is not measured.
+ * one added at 240 s (0.25) catches, one added at 270 s (0.11) does not
+ * (journal C210). In between is not measured.
  */
-export const LOG_LIGHTS_ABOVE = 0.12;
+export const LOG_LIGHTS_ABOVE = 0.18;
 
 export class LogFeed {
   readonly capacity: number;

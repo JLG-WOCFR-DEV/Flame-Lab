@@ -54,7 +54,7 @@ console.log(JSON.stringify({ ...report, errors }));
 assert.deepEqual(errors, []);
 assert.deepEqual([report.before.mode, report.before.wood, report.before.brushes], [null, false, 3]);
 assert.deepEqual([report.on.mode, report.on.wood, report.on.brushes, report.pressed], ['buches', true, 1, 'true']);
-assert.ok(report.burning.fire > 0.5, 'force estimée après l’amorce');
+assert.ok(report.burning.fire > 0.4, 'force estimée après l’amorce');
 assert.deepEqual([report.off.mode, report.off.wood, report.off.brushes], [null, false, 3]);
 assert.deepEqual([report.paddle.mode, report.paddle.wood, report.paddle.paddle], [null, false, true]);
 assert.equal(report.torche, 0);

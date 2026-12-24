@@ -9,7 +9,7 @@
  * wood cell. `temoin-froid`: the same log without priming (stays cold).
  *
  * `buches` (C171.5): the three logs of Bois, lit under their crossing, burning on
- * their own wood for about three minutes, then down to embers. `buches-chaud`: the same, preheated.
+ * their own wood for about four minutes, then down to embers. `buches-chaud`: the same, preheated.
  *
  * Visual effects only: neither the burn speed nor the flame height claim a
  * physical behaviour.
@@ -59,8 +59,8 @@ export const RESERVE_LOGS: readonly SolidShape[] = [
   { shape: 'capsule', a: [0.224, 0.069, -0.273], b: [0.032, 0.329, 0.113], radius: 0.052, combustible: true },
 ];
 
-/** C171.5: release of the three logs over their peak, grid M, every point from 20 s on measured again with the spread vapour (journal C188). */
-export const LOGS_BURN_CURVE = [[0, 0.9], [11, 0.6], [20, 0.63], [45, 0.81], [60, 0.89], [90, 1], [120, 0.91], [150, 0.8], [180, 0.37], [240, 0.04], [300, 0]] as const;
+/** C171.5: release of the three logs over their peak, grid M, every point from 11 s on measured again with the taller fire (journal C210). */
+export const LOGS_BURN_CURVE = [[0, 0.9], [11, 0.41], [20, 0.52], [45, 0.73], [60, 0.81], [90, 0.96], [120, 1], [150, 0.99], [180, 0.7], [210, 0.4], [240, 0.25], [270, 0.11], [300, 0.05], [360, 0]] as const;
 
 /** Linear reading of a burn curve at simulated time `time` (held before its first and after its last point). */
 export function burnLevel(curve: readonly (readonly [number, number])[], time: number): number {
@@ -79,14 +79,14 @@ export function primingLevel(priming: { readonly hold: number; readonly fade: nu
   return Math.max(0, 1 - (time - priming.hold) / Math.max(priming.fade, 1e-6));
 }
 
-/** Cooling of the hot gas the wood of these fires was set with; the Bois of the studio burns taller since C210. */
+/** Cooling of the hot gas the witness log was set with; Bois and its three logs burn taller since C210. */
 const FOYER_COOLING = { linearCooling: 4, radiativeCooling: 1.4 } as const;
 
 /** The variant of `bois` for `mode`; any other recipe is returned unchanged. */
 export function foyerPreset(recipe: FlamePreset, mode: FoyerMode): FlamePreset {
   if (recipe.id !== 'bois' || recipe.priming || recipe.solidFuel) return recipe;
+  if (mode === 'buches' || mode === 'buches-chaud') return threeLogs(recipe, mode === 'buches-chaud');
   const base: FlamePreset = { ...recipe, combustion: { ...recipe.combustion, ...FOYER_COOLING } };
-  if (mode === 'buches' || mode === 'buches-chaud') return threeLogs(base, mode === 'buches-chaud');
   const drawn: SolidShape = { shape: 'capsule', ...LOG, combustible: true };
   const primed = mode !== 'temoin-froid';
   return {
@@ -128,7 +128,7 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     })],
     priming: FOYER_PRIMING,
     burnCurve: LOGS_BURN_CURVE,
-    // C210: the film of Bois with stronger skins: this fire is smaller than the one its brushes feed.
+    // C210: the film and the cooling of Bois, as tall as it, with stronger skins: its gas is thinner than the one the brushes feed.
     decorLight: 90,
     flameSheets: { body: 0, strength: 14, width: 0.1, contrast: 1.4, pivot: 1, blue: 0.5 },
     ambience: 'clairiere',
@@ -138,7 +138,8 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     props: solids.map((solid) => ({ solid, color: '#3b2a1f', model: 'buche' as const })),
     // C188: the gas leaves the wood over 2 cm instead of one layer of cells (the grain of the flames was
     // born there). It bathes the logs more, so the wood takes later and slower than on the single log:
-    // with its settings the three logs caught as one block in 20 s (journal C188).
-    solidFuel: { conduction: 3e-5, heatUpRate: 0.5, ignitionHeat: 0.75, pyrolysisRate: 0.006, fuelYield: 2100, charCooling: 0.05, bellowsBoost: 1.4, bellowsMinTheta: 0.28, bellowsPyrolysisGain: 0.8, vapourSpread: 0.022, vapourFlicker: 0.6 },
+    // with its settings the three logs caught as one block in 20 s (journal C188). C210: the taller fire
+    // bathes them more still, so they heat slower (0.35, 0.5 before) to keep fresh wood at the peak.
+    solidFuel: { conduction: 3e-5, heatUpRate: 0.35, ignitionHeat: 0.75, pyrolysisRate: 0.006, fuelYield: 2100, charCooling: 0.05, bellowsBoost: 1.4, bellowsMinTheta: 0.28, bellowsPyrolysisGain: 0.8, vapourSpread: 0.022, vapourFlicker: 0.6 },
   };
 }

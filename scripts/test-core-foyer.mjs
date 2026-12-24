@@ -223,7 +223,21 @@ for (const log of [0, 1, 2]) {
 assert.equal(buches.burnCurve, LOGS_BURN_CURVE); assert.equal(temoin.burnCurve, undefined); assert.equal(bois.burnCurve, undefined);
 for (const [time, level] of LOGS_BURN_CURVE) assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, time) - level) < 1e-12);
 assert.equal(burnLevel(LOGS_BURN_CURVE, -1), LOGS_BURN_CURVE[0][1]); assert.equal(burnLevel(LOGS_BURN_CURVE, 1e6), 0);
-assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, 165) - (0.8 + 0.37) / 2) < 1e-12);
+assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, 165) - (0.99 + 0.7) / 2) < 1e-12);
+// C210: without a light field (phones, Fluide), the logs keep lighting the scene once their priming is gone, as strong as Bois at their peak.
+{
+  const session = new FoyerSession('buches', 1 / 60, () => ({ needsUpdate: false, dispose() {} }));
+  const shine = (preset, simulationTime, foyerSession = session) => {
+    const core = Object.assign(Object.create(FlameCore.prototype), { preset, foyerSession, toolBrushes: [], fireModel: 'point', solver: { simulationTime }, fireLight: { intensity: -1, position: { set(...at) { core.at = at; } } } });
+    core.updateFireLight(); return core;
+  };
+  for (const time of [1, 12, 60, 180, 240]) {
+    const logs = shine(buches, time), wood = shine(bois, time);
+    assert.ok(Math.abs(logs.fireLight.intensity / wood.fireLight.intensity - burnLevel(LOGS_BURN_CURVE, time)) < 1e-3, `lumière à ${time} s`);
+    assert.ok(Math.hypot(...logs.at.map((v, i) => v - wood.at[i])) < 0.05, 'au même endroit que celle du Bois');
+  }
+  assert.equal(shine(buches, 400).fireLight.intensity, 0, 'foyer éteint : plus de lumière');
+}
 checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée par la seule bûche visée, même au croisement');
 
 // 14. C185a characterization: FoyerSession lifecycle, priming timeline, crossing water isolation, reset, scene switch & idempotent dispose.
@@ -394,10 +408,10 @@ checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée
   assert.equal(session.configureForBuild(buches, true).wetness.pieces.length, 5, 'une trace d’eau par bûche, réserve comprise');
   const level = (time) => session.estimateFireActivity(buches, time, 0, 0, 0);
   const land = (time) => { session.feed.request(); while (session.feed.step(dt, time, session.canLight(buches, time)) < 0); };
-  assert.deepEqual([180, 240].map((time) => session.canLight(buches, time)), [true, false], 'prend à 180 s, plus à 240 s (mesuré)');
-  land(240); assert.equal(level(285), burnLevel(LOGS_BURN_CURVE, 285), 'une bûche froide ne compte pas');
+  assert.deepEqual([240, 270].map((time) => session.canLight(buches, time)), [true, false], 'prend à 240 s, plus à 270 s (mesuré)');
+  land(270); assert.equal(level(315), burnLevel(LOGS_BURN_CURVE, 315), 'une bûche froide ne compte pas');
   session.reset(buches); assert.equal(session.feed.count, 0);
-  land(180); assert.ok(Math.abs(level(225) - burnLevel(LOGS_BURN_CURVE, 225) - 0.24) < 1e-12);
+  land(180); assert.ok(Math.abs(level(225) - burnLevel(LOGS_BURN_CURVE, 225) - 0.28) < 1e-12);
   assert.equal(session.canLight(buches, 260), true, 'la bûche ajoutée entretient le foyer');
   assert.equal(session.canLight(bois, 0), false);
   checks.push(`ajout d’une bûche : ${RESERVE_LOGS.length} places au contact, ${added} cellules neuves et froides, toutes les autres intactes ; une en l’air à la fois, la plus ancienne remplacée`);

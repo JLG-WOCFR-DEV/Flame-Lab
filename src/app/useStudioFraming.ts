@@ -51,7 +51,7 @@ function headerBottom(viewport: DOMRect): number {
  * The document keeps the recipe camera; the first orbit saves what is seen.
  */
 export function useStudioFraming(bottomRef: RefObject<HTMLDivElement | null>, canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameEngine | null>, ready: boolean, entryPreset: PresetId | null = null) {
-  // Kept across rebuilds: the logs and the plain Bois share a camera but not a framing (C210).
+  // Kept across rebuilds, or a scene rebuilt by a setting would stop following the window (C210).
   const appliedRef = useRef<CameraPose | null>(null);
   useEffect(() => {
     const bottom = bottomRef.current;
@@ -70,7 +70,7 @@ export function useStudioFraming(bottomRef: RefObject<HTMLDivElement | null>, ca
       if (!cameraPosesEqual(current, getPreset(entryPreset).camera) && !(applied && cameraPosesEqual(current, applied))) return;
       const top = headerBottom(viewport) - viewport.top;
       const bottomEdge = Number.isFinite(barTop) ? Math.min(viewport.height, barTop) : viewport.height;
-      const pose = entryCamera(entryPreset, current, { width: viewport.width, height: viewport.height, top, bottom: bottomEdge, offset }, Boolean(core.foyerMode));
+      const pose = entryCamera(entryPreset, current, { width: viewport.width, height: viewport.height, top, bottom: bottomEdge, offset });
       if (!pose) return;
       core.setCameraPose(pose);
       appliedRef.current = core.getCameraPose();

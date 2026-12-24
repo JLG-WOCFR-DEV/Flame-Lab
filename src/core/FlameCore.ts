@@ -119,6 +119,8 @@ const IDLE_FORWARD: Vec3 = [0, 0, -1];
 const NO_BRUSHES: readonly FlameBrush[] = [];
 /** C66: light power of a lit pilot, in the units of estimateBrushPower (a small fuel flame). */
 const PILOT_LIGHT_POWER = 0.004;
+/** C210: light power of the logs burning on their own at their peak: that of the three brushes of Bois. */
+const HEARTH_LIGHT_POWER = 0.313;
 /** C125: which light the fire casts on the scene. */
 export type FireLightModel = 'point' | 'field';
 /** C126: forced state of the heat haze. */
@@ -2610,7 +2612,15 @@ export class FlameCore implements FlameEngine {
     let x = 0, y = 0, z = 0;
     const presetCount = this.preset.brushes.length;
     const jet = this.carried?.jet;
-    for (let i = 0; i < presetCount + this.toolBrushes.length; i += 1) {
+    // C210: once the priming is gone no brush feeds these logs: they shine by their estimated strength, which counts the priming.
+    const ownWood = this.preset.burnCurve !== undefined;
+    if (ownWood) {
+      const hearth = HEARTH_LIGHT_POWER * (this.foyerSession?.hearthLevel(this.preset, this.solver.simulationTime) ?? 0);
+      const logs = this.preset.solids, share = hearth / (2 * logs.length);
+      power = hearth;
+      for (const { a, b } of logs) { x += share * (a[0] + b[0]); y += share * (a[1] + b[1]); z += share * (a[2] + b[2]); }
+    }
+    for (let i = ownWood ? presetCount : 0; i < presetCount + this.toolBrushes.length; i += 1) {
       const brush = i < presetCount ? (this.wetFuel?.effective(this.recipeBrushes[i]) ?? this.recipeBrushes[i]) : this.toolBrushes[i - presetCount];
       const p = estimateBrushPower(brush);
       if (p <= 0) continue;

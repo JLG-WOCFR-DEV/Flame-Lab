@@ -4,6 +4,7 @@
  * coloured flare: short fuel burst, the tint is applied by the renderer).
  * All effects are visual; nothing here models a real explosive or salt.
  */
+import { blastBrushes, type BlastSpec } from './stage.ts';
 import { blackbodyChromaticityRec709 } from '../../shared/blackbody.ts';
 import { createBrush, type FlameBrush, type Vec3 } from '../sim/emitters.ts';
 
@@ -49,7 +50,7 @@ export const powderHold = (envelope: number): number => Math.min(0.92, 1 - (1 - 
 
 const DIRECTIONS: readonly Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -0.4, 0], [0, 0, 1], [0, 0, -1]];
 
-interface Burst { readonly kind: 'detonate' | 'powder'; readonly point: Vec3; readonly h: number; time: number; readonly duration: number }
+interface Burst { readonly kind: 'detonate' | 'powder'; readonly point: Vec3; readonly h: number; time: number; readonly duration: number; /** C212: the recipe's own ball, and which one it is. */ readonly spec?: BlastSpec; readonly seed?: number }
 
 export const DETONATION_SECONDS = 0.5;
 export const POWDER_SECONDS = 0.7;
@@ -57,9 +58,9 @@ export const POWDER_SECONDS = 0.7;
 export class PyroSession {
   private bursts: Burst[] = [];
 
-  detonate(point: Vec3, h: number): void {
+  detonate(point: Vec3, h: number, spec?: BlastSpec, seed = 0): void {
     this.bursts = this.bursts.filter(b => b.kind !== 'detonate');
-    this.bursts.push({ kind: 'detonate', point: [...point], h, time: 0, duration: DETONATION_SECONDS });
+    this.bursts.push({ kind: 'detonate', point: [...point], h, time: 0, duration: spec?.seconds ?? DETONATION_SECONDS, spec, seed });
   }
 
   powder(point: Vec3, h: number): void {
@@ -79,7 +80,8 @@ export class PyroSession {
       const t = burst.time / burst.duration;
       const envelope = Math.max(0, Math.min(1, t * 8)) * (1 - t);
       const h = burst.h, p = burst.point;
-      if (burst.kind === 'detonate') {
+      if (burst.spec) out.push(...blastBrushes(burst.spec, p, burst.time, burst.seed ?? 0, room - out.length));
+      else if (burst.kind === 'detonate') {
         if (out.length < room) out.push(createBrush('pyro-noyau', { kind: 'fuel', shape: 'sphere', a: p, radius: h * (0.06 + 0.1 * t), softness: h * 0.05, fuelRate: 90 * envelope, heat: 1.5 * envelope, flicker: 0.1 }));
         const lobes = Math.min(DIRECTIONS.length, room - out.length);
         for (let i = 0; i < lobes; i += 1) {

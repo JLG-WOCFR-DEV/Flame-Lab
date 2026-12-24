@@ -24,12 +24,14 @@ async function visitor(name, run, viewport = { width: 1280, height: 800 }) {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`${name}: ${m.text()}`); });
   const api = {
     page,
-    open: async (search) => { await page.goto(base + search); await page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready' && Boolean(window.__FLAME_CORE__)); await page.evaluate(() => { window.__FLAME_CORE__.setPaused(true); window.__FLAME_CORE__.resetSimulation(); }); },
+    // The keys are listened to a moment after « ready ».
+    open: async (search) => { await page.goto(base + search); await page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready' && Boolean(window.__FLAME_CORE__)); await page.waitForTimeout(300); await page.evaluate(() => { window.__FLAME_CORE__.setPaused(true); window.__FLAME_CORE__.resetSimulation(); }); },
     shot: (file) => page.screenshot({ path: join(values.out, file) }),
     /** Simulated seconds, step by step, the page counting the house as it does while it plays. */
     play: (seconds) => page.evaluate(async (seconds) => {
       const c = window.__FLAME_CORE__, falls = [];
-      for (let i = 0; i < seconds * 60; i += 1) { c.stepSimulation(); if (i % 12 === 11) { const n = c.metrics.fx.falls; await c.countHouse(); if (n !== falls.length) falls.push(c.solver.simulationTime); } }
+      // A count asked for by the page itself may be on its way: without a pause here its answer never comes.
+      for (let i = 0; i < seconds * 60; i += 1) { c.stepSimulation(); if (i % 12 === 11) { const n = c.metrics.fx.falls; while (c.solver.tally?.pending) await new Promise((done) => setTimeout(done, 5)); await c.countHouse(); if (n !== falls.length) falls.push(c.solver.simulationTime); } }
       return { time: c.solver.simulationTime, falls: c.metrics.fx.falls, seen: [...c.fallsSeen].sort(), phase: c.rescue?.phase ?? null };
     }, seconds),
     /** Living embers of the burst per group: for this test only, the app never reads them back. */

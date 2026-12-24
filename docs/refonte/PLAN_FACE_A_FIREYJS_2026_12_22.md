@@ -96,6 +96,10 @@ Depuis C209, elle se casse en morceaux qui tombent, avec braises, cendre et choc
 
 **Livré le 24 décembre 2026, image à juger par l’utilisateur** ([journal](journal/C211.md)). Repérés pendant le tournage de la bande-annonce : l’eau, les poudres, « Faire sauter » et la vapeur de la cabane.
 
+### Lot ajouté · C212, la Tornade et l'Explosion
+
+**Livré le 24 décembre 2026, image à juger par l’utilisateur** ([journal](journal/C212.md)). Dernier point faible relevé pendant le tournage.
+
 ## Ce que je ne propose pas
 
 - **Fusées, soudure, lave, coulée de métal.** Ce serait courir après son catalogue. Le brûleur à gaz est la seule exception envisageable plus tard : simple, bleu et beau.

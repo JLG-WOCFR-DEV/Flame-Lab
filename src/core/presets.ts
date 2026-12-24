@@ -21,6 +21,8 @@ import { FESTIVAL_SCORE } from './show/festival.ts';
 import type { ShowScore } from './show/score.ts';
 import type { FirstPersonParams } from './tools.ts';
 import type { EmberParams } from './embers/emberModel.ts';
+import type { BlastSpec, SpinSpec } from './fx/stage.ts';
+import type { CrateSpec } from './render/crateLook.ts';
 
 export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane' | 'festival' | 'couloir' | 'arene' | 'tornade' | 'chalumeau' | 'explosion';
 /** C55: authored visual meshes for capsule props (src/core/props). */
@@ -84,6 +86,13 @@ export interface FlamePreset {
   readonly firstPerson?: FirstPersonParams;
   /** C77 embers; absent or rate 0 adds no pass. Recipe data only: outside the scene document and wasm parity. */
   readonly embers?: Partial<EmberParams>;
+  /** C212 where embers may be born when the recipe's brushes move or come later (they still need burning gas). Default: its brushes. */
+  readonly emberSource?: FlameBrush;
+  /** C212 brushes that circle the axis on the simulated clock (fx/stage.ts). Recipe data only, like `embers`; TSL only. */
+  readonly spin?: SpinSpec;
+  /** C212 the recipe's own detonation and the fire it leaves (fx/stage.ts), and the crate it breaks. Recipe data only; TSL only. */
+  readonly blast?: BlastSpec;
+  readonly crate?: CrateSpec;
   /**
    * C171.5: estimated strength of a fire that burns its own wood, [simulated s, 0…1] in order.
    * Measured once in the browser; it drives the sound and the gauges (no GPU readback), never the image.
@@ -524,25 +533,35 @@ export const PRESETS: readonly FlamePreset[] = [
   {
     id: 'tornade',
     label: 'Tornade',
-    description: 'Tourbillon de feu : quatre souffles tangents font tourner la colonne.',
-    worldHeight: 3.2,
-    aspect: [1.2, 2.2, 1.2],
+    description: 'Tourbillon de feu : deux foyers tournent autour d’une colonne aspirée vers le haut.',
+    worldHeight: 4,
+    aspect: [1.3, 2.2, 1.3],
     boundary: OPEN,
-    combustion: { burnRate: 9, heatRelease: 2.3, sootYield: 0.3, sootOxidation: 3, sootDissipation: 1, linearCooling: 3 },
-    flow: { buoyancy: 9, turbulence: 4, vorticity: 2, turbulenceScale: 3, drag: 0.15, sootWeight: 0.15 },
-    render: { exposure: 1.5, sootExtinction: 10, smokeAlbedo: 0.45, gasGlow: 0.8, detailAmplitude: 1, detailScale: 6, bloomStrength: 0.2, fireGlow: 0.2, edgeFade: 1, sharpen: 0.8 },
+    combustion: { burnRate: 5, heatRelease: 2.3, sootYield: 0.4, sootOxidation: 1.6, sootDissipation: 0.9, linearCooling: 0.9, radiativeCooling: 0.5, fuelDissipation: 0.3 },
+    flow: { buoyancy: 7, turbulence: 16, vorticity: 1.5, turbulenceScale: 4.5, drag: 0.6, sootWeight: 0.1 },
+    render: { exposure: 1.6, sootExtinction: 9, smokeAlbedo: 0.4, gasGlow: 0.8, detailAmplitude: 1, detailScale: 6, bloomStrength: 0.12, bloomThreshold: 0.8, fireGlow: 0.2, edgeFade: 1, sharpen: 0.8, kelvinPerHeat: 1000 },
+    // C212: two hearths circle the axis, three winds turn the air and press it inward, a draught pulls it up:
+    // the flame is a braided column with visible helical bands. Weaker draught or freer swirl throws discs of fire.
     brushes: [
-      createBrush('foyer', { kind: 'fuel', shape: 'sphere', a: [0, 0.08, 0], radius: 0.17, softness: 0.07, fuelRate: 22, heat: 1, speed: 2.5, velocityResponse: 12, flicker: 0.5 }),
-      createBrush('aspiration', { kind: 'force', shape: 'capsule', a: [0, 0.2, 0], b: [0, 2.2, 0], radius: 0.16, softness: 0.12, direction: [0, 1, 0], strength: 14, flicker: 0 }),
-      ...([[1, 0, 0, 0, 0, 1], [0, 0, 1, -1, 0, 0], [-1, 0, 0, 0, 0, -1], [0, 0, -1, 1, 0, 0]] as const).map(([x, , z, dx, , dz], i) =>
-        createBrush(`spirale-${i}`, { kind: 'force', shape: 'capsule', a: [x * 0.3, 0.1, z * 0.3], b: [x * 0.3, 2, z * 0.3], radius: 0.18, softness: 0.14, direction: [dx - x * 0.3, 0.2, dz - z * 0.3], strength: 8, flicker: 0 })),
+      ...[1, -1].map((s, i) => createBrush(`foyer-${i}`, { kind: 'fuel', shape: 'capsule', a: [s * 0.34, 0.06, s * -0.1], b: [s * 0.306, 0.1, s * 0.1], radius: 0.085, softness: 0.051, fuelRate: 42, heat: 1, speed: 6, velocityResponse: 10, direction: [s * -0.4, 1.3, s * 0.8], flicker: 0.4 })),
+      ...[0, 1, 2].map((i) => {
+        const angle = i * 2 * Math.PI / 3 + 0.5, x = Math.cos(angle), z = Math.sin(angle);
+        return createBrush(`spirale-${i}`, { kind: 'force', shape: 'capsule', a: [x * 0.34, 0.1, z * 0.34], b: [x * 0.34, 3.4, z * 0.34], radius: 0.22, softness: 0.22, direction: [-z - 0.9 * x, 0.6, x - 0.9 * z], strength: 12, flicker: 0 });
+      }),
+      createBrush('aspiration', { kind: 'force', shape: 'capsule', a: [0, 0.3, 0], b: [0, 3.4, 0], radius: 0.2, softness: 0.2, direction: [0, 1, 0], strength: 28, flicker: 0 }),
     ],
+    spin: { ids: ['foyer-0', 'foyer-1'], turns: 1.8 },
     solids: [],
     props: [],
-    camera: { position: [4.4, 1.9, 5.1], target: [0, 1.6, 0], fov: 44 },
+    camera: { position: [5, 2, 5.9], target: [0, 1.5, 0], fov: 42 },
     lightGain: 12,
-    decorLight: 2,
+    decorLight: 9,
     heatHaze: 2,
+    ambience: 'clairiere',
+    sceneLight: { hemisphere: 1.1, key: 2.2, keyColor: 0x9db4ff },
+    flameSheets: { body: 0.15, strength: 8, width: 0.1, soot: 0.12, fuel: 1.5, contrast: 1.4, pivot: 1, blue: 0.5 },
+    embers: { rate: 260, lifeMin: 1.2, lifeMax: 3.4, kick: 2, fall: 0.2, radius: 0.004, intensity: 26 },
+    emberSource: createBrush('braises', { kind: 'fuel', shape: 'capsule', a: [0, 0.15, 0], b: [0, 1.2, 0], radius: 0.4, softness: 0.05 }),
   },
   {
     id: 'chalumeau',
@@ -566,20 +585,30 @@ export const PRESETS: readonly FlamePreset[] = [
     id: 'explosion',
     label: 'Explosion',
     smokeLook: true,
-    description: 'Une mèche qui couve : appuyez sur Détoner (X) pour la boule de feu.',
-    worldHeight: 4,
-    aspect: [1.6, 1.6, 1.6],
+    description: 'Une caisse et sa mèche : appuyez sur Détoner (X) pour la boule de feu.',
+    worldHeight: 5,
+    aspect: [1.5, 2, 1.5],
     boundary: OPEN,
-    combustion: { burnRate: 14, heatRelease: 2.6, sootYield: 0.6, sootOxidation: 2.5, sootDissipation: 0.6, linearCooling: 2.6, expansion: 0.35 },
-    flow: { buoyancy: 6, turbulence: 10, vorticity: 0.8, turbulenceScale: 2.5, drag: 0.3, sootWeight: 0.3 },
-    render: { exposure: 1.8, sootExtinction: 14, smokeAlbedo: 0.45, ambientColor: [0.02, 0.022, 0.03], gasGlow: 1, detailAmplitude: 1, detailScale: 5, bloomStrength: 0.3, fireGlow: 0.2, edgeFade: 1, sharpen: 0.6 },
-    brushes: [createBrush('meche', { kind: 'fuel', shape: 'sphere', a: [0, 0.5, 0], radius: 0.05, softness: 0.03, fuelRate: 6, heat: 0.9, flicker: 0.7 })],
-    solids: [{ shape: 'box', a: [0, 0.22, 0], b: [0.2, 0.22, 0.2], radius: 0.02 }],
-    props: [{ solid: { shape: 'box', a: [0, 0.22, 0], b: [0.2, 0.22, 0.2], radius: 0.02 }, color: '#5b3a24' }],
-    camera: { position: [4.2, 2.1, 5], target: [0, 1.4, 0], fov: 44 },
+    combustion: { burnRate: 5, heatRelease: 2.4, sootYield: 1.4, sootOxidation: 0.5, sootDissipation: 0.6, linearCooling: 0.65, radiativeCooling: 0.4, fuelDissipation: 0.4, expansion: 0.5 },
+    flow: { buoyancy: 2.6, turbulence: 20, vorticity: 1.8, turbulenceScale: 2.6, drag: 0.8, sootWeight: 0 },
+    render: { exposure: 1.4, emissionGamma: 3, sootExtinction: 36, smokeAlbedo: 0.3, ambientColor: [0.02, 0.022, 0.03], gasGlow: 0.6, detailAmplitude: 2, detailScale: 4, bloomStrength: 0.2, fireGlow: 0.5, edgeFade: 1, sharpen: 0.8, kelvinPerHeat: 900 },
+    brushes: [createBrush('meche', { kind: 'fuel', shape: 'sphere', a: [0, 0.72, 0], radius: 0.05, softness: 0.03, fuelRate: 6, heat: 0.9, flicker: 0.7 })],
+    // C212: a fireball that rises and folds, the boards it throws, and the fire it leaves.
+    blast: {
+      seconds: 0.55, radius: 0.5, fuel: 22, heat: 1.1, lift: 40, push: 110, grow: 0.7,
+      after: [createBrush('reste', { kind: 'fuel', shape: 'sphere', a: [0, 0.08, 0], radius: 0.24, softness: 0.12, fuelRate: 5, heat: 0.9, flicker: 0.7 })],
+    },
+    crate: { side: 0.62 },
+    solids: [],
+    props: [],
+    camera: { position: [5.2, 2.2, 6.3], target: [0, 1.7, 0], fov: 44 },
     lightGain: 10,
-    decorLight: 2,
+    decorLight: 12,
     heatHaze: 3,
+    ambience: 'clairiere',
+    sceneLight: { hemisphere: 1.1, key: 2.2, keyColor: 0x9db4ff },
+    embers: { rate: 400, lifeMin: 1.2, lifeMax: 3.6, kick: 4, fall: 0.5, radius: 0.005, intensity: 26 },
+    emberSource: createBrush('braises', { kind: 'fuel', shape: 'sphere', a: [0, 0.9, 0], radius: 0.8, softness: 0.05 }),
   },
 ];
 

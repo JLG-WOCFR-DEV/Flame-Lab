@@ -24,7 +24,8 @@ async function visitor(name, run, viewport = { width: 1280, height: 800 }) {
   page.on('dialog', (dialog) => { void dialog.accept(); });
   const api = {
     page,
-    open: async (search) => { await page.goto(base + search); await page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready' && Boolean(window.__FLAME_CORE__)); },
+    // The keys are listened to a moment after « ready ».
+    open: async (search) => { await page.goto(base + search); await page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready' && Boolean(window.__FLAME_CORE__)); await page.waitForTimeout(300); },
     phase: () => page.evaluate(() => window.__FLAME_CORE__.rescue?.phase ?? null),
     button: () => page.locator('.rescue .detonate-cta').allTextContents().then((all) => all.map((t) => t.replace(/\s*B$/, ''))),
     message: () => page.locator('.rescue-message').textContent(),
@@ -37,7 +38,8 @@ async function visitor(name, run, viewport = { width: 1280, height: 800 }) {
         // Three seconds of water, then the can fills again.
         held = point ? (held + 1) % 228 : 0; const f = c.camera.getWorldDirection(c.camera.position.clone());
         c.setToolInput({ tool: 'eau', active: Boolean(point) && held < 180, point: point ?? [0, 1, 0], cameraForward: [f.x, f.y, f.z] });
-        c.stepSimulation(); if (i % 48 === 47) await c.countHouse();
+        // A count asked for by the page itself may be on its way: without a pause here its answer never comes.
+        c.stepSimulation(); if (i % 48 === 47) { while (c.solver.tally?.pending) await new Promise((done) => setTimeout(done, 5)); await c.countHouse(); }
       }
       c.setToolInput({ tool: 'eau', active: false, point: [0, 1, 0], cameraForward: [0, 0, -1] });
       return c.rescue && { phase: c.rescue.phase, sound: Math.round(c.rescue.sound * 100), burning: c.rescue.burning, seconds: Math.round(c.rescue.seconds) };

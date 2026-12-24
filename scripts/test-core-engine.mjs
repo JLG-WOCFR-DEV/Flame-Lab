@@ -32,7 +32,7 @@ assert.equal(requestedSmokeLook(''), null); assert.equal(requestedSmokeLook('?pr
 for (const other of ['?fumee=', '?fumee=On', '?fumee=1', '?Fumee=on']) assert.equal(requestedSmokeLook(other), null, other);
 // C178: without the query the recipe decides; only these two sculpt their smoke.
 assert.equal(requestedFlameSheets(''), null); assert.equal(requestedFlameSheets('?preset=bois&nappes=on'), 'on'); assert.equal(requestedFlameSheets('?nappes=off'), 'off'); assert.equal(requestedFlameSheets('?nappes=1'), null);
-assert.deepEqual(PRESETS.filter((preset) => preset.flameSheets).map((preset) => preset.id), ['bois', 'torche', 'brasier', 'cabane'], 'C188, C203 : nappes par défaut sur Bois, Torche, Brasier et Cabane seulement');
+assert.deepEqual(PRESETS.filter((preset) => preset.flameSheets).map((preset) => preset.id), ['bois', 'torche', 'brasier', 'cabane', 'tornade'], 'C188, C203, C212 : nappes par défaut sur Bois, Torche, Brasier, Cabane et Tornade seulement');
 assert.deepEqual(PRESETS.filter((preset) => preset.smokeLook).map((preset) => preset.id), ['fumee', 'explosion']);
 // C167: `?detailFlow=off|on` carries the detail noise along the local flow; anything else keeps the march of before.
 assert.equal(requestedDetailFlow(''), null); assert.equal(requestedDetailFlow('?detailNoise=volume'), null);

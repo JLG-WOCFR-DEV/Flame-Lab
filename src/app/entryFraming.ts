@@ -7,11 +7,14 @@ type Vec3 = readonly [number, number, number];
  * C169.4: hearths framed at entry from their envelope, the wood and its visible
  * flames. C210: the tongues of Bois reach 1 m (median), on its brushes as on its own logs
  * (`?foyer=buches`), which a wide screen shows closer (`foyerTop`): the tallest tongues may leave
- * the frame. C203: the house too, whole on a phone. Other recipes keep their camera.
+ * the frame. C203: the house too, whole on a phone.
+ * C212: the whirl and the fireball, which stand on no wood: `foot` is the half width kept in view. Other recipes keep their camera.
  */
-const ENVELOPES: Partial<Record<PresetId, { flameTop: number; foyerTop?: number }>> = {
+const ENVELOPES: Partial<Record<PresetId, { flameTop: number; foyerTop?: number; foot?: number }>> = {
   bois: { flameTop: 1.05, foyerTop: 0.975 },
   cabane: { flameTop: 1.35 },
+  tornade: { flameTop: 3.75, foot: 0.6 },
+  explosion: { flameTop: 4, foot: 1 },
 };
 
 /** Wood width aimed for, as a fraction of the canvas: 42–55 % on a wide screen, 70–88 % in portrait. */
@@ -48,13 +51,15 @@ export function projectFractions(eye: Vec3, target: Vec3, fov: number, aspect: n
 /** Points of the wood surface: capsule ends pushed out by their radius along the axes. */
 export function woodPoints(preset: PresetId): Vec3[] {
   const axes: Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  const foot = ENVELOPES[preset]?.foot;
+  if (foot) return [-foot, foot].flatMap((x) => [-foot, foot].map((z): Vec3 => [x, 0, z]));
   return getPreset(preset).solids.flatMap((solid) => [solid.a, solid.b]
     .flatMap((end) => axes.map((axis): Vec3 => [end[0] + axis[0] * solid.radius, end[1] + axis[1] * solid.radius, end[2] + axis[2] * solid.radius])));
 }
 
 /** True when the recipe has an entry envelope (wood + flames). */
 export function hasEntryFraming(preset: PresetId): boolean {
-  return ENVELOPES[preset] !== undefined && getPreset(preset).solids.length > 0 && !getPreset(preset).firstPerson;
+  return ENVELOPES[preset] !== undefined && woodPoints(preset).length > 0 && !getPreset(preset).firstPerson;
 }
 
 /**

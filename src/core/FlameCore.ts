@@ -48,6 +48,8 @@ import { FOYER_WATER, type FoyerMode } from './foyer.ts';
 import { FoyerSession, type LogWetnessBinding, type WetnessState } from './foyerSession.ts';
 import { wetAt } from './render/woodWetnessNode.ts';
 import { buildCollapseLayout, collapsePuffs, type CollapseLayout } from './sim/collapse.ts';
+import { aftermath, spinBrushes } from './fx/stage.ts';
+import { CrateLook } from './render/crateLook.ts';
 import { buildRubble, type Rubble } from './sim/rubble.ts';
 import { applyFall, type LogFall } from './render/collapseMotion.ts';
 import { DEFAULT_DECOR_LIGHT, DEFAULT_HEAT_HAZE, getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
@@ -206,6 +208,11 @@ export class FlameCore implements FlameEngine {
   private readonly fanProp = createFanProp();
   private readonly jetTrail = createJetTrail();
   private readonly shockRing = createShockRing();
+  /** C212: when the recipe's own charge went off (simulated s), how many times, its crate, and the brushes of the instant. */
+  private blownAt: number | null = null;
+  private blows = 0;
+  private crate: CrateLook | null = null;
+  private readonly staged: { time: number; of: FlamePreset | null; blown: number | null; brushes: readonly FlameBrush[] } = { time: Number.NaN, of: null, blown: null, brushes: NO_BRUSHES };
   private pyro = new PyroSession();
   private trail = new FuelTrail();
   private reactive = new ReactiveProps();
@@ -582,6 +589,7 @@ export class FlameCore implements FlameEngine {
     this.waterSpray?.mesh.dispose();
     this.dropFlowArrows();
     this.ambience?.dispose();
+    this.crate?.dispose(); this.crate = null;
     this.weather?.dispose();
     this.trailMesh?.dispose();
     this.reactiveMeshes?.dispose();
@@ -1004,6 +1012,7 @@ export class FlameCore implements FlameEngine {
     this.wick?.reset();
     if (this.melt) { this.melt.reset(); this.followCandle(); }
     this.rescueRun = null;
+    this.blownAt = null; this.blows = 0;
     this.fallsSeen?.clear(); if (this.landings) this.landings.length = 0;
     this.rescueCount = Number.NEGATIVE_INFINITY;
     this.smoulder(false);
@@ -1180,7 +1189,8 @@ export class FlameCore implements FlameEngine {
     if (this.disposed || this.warming) return;
     const h = this.preset.worldHeight, size = this.solver?.bounds.size;
     // C211: a ball as wide as the box would be cut flat on its faces.
-    this.pyro.detonate(point, size ? Math.min(h, BLAST_LOOK.fit * Math.min(size.x, size.z)) : h);
+    this.pyro.detonate(point, size ? Math.min(h, BLAST_LOOK.fit * Math.min(size.x, size.z)) : h, this.preset.blast, this.blows);
+    if (this.preset.blast) { this.blownAt ??= this.solver.simulationTime; this.blows += 1; }
     if (this.metrics.fx) this.metrics.fx.blasts += 1;
     this.pendingIgnition?.push({ point: [point[0], 0, point[2]], radius: h * 0.3 });
     this.punch.flash = 0.8; this.punch.shake = 1; this.punch.shock = 0; this.punch.blast = 1; this.punch.thrown = 1;
@@ -1405,7 +1415,8 @@ export class FlameCore implements FlameEngine {
       this.fireField.color.setRGB(soft * (1 + (tint.r - 1) * amount), soft * (1 + (tint.g - 1) * amount), soft * (1 + (tint.b - 1) * amount));
     }
     const ring = this.shockRing;
-    if (punch.shock < 1) {
+    if (punch.shock < 1 && this.preset.blast) { punch.shock = Math.min(1, punch.shock + dt / 0.4); ring.visible = false; }
+    else if (punch.shock < 1) {
       punch.shock = Math.min(1, punch.shock + dt / 0.4);
       const h = this.preset.worldHeight;
       ring.visible = true;
@@ -1874,6 +1885,7 @@ export class FlameCore implements FlameEngine {
     this.candleLook = undefined;
     this.keptCombustion = undefined;
     this.rescueRun = null;
+    this.blownAt = null; this.blows = 0;
     this.fallsSeen?.clear(); if (this.landings) this.landings.length = 0;
     this.rescueCount = Number.NEGATIVE_INFINITY;
     this.wick = preset.candle ? new CandleWick(preset.brushes, preset.worldHeight) : undefined;
@@ -1923,7 +1935,7 @@ export class FlameCore implements FlameEngine {
     this.recipeMask = prepared?.mask;
     this.solver.setSolidMask(this.recipeMask ?? rasterizeSolids(grid, [0, 0, 0], preset.solids));
     const embers = preset.embers?.rate
-      ? new FlameEmbers({ renderer: this.renderer, solver: this.solver, brushes: preset.brushes, params: preset.embers,
+      ? new FlameEmbers({ renderer: this.renderer, solver: this.solver, brushes: preset.emberSource ? [preset.emberSource] : preset.brushes, params: preset.embers,
         obstacle: this.solver.movingObstacleCoverage,
         ...(this.rubble && preset.collapse ? { burst: { plan: planBurst(this.rubble, preset.collapse), view: this.solver.collapseView! } } : {}) })
       : null;
@@ -2029,7 +2041,17 @@ export class FlameCore implements FlameEngine {
   private get recipeBrushes(): readonly FlameBrush[] {
     if (this.wick) return this.wick.brushes;
     if (this.rescueRun) return this.rescueRun.source(this.preset.brushes);
+    if (this.preset.spin || this.blownAt != null) return this.stagedBrushes();
     return this.foyerSession ? this.foyerSession.recipeBrushes(this.preset) : this.preset.brushes;
+  }
+
+  /** C212: the brushes a recipe moves or changes by itself, worked out once per simulated instant. */
+  private stagedBrushes(): readonly FlameBrush[] {
+    const time = this.solver.simulationTime, staged = this.staged, { spin, blast, brushes } = this.preset, blown = this.blownAt;
+    if (staged.time === time && staged.of === this.preset && staged.blown === blown) return staged.brushes;
+    staged.time = time; staged.of = this.preset; staged.blown = blown;
+    staged.brushes = blown !== null && blast ? aftermath(blast, time - blown) : spin ? spinBrushes(brushes, spin, time) : brushes;
+    return staged.brushes;
   }
 
   /** C176.2: grid occupancy of the recipe with its first `count` added logs. */
@@ -2127,7 +2149,7 @@ export class FlameCore implements FlameEngine {
     this.sessionBrushes = brushes;
     const runoff = this.runoff;
     if (runoff && this.scenePaddle) runoff.step(this.scenePaddle.body, brushes.find(b => b.id === 'outil-eau'), dt, input.domainHeight);
-    if (!primed && !this.wick && !this.rescueRun && !runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && fx.length === 0 && previousCount === 0) return;
+    if (!primed && !this.wick && !this.rescueRun && !this.preset.spin && !this.preset.blast && !runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && fx.length === 0 && previousCount === 0) return;
     let transient = brushes;
     if (show.length > 0 || spells.length > 0 || carried.length > 0 || fx.length > 0) {
       // Light and activity read toolBrushes: the score and the spells count as transient brushes.
@@ -2289,6 +2311,8 @@ export class FlameCore implements FlameEngine {
 
   private buildProps(preset: FlamePreset): void {
     this.clearProps();
+    this.crate?.dispose(); this.crate = null;
+    if (preset.crate) { this.crate = new CrateLook(preset.crate); this.scene.add(this.crate.mesh); }
     // C52: one shared material reads the wood field for every combustible log;
     // C53: one per collapse group for its members, one per group for its debris.
     const field = this.solver.woodField;
@@ -2565,6 +2589,7 @@ export class FlameCore implements FlameEngine {
     const dt = Math.max(0, Math.min(0.1, now - this.propClock));
     this.propClock = now;
     this.applyPunch(dt);
+    this.crate?.update(this.blownAt === null ? -1 : now - this.blownAt, 0);
     this.advanceWeather(dt);
     if (this.trailMesh && this.trail) this.trailMesh.update(this.trail, this.preset.worldHeight, now);
     if (this.reactiveMeshes && this.reactive) {

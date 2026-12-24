@@ -366,9 +366,9 @@ test('C122: les préréglages couvrent les dix recettes et respectent l’orient
     festival: [[0.4, 0], [0.65, 1.9], [2.5, 3.8]],
     couloir: [[0.25, 0], [0.4, 1.1], [1.5, 2.3]],
     arene: [[0.5, 0], [0.8, 2.4], [3.25, 4.9]],
-    tornade: [[0.6, 0], [1, 3], [4, 6]],
+    tornade: [[0.55, 0], [0.9, 2.6], [3.5, 5.3]],
     chalumeau: [[0.25, 0], [0.4, 1.1], [1.5, 2.3]],
-    explosion: [[0.45, 0], [0.75, 2.3], [3, 4.5]],
+    explosion: [[0.2, 0], [0.35, 1], [1.3, 2]],
   };
   const reference = [2, -3, 5];
   const closeTo = (actual, value) => assert.ok(Math.abs(actual - value) < 1e-8, `${actual} ≠ ${value}`);

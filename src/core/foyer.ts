@@ -79,9 +79,13 @@ export function primingLevel(priming: { readonly hold: number; readonly fade: nu
   return Math.max(0, 1 - (time - priming.hold) / Math.max(priming.fade, 1e-6));
 }
 
+/** Cooling of the hot gas the wood of these fires was set with; the Bois of the studio burns taller since C210. */
+const FOYER_COOLING = { linearCooling: 4, radiativeCooling: 1.4 } as const;
+
 /** The variant of `bois` for `mode`; any other recipe is returned unchanged. */
-export function foyerPreset(base: FlamePreset, mode: FoyerMode): FlamePreset {
-  if (base.id !== 'bois' || base.priming || base.solidFuel) return base;
+export function foyerPreset(recipe: FlamePreset, mode: FoyerMode): FlamePreset {
+  if (recipe.id !== 'bois' || recipe.priming || recipe.solidFuel) return recipe;
+  const base: FlamePreset = { ...recipe, combustion: { ...recipe.combustion, ...FOYER_COOLING } };
   if (mode === 'buches' || mode === 'buches-chaud') return threeLogs(base, mode === 'buches-chaud');
   const drawn: SolidShape = { shape: 'capsule', ...LOG, combustible: true };
   const primed = mode !== 'temoin-froid';

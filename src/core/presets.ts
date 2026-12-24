@@ -290,7 +290,8 @@ export const PRESETS: readonly FlamePreset[] = [
     // C25: shorter tongues and lighter smoke keep the fire below the 1.8 m lid.
     // C27: drag 1 with buoyancy 9.5 settles the updraft within ~1 s (same height),
     // and faster fuel dissipation stops unburnt fuel from slowly growing the fire.
-    combustion: { burnRate: 20, heatRelease: 2.2, linearCooling: 4, radiativeCooling: 1.4, sootYield: 0.22, sootDissipation: 1.1, fuelDissipation: 1.5 },
+    // C210: the hot gas cools slower (4 and 1.4 before): taller, brighter flames, asked by the user.
+    combustion: { burnRate: 20, heatRelease: 2.2, linearCooling: 3.4, radiativeCooling: 1.2, sootYield: 0.22, sootDissipation: 1.1, fuelDissipation: 1.5 },
     // C48/C49: the vorticity gate (hot gas only, off at the logs and near the floor)
     // keeps every perturbed trajectory from growing late, in TSL and wasm.
     flow: {
@@ -310,12 +311,12 @@ export const PRESETS: readonly FlamePreset[] = [
     props: logs().map((solid) => ({ solid, color: '#3b2a1f', emissiveHeat: 0.25, model: 'buche' as const })),
     camera: { position: [1.78, 0.92, 2.25], target: [0, 0.66, 0], fov: 40 },
     lightGain: 26,
-    decorLight: 110,
+    decorLight: 130,
     heatHaze: 2,
     // C77: rare, thin embers rising over the logs; born where the brushes react.
     embers: { rate: 36 },
     // C210: less soot asked and fuel less dark than by default, or the tongues hang above the logs.
-    flameSheets: { body: 0, strength: 5, width: 0.08, soot: 0.12, fuel: 1.5, contrast: 1.4, pivot: 1.2, blue: 0.5 },
+    flameSheets: { body: 0, strength: 6, width: 0.1, soot: 0.12, fuel: 1.5, contrast: 1.4, pivot: 1.2, blue: 0.5 },
   },
   {
     id: 'torche',

@@ -488,6 +488,12 @@ test('sheet messages: steps actually run, also when cancelled during the first r
 });
 
 // --- Renderer seam ------------------------------------------------------------
+/** C210: the film of the fire aside, whether the shared sum is the volume itself. */
+function bareSum(volume, sum = volume.hdrBeforeHalo) {
+  volume.filmFire = (node) => node;
+  try { return sum.call(volume, volume.temporalPass) === volume.temporalPass; } finally { delete volume.filmFire; }
+}
+
 test('renderer: ordinary image and export share one HDR sum; export target allocated only between begin and end', () => {
   const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
     bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
@@ -498,7 +504,7 @@ test('renderer: ordinary image and export share one HDR sum; export target alloc
   try {
     const volume = new FlameVolumeRenderer({ renderer: {}, solver, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() });
     assert.deepEqual(calls, [volume.temporalPass], 'the ordinary halo and composition read the shared sum');
-    assert.equal(volume.bloomPass.inputNode, volume.temporalPass, 'the neutral seam leaves the ordinary graph unchanged');
+    assert.ok(bareSum(volume, shared), 'the neutral seam adds nothing to the ordinary graph');
     assert.equal(volume.exportTarget, null, 'nothing allocated outside an export');
     volume.frame = 7;
     volume.beginExport(16);
@@ -700,7 +706,6 @@ function builtCore() {
 test('embers seam: no rate, no embers object and no extra radiance; ordinary and export graphs unchanged', () => {
   const cabin = getPreset('cabane');
   const core = builtCore();
-  const spy = FlameVolumeRenderer.prototype.hdrBeforeHalo;
   // A recipe without the key (the Bois carries embers since C77, after C75/C76) and the Cabane at rate 0.
   for (const preset of [getPreset('torche'), { ...cabin, embers: { ...cabin.embers, rate: 0 } }]) {
     core.build(preset);
@@ -708,9 +713,7 @@ test('embers seam: no rate, no embers object and no extra radiance; ordinary and
     assert.ok(core.embers === null, `${preset.id} : aucun objet braises`);
     assert.ok(core.volume.extraRadiance === null, 'no extra radiance');
     assert.equal(core.volume.marchIgnoresScene, null, 'no export depth switch in the raymarch');
-    assert.equal(core.volume.bloomPass.inputNode, core.volume.temporalPass, 'ordinary halo reads the bare volume');
-    const input = core.volume.temporalPass;
-    assert.equal(spy.call(core.volume, input), input, 'the export sum is the bare volume too');
+    assert.ok(bareSum(core.volume), 'ordinary halo and export read the volume, nothing added');
   }
   core.volume.dispose(); core.solver.dispose();
 });

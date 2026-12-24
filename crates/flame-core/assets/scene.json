@@ -33,10 +33,10 @@
   "flow": {
     "buoyancy": 9.5,
     "sootWeight": 0.6,
-    "vorticity": 0.4,
+    "vorticity": 0.6,
     "vorticityFlameBoost": 1.5,
-    "turbulence": 6,
-    "turbulenceScale": 3.5,
+    "turbulence": 12,
+    "turbulenceScale": 1.8,
     "turbulenceRise": 0.8,
     "drag": 1,
     "confinementHeatMin": 0.3,
@@ -57,7 +57,7 @@
   "render": {
     "exposure": 2.4,
     "kelvinBase": 700,
-    "kelvinPerHeat": 820,
+    "kelvinPerHeat": 1000,
     "heatFloor": 0.55,
     "emissionGamma": 2.2,
     "gasGlow": 0.35,

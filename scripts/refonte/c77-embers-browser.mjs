@@ -216,7 +216,10 @@ async function miroir() {
   await advance(page, 5);
   const params = resolveEmbers(BOIS), capacity = emberCapacity(params), dt = 1 / 60;
   const sources = packEmberSources(getPreset('bois').brushes);
-  const compared = { steps: 0, alive: 0, births: 0, maxPosition: 0, maxVelocity: 0, maxTemperature: 0, maxAge: 0, mismatched: 0, speedScale: 0 };
+  const compared = { steps: 0, alive: 0, births: 0, maxPosition: 0, maxVelocity: 0, maxTemperature: 0, maxAge: 0, mismatched: 0, tied: 0, tiedSlots: [], speedScale: 0 };
+  // C210: the card filters with weights of 1/256. On the very surface of a log (mask 0.5) it may stop an ember
+  // the mirror lets go by, or the reverse, at each step for one that rests there. Those are counted apart.
+  const ON_SURFACE = 0.006;
   // Several isolated ember steps on the same gas: the solver does not move.
   for (let n = 0; n < 60; n++) {
     const fields = n === 0 ? await readFields(page) : compared.fields;
@@ -231,6 +234,16 @@ async function miroir() {
       const born = (slot + capacity - window.start) % capacity < window.count;
       const expected = born ? birthEmber(slot, before.steps, params, sources, null, domain, read) : stepEmber(before.embers[slot], slot, params, domain, read, dt);
       const got = after.embers[slot];
+      const from = before.embers[slot];
+      if (!born && from.age >= 0) {
+        // Same step with the wood just thinner and just thicker: do they disagree?
+        const [thin, thick] = [-ON_SURFACE, ON_SURFACE].map((d) => stepEmber(from, slot, params, domain, { ...read, solid: (p) => read.solid(p) + d }, dt));
+        if ((thin.age >= 0) !== (thick.age >= 0) || thin.position.some((v, i) => v !== thick.position[i])) {
+          compared.tied++; if (!compared.tiedSlots.includes(slot)) compared.tiedSlots.push(slot);
+          assert.ok([thin, thick].some((one) => (one.age >= 0) === (got.age >= 0) && (got.age < 0 || Math.max(...one.position.map((v, i) => Math.abs(v - got.position[i]))) < 2e-3)), 'braise au ras du bois : ni l’un ni l’autre');
+          continue;
+        }
+      }
       if ((expected.age >= 0) !== (got.age >= 0)) { compared.mismatched++; (compared.cases ??= []).push({ slot, born, expected, got, before: before.embers[slot] }); continue; }
       if (got.age < 0) continue;
       compared.alive++; if (born) compared.births++;
@@ -249,6 +262,7 @@ async function miroir() {
   assert.deepEqual(errors, []);
   assert.ok(compared.births > 5 && compared.alive > 500, 'échantillon');
   assert.ok(compared.maxPosition < 2e-3 && compared.maxVelocity < 0.1 && compared.maxTemperature < 1, 'écart GPU / miroir');
+  assert.ok(compared.tied < 0.15 * compared.alive, 'braises au ras du bois : une petite part');
   assert.ok(compared.mismatched <= 2, 'naissances et morts identiques');
   await context.close();
 }

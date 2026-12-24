@@ -841,10 +841,10 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
   forced.setFireLightModel('point');
   assert.deepEqual(state(forced), ['point', false, 0, true]);
   forced.setFireLightModel(null);
-  assert.deepEqual(state(forced), ['field', true, 140, false]);
+  assert.deepEqual(state(forced), ['field', true, getPreset('bois').decorLight, false]);
   const fluid = make('bois', 'fluid');
   fluid.setFireLightModel('field');
-  assert.deepEqual(state(fluid), ['field', true, 140, false]);
+  assert.deepEqual(state(fluid), ['field', true, getPreset('bois').decorLight, false]);
   assert.throws(() => fluid.setFireLightModel('soleil'), /Modèle de lumière inconnu/);
   // The model forced at creation (`?fireLight=`) is an ordinary override: it holds across profiles until null.
   const born = make('bois', 'ultra', { fireLightOverride: 'point' });
@@ -853,7 +853,7 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
   born.renderProfileId = 'balanced'; born.applyFireLightModel();
   assert.deepEqual(state(born), ['point', false, 0, true]);
   born.setFireLightModel(null);
-  assert.deepEqual(state(born), ['field', true, 140, false]);
+  assert.deepEqual(state(born), ['field', true, getPreset('bois').decorLight, false]);
   // A recipe gain of 0 keeps the point light; an absent one takes the default.
   const off = make({ ...getPreset('bois'), decorLight: 0 }, 'ultra');
   off.applyFireLightModel();

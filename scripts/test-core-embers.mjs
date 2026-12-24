@@ -242,14 +242,17 @@ for (let slot = 0; slot < 512; slot += 1) {
     return new FlameVolumeRenderer({ renderer, solver, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), extraRadiance });
   };
   const plain = make(undefined);
-  assert.equal(plain.bloomPass.inputNode, plain.temporalPass, 'no seam without extra radiance');
+  // C210: the film of the fire is the only thing between the volume and the halo.
+  plain.filmFire = (volume) => volume;
+  assert.equal(plain.hdrBeforeHalo(plain.temporalPass), plain.temporalPass, 'no seam without extra radiance');
   let calls = 0, context = null;
   const extra = vec3(1, 2, 3);
   const lit = make((value) => { calls += 1; context = value; return extra; });
   assert.equal(calls, 1);
   // C77×C79: the seam also lets the radiance size its pass on the exported image.
   assert.deepEqual(Object.keys(context), ['camera', 'sceneViewZ', 'sizeWithExport']);
-  assert.notEqual(lit.bloomPass.inputNode, lit.temporalPass);
+  lit.filmFire = (volume) => volume;
+  assert.notEqual(lit.hdrBeforeHalo(lit.temporalPass), lit.temporalPass);
   plain.dispose(); lit.dispose(); lit.dispose();
 }
 

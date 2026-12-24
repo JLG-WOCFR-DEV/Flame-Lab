@@ -79,6 +79,10 @@ Sa forêt et sa ville impressionnent, mais sur une grille simplifiée. Notre Cab
 
 Depuis C209, elle se casse en morceaux qui tombent, avec braises, cendre et choc sourd ([journal](journal/C209.md)). Image et son à juger par l’utilisateur.
 
+### Lot ajouté · C210, d’après de vraies flammes
+
+**Livré le 24 décembre 2026, image à juger par l’utilisateur** ([journal](journal/C210.md)). Demandé par l’utilisateur : Bûches, Feu de bois, Brasier et Cabane rapprochés de douze films de bois qui brûle.
+
 ### 7. Se montrer · C204
 
 - Ouverture directe sur le Foyer, première image la plus rapide possible, mesurée avant et après.

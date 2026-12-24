@@ -25,9 +25,16 @@ export interface FlameSheetParams {
   soot: number;
   fuel: number;
   body: number;
+  /**
+   * C210: what a camera makes of a wood fire (filmFire). `contrast` 0: the image of before. `pivot`: radiance
+   * that keeps its brightness; `blue`: share of the blue kept in the flame.
+   */
+  contrast: number;
+  pivot: number;
+  blue: number;
 }
 
-export const FLAME_SHEETS: Readonly<FlameSheetParams> = Object.freeze({ strength: 10, heat: 0.8, width: 0.12, soot: 0.3, fuel: 5, body: 0.4 });
+export const FLAME_SHEETS: Readonly<FlameSheetParams> = Object.freeze({ strength: 10, heat: 0.8, width: 0.12, soot: 0.3, fuel: 5, body: 0.4, contrast: 0, pivot: 1, blue: 1 });
 
 /** Settings of a recipe: those above, but the ones it gives itself (the Torch keeps its clear core). */
 export const recipeSheets = (preset: Pick<FlamePreset, 'flameSheets'>): FlameSheetParams =>
@@ -58,4 +65,20 @@ export function sheetMean(h0: number, h1: number, heat: number, width: number): 
 export function sheetEmission(h0: number, h1: number, soot: number, fuel: number, p: Readonly<FlameSheetParams> = FLAME_SHEETS): number {
   const s = Math.max(soot, 0);
   return p.strength * sheetMean(h0, h1, p.heat, p.width) * (s / Math.max(s + p.soot, 1e-4)) * Math.exp(-Math.max(fuel, 0) * p.fuel);
+}
+
+/** Bounds of the gain of filmFire. */
+export const FILM_GAIN = [0.15, 3] as const;
+
+/**
+ * C210: the resolved fire as filmed. In nine films of real wood fires, the bright skins are near white-yellow
+ * and the gaps between them fall to the dark of the night: a short scale, with hardly any blue. The colour is
+ * split in two: a grey as strong as its blue (smoke, haze), left as it is, and the rest, which is the flame
+ * and alone takes the contrast. No threshold, so no line where the flame meets its smoke.
+ */
+export function filmFire(rgb: readonly [number, number, number], p: Pick<FlameSheetParams, 'contrast' | 'pivot' | 'blue'>): [number, number, number] {
+  if (!(p.contrast > 0)) return [...rgb];
+  const peak = Math.max(...rgb, 1e-6), grey = Math.min(...rgb), flame = 1 - grey / peak;
+  const gain = Math.min(FILM_GAIN[1], Math.max(FILM_GAIN[0], (peak * flame / p.pivot) ** p.contrast));
+  return [0, 1, 2].map((k) => grey * (1 + (p.blue - 1) * flame * flame) + (rgb[k] - grey) * gain) as [number, number, number];
 }

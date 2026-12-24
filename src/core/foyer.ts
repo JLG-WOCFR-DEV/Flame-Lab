@@ -124,7 +124,9 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     })],
     priming: FOYER_PRIMING,
     burnCurve: LOGS_BURN_CURVE,
-    flameSheets: true,
+    // C210: the film of Bois with stronger skins: this fire is smaller than the one its brushes feed.
+    decorLight: 90,
+    flameSheets: { body: 0, strength: 14, width: 0.1, contrast: 1.4, pivot: 1, blue: 0.5 },
     ambience: 'clairiere',
     ...(preheated ? { preheat: FOYER_PREHEAT } : {}),
     solids,

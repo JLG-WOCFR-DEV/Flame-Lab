@@ -97,7 +97,7 @@ import {
   OPENNESS_PATHS, OPENNESS_REACH, OPENNESS_SAMPLES, RIM_ANISOTROPY, RIM_STEPS, SHOULDER_KNEE, SMOKE_LOOK, SMOKE_LOOK_OFF, SMOKE_SOLID_EXTINCTION,
   TEAR_CELLS, TEAR_FINE, TEAR_FREQUENCY, TEAR_NOISE, rimColour, rimDirection, tearPhase, type SmokeLookParams,
 } from './smokeLook.ts';
-import { ERF, FLAME_SHEETS, SHEET_FLAT, type FlameSheetParams } from './flameSheets.ts';
+import { ERF, FILM_GAIN, FLAME_SHEETS, SHEET_FLAT, type FlameSheetParams } from './flameSheets.ts';
 import { DETAIL_FLOW_MAX_SPEED, detailFlowPhases } from './detailFlow.ts';
 import type { ExportView } from '../persistence/sheetFraming.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
@@ -195,7 +195,7 @@ export class FlameVolumeRenderer {
   /** C188: luminous sheets last asked for (setFlameSheets); an export keeps its own until endExport(). */
   private flameSheetsAsked = false;
   private flameSheetParams: FlameSheetParams = { ...FLAME_SHEETS };
-  private readonly sheetUniforms = { strength: uniform(0), heat: uniform(FLAME_SHEETS.heat), width: uniform(FLAME_SHEETS.width), soot: uniform(FLAME_SHEETS.soot), fuel: uniform(FLAME_SHEETS.fuel), body: uniform(1) } as Record<'strength' | 'heat' | 'width' | 'soot' | 'fuel' | 'body', Node>;
+  private readonly sheetUniforms = { contrast: uniform(0), pivot: uniform(1), blue: uniform(1), strength: uniform(0), heat: uniform(FLAME_SHEETS.heat), width: uniform(FLAME_SHEETS.width), soot: uniform(FLAME_SHEETS.soot), fuel: uniform(FLAME_SHEETS.fuel), body: uniform(1) } as Record<keyof FlameSheetParams, Node>;
   private readonly smokeUniforms = {
     rimDirection: uniform(new THREE.Vector3(0, 1, 0)), rimColour: uniform(new THREE.Vector3()),
     openness: uniform(0), tears: uniform(0), tone: uniform(0), shoulder: uniform(0), tearPhase: uniform(new THREE.Vector3()),
@@ -646,6 +646,7 @@ export class FlameVolumeRenderer {
     const on = this.flameSheetsAsked, p = this.flameSheetParams, u = this.sheetUniforms;
     if (this.disposed || (this.flameSheets === on && !(on && changed))) return;
     u.strength.value = on ? p.strength : 0;
+    u.contrast.value = on ? p.contrast : 0; u.pivot.value = Math.max(p.pivot, 1e-3); u.blue.value = p.blue;
     u.heat.value = p.heat; u.width.value = Math.max(p.width, 1e-3); u.soot.value = p.soot; u.fuel.value = p.fuel; u.body.value = p.body;
     this.temporalPass.resetHistory();
   }
@@ -743,6 +744,8 @@ export class FlameVolumeRenderer {
     const amplitude = this.flameSheets ? 0 : p.detailAmplitude;
     this.u.detailAmplitude.value = amplitude;
     if (this.flameSheets && !this.smokeLight) this.u.detailOctaves.value = 0;
+    // C210: under the film, C76 doubled a one-cell ripple of the heat into stripes; the skins are thin without it.
+    if (this.sheetUniforms.contrast.value > 0) this.u.sharpen.value = 0;
     this.tmpLightDir.set(p.lightDirection[0], p.lightDirection[1], p.lightDirection[2]).normalize();
     this.u.lightDirection.value.copy(this.tmpLightDir);
     this.u.raySteps.value = Math.max(8, Math.round(p.raySteps));
@@ -973,8 +976,24 @@ export class FlameVolumeRenderer {
    * whatever joins the resolved volume here reaches the exported sheet too.
    */
   private hdrBeforeHalo(volume: Node): Node {
-    const extra = this.extraRadiance;
-    return extra ? vec4(volume.rgb.add(extra), volume.a) : volume;
+    const extra = this.extraRadiance, filmed = this.filmFire(volume);
+    return extra ? vec4(filmed.rgb.add(extra), filmed.a) : filmed;
+  }
+
+  /** C210 (mirror: flameSheets.ts filmFire): the fire as a camera sees it. Contrast 0: the volume itself. */
+  private filmFire(volume: Node): Node {
+    const film = this.sheetUniforms;
+    return Fn(() => {
+      const fire: Node = vec4(volume).toVar();
+      If(film.contrast.greaterThan(0), () => {
+        const peak: Node = max(max(fire.r, fire.g), max(fire.b, 1e-6)).toVar(), grey: Node = min(min(fire.r, fire.g), fire.b).toVar();
+        const flame: Node = float(1).sub(grey.div(peak)).toVar();
+        const gain = pow(peak.mul(flame).div(film.pivot), film.contrast).clamp(FILM_GAIN[0], FILM_GAIN[1]);
+        const kept = grey.mul(film.blue.sub(1).mul(flame).mul(flame).add(1));
+        fire.assign(vec4(fire.rgb.sub(grey).mul(gain).add(kept), fire.a));
+      });
+      return fire;
+    })();
   }
 
   /**

@@ -17,7 +17,8 @@ import { compareFingerprints } from './refonte/c127-recipes-identity.mjs';
 import { sameMarch } from './refonte/c127-march-shader.mjs';
 import { uniform } from 'three/tsl';
 import { OPENNESS_PATHS, OPENNESS_SAMPLES, SHOULDER_KNEE, SMOKE_LOOK, TEAR_FREQUENCY, rimColour, rimDirection, scatterAlbedo, shoulderColour, skyOpenness, smokeCoolness, tearFactor, tearPhase } from '../src/core/render/smokeLook.ts';
-import { FLAME_SHEETS, recipeSheets, sheetEmission, sheetMean, sheetsSuit } from '../src/core/render/flameSheets.ts';
+import { foyerPreset } from '../src/core/foyer.ts';
+import { FILM_GAIN, FLAME_SHEETS, filmFire, recipeSheets, sheetEmission, sheetMean, sheetsSuit } from '../src/core/render/flameSheets.ts';
 import { Ambience, AMBIENCES, Weather } from '../src/core/render/ambience.ts';
 import { bladePlaces, CLEARING, firGeometry, groundHeight, treePlaces, trunkGeometry } from '../src/core/render/nightClearing.ts';
 import { DETAIL_FLOW_MAX_SPEED, DETAIL_FLOW_PERIOD, blendFlowDetail, flowDetailWithFineOctave, clampFlowVelocity, detailFlowCoordinate, detailFlowOffset, detailFlowPhases } from '../src/core/render/detailFlow.ts';
@@ -2237,10 +2238,22 @@ test('C188: a skin thinner than the step is averaged exactly, whatever the steps
 });
 
 test('C188: a recipe may set its own sheets; the Torch keeps the whole of its clear core', () => {
-  for (const preset of PRESETS) { const p = recipeSheets(preset); assert.deepEqual(Object.keys(p), Object.keys(FLAME_SHEETS)); assert.ok(Object.values(p).every(Number.isFinite) && p.strength > 0 && p.width > 0 && p.body > 0 && p.body <= 1); }
+  for (const preset of PRESETS) { const p = recipeSheets(preset); assert.deepEqual(Object.keys(p), Object.keys(FLAME_SHEETS)); assert.ok(Object.values(p).every(Number.isFinite) && p.strength > 0 && p.width > 0 && p.body >= 0 && p.body <= 1); }
   const torch = PRESETS.find((preset) => preset.id === 'torche'), own = recipeSheets(torch);
+  // C210: the film of the wood fires.
+  const wood = PRESETS.find((preset) => preset.id === 'bois');
+  for (const film of [recipeSheets(foyerPreset(wood, 'buches')), ...['bois', 'brasier', 'cabane'].map((id) => recipeSheets(PRESETS.find((preset) => preset.id === id)))]) {
+    const near = (x, y, e, text) => assert.ok(Math.abs(x - y) <= e, `${text} : ${x} ≠ ${y}`);
+    assert.equal(FLAME_SHEETS.contrast, 0, 'neutre pour les autres recettes'); assert.deepEqual(filmFire([0.7, 0.3, 0.1], FLAME_SHEETS), [0.7, 0.3, 0.1]);
+    for (const grey of [0, 0.02, 0.4, 3]) assert.deepEqual(filmFire([grey, grey, grey], film), [grey, grey, grey], 'la fumée grise ne change pas');
+    let past = -1; for (let l = 0; l < 6; l += 0.01) { const now = filmFire([l, l * 0.3, l * 0.02], film); assert.ok(now.every((v) => Number.isFinite(v) && v >= 0) && now[0] >= past, 'toujours croissant, jamais négatif'); assert.ok(now[0] <= l * FILM_GAIN[1] + 1e-9); past = now[0]; }
+    const [dim, bright] = [0.2, 1.6].map((l) => filmFire([l * film.pivot, l * film.pivot * 0.3, 0], film)[0] / (l * film.pivot)); assert.ok(dim < 0.3 && bright > 1.4, 'creux sombres, peaux vives');
+    // Between flame and smoke, no line darker than both.
+    for (let k = 0; k <= 50; k += 1) { const m = k / 50, mixed = filmFire([0.9 * m + 0.12, 0.3 * m + 0.12, 0.02 * m + 0.12], film); assert.ok(Math.max(...mixed) >= 0.12 - 1e-9, 'pas de liseré noir'); }
+    const seen = filmFire([1, 0.3, 0.02], film); assert.ok(seen[2] < 0.75 * 0.02 * seen[0], 'moins de bleu');
+  }
   assert.equal(own.body, 1, 'le cœur n’est pas assombri'); assert.ok(own.strength < FLAME_SHEETS.strength); assert.equal(sheetEmission(1, 1, 0, 0, own), 0, 'pied bleu gardé');
-  for (const id of ['bois', 'brasier', 'fumee']) assert.deepEqual(recipeSheets(PRESETS.find((preset) => preset.id === id)), { ...FLAME_SHEETS });
+  assert.deepEqual(recipeSheets(PRESETS.find((preset) => preset.id === 'fumee')), { ...FLAME_SHEETS });
   // Settings given while off, as at the build of a recipe: nothing is drawn, the button then uses them.
   const volume = c127Volume(); volume.setFlameSheets(false, own);
   assert.equal(volume.flameSheets, false); assert.equal(volume.sheetUniforms.body.value, 1);
@@ -2262,6 +2275,10 @@ test('C188: the sheets are uniforms only; an export keeps its own', () => {
   assert.equal(volume.u.detailOctaves.value, before[1], 'la fumée sculptée garde son bruit'); assert.equal(volume.u.detailAmplitude.value, 0);
   volume.setSmokeLook(false); volume.setFlameSheets(false); volume.syncFrame(1, 0);
   assert.equal(volume.flameSheets, false); assert.deepEqual([volume.u.detailAmplitude.value, volume.u.detailOctaves.value], before);
+  // C210: the film leaves the sharpening of C76 out; without the film it comes back.
+  volume.setParams({ sharpen: 1 });
+  for (const [on, contrast, sharpen] of [[true, 0, 1], [true, 1.4, 0], [false, 1.4, 1]]) { volume.setFlameSheets(on, { contrast }); volume.syncFrame(1, 0); assert.equal(volume.u.sharpen.value, sharpen); assert.equal(u.contrast.value, on ? contrast : 0); }
+  volume.setFlameSheets(false, { contrast: 0 });
   volume.exportTarget = { dispose() {}, output: null, size: 1 };
   volume.setFlameSheets(true); assert.equal(volume.flameSheets, false);
   volume.endExport(); assert.equal(volume.flameSheets, true);

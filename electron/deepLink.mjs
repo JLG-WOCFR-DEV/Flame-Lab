@@ -1,11 +1,18 @@
 export const MAX_DEEP_LINK_LENGTH = 16_384;
 
 // The main process stays JavaScript-only. The deep-link tests compare these with
-// STUDIO_SCENES, PRESETS and GRID_TIERS; key order defines the canonical query.
+// STUDIO_SCENES, PRESETS, GRID_TIERS, AMBIENCES and WEATHERS; key order defines the canonical query.
+// C204: the fire on screen (welcomeFire.ts) and the ambience (ambienceLink.ts) are named by shared links.
 export const DEEP_LINK_QUERY_VALUES = Object.freeze({
   scene: Object.freeze(['piece', 'bougie']),
   preset: Object.freeze(['bougie', 'bois', 'torche', 'brasier', 'lance', 'fumee', 'cabane', 'festival', 'couloir', 'arene', 'tornade', 'chalumeau', 'explosion']),
   tier: Object.freeze(['S', 'M', 'L', 'XL']),
+  foyer: Object.freeze(['buches']),
+  decor: Object.freeze(['studio', 'clairiere', 'lune', 'forge', 'mouille']),
+  meteo: Object.freeze(['pluie', 'neige']),
+  cinema: Object.freeze(['on']),
+  fumee: Object.freeze(['on', 'off']),
+  nappes: Object.freeze(['on', 'off']),
 });
 
 /** Validate only the URL envelope. C6 alone decodes and admits the scene in the studio. */

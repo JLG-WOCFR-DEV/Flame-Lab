@@ -25,7 +25,7 @@ import { WIDE_FLOOR_STEP, WorkshopPanel, workshopFloor } from './WorkshopPanel.t
 import { AmbiencePanel } from './AmbiencePanel.tsx';
 import type { AmbienceId, WeatherId } from '../core/render/ambience.ts';
 import type { FieldView } from '../core/engine/FlameEngine.ts';
-import { requestedFlameSheets, requestedSmokeLook } from '../core/engine/select.ts';
+import { namesAmbience, readAmbience, urlWithAmbience } from './ambienceLink.ts';
 
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
@@ -49,14 +49,20 @@ export function AppShell() {
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const closeWorkshop = () => { setWorkshopOpen(false); setFloorMode(null); };
   // C201: the recipe decides (the clearing around the logs that burn out) until a décor is picked, then for every recipe.
-  const [ambienceChoice, setAmbienceChoice] = useState<AmbienceId | null>(null);
-  const [weather, setWeather] = useState<WeatherId>('aucune');
-  const [cinemaLook, setCinemaLook] = useState(false);
+  // C204: a shared link names the choices of the panel.
+  const [linked] = useState(() => readAmbience(location.search));
+  const [ambienceChoice, setAmbienceChoice] = useState<AmbienceId | null>(linked.decor);
+  const [weather, setWeather] = useState<WeatherId>(linked.weather);
+  const [cinemaLook, setCinemaLook] = useState(linked.cinema);
   // C178: the recipe decides (Fumée, Explosion) until `?fumee=` or the button does, then for every recipe.
-  const [smokeChoice, setSmokeChoice] = useState(() => { const query = requestedSmokeLook(location.search); return query ? query === 'on' : null; });
+  const [smokeChoice, setSmokeChoice] = useState(linked.smoke);
   const smokeLook = smokeChoice ?? preset.smokeLook ?? false;
   // C188: the same rule for the luminous sheets.
-  const [sheetChoice, setSheetChoice] = useState(() => { const query = requestedFlameSheets(location.search); return query ? query === 'on' : null; });
+  const [sheetChoice, setSheetChoice] = useState(linked.sheets);
+  const ambienceLink = (href: string) => urlWithAmbience(href, { decor: ambienceChoice, weather, cinema: cinemaLook, smoke: smokeChoice, sheets: sheetChoice });
+  useEffect(() => {
+    if (namesAmbience(location.href)) window.history.replaceState(window.history.state, '', ambienceLink(location.href));
+  }, [ambienceChoice, weather, cinemaLook, smokeChoice, sheetChoice]); // eslint-disable-line react-hooks/exhaustive-deps
   const [fieldScale, setFieldScale] = useState(1);
   const firstPerson = preset.firstPerson !== undefined;
   const detonate = () => {
@@ -213,7 +219,7 @@ export function AppShell() {
         onCabin={() => { closeSteps(); void selectPreset('cabane'); }} />}
       {!guided && !preset.show && candle?.lit !== false && <WetFireNotice soaked={hud.soaked} preset={presetId} tool={tool} disabled={!ready} onDry={() => coreRef.current?.resetSimulation()} />}
       <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} exportMount={exportMount}
-        history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} capabilities={capabilities} onExportingChange={setExporting} />
+        history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} capabilities={capabilities} onExportingChange={setExporting} ambienceLink={ambienceLink} />
       {presetId === 'explosion' && ready && <button type="button" className="detonate-cta" aria-keyshortcuts="X" disabled={capabilities.pyro.state === 'unavailable'} title={capabilities.pyro.reason} onClick={detonate}>Détoner <kbd>X</kbd></button>}
       {ready && core?.logFeed && <button type="button" className="detonate-cta" data-guided={(guided && step === 'buche') || undefined} aria-keyshortcuts="B" disabled={!canAddLog} title={capabilities.buches.reason} onClick={addLog}>{relight ? 'Rallumer le feu' : 'Ajouter une bûche'} <kbd>B</kbd></button>}
       {candle && <button type="button" className="detonate-cta" aria-keyshortcuts="B" onClick={toggleCandle}>{candle.lit ? 'Souffler la bougie' : candle.spent ? 'Nouvelle bougie' : 'Rallumer la bougie'} <kbd>B</kbd></button>}

@@ -14,7 +14,7 @@ import type { HistoryView } from './sceneHistory.ts';
 import { SpectacleButton, type SpectacleAction } from './SpectacleButton.tsx';
 import type { ActionCapability, ActionId } from './actionCapabilities.ts';
 
-export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause, history, onUndo, onRedo, spectacle, exportMount, capabilities, onExportingChange }: {
+export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause, history, onUndo, onRedo, spectacle, exportMount, capabilities, onExportingChange, ambienceLink }: {
   ready: boolean; canvasRef: RefObject<HTMLCanvasElement | null>; coreRef: RefObject<FlameEngine | null>;
   snapshotDocument: () => SceneDocument; onReset: () => Promise<void>; notice: string;
   canRecoverDraft: boolean; onRecoverDraft: () => void;
@@ -25,6 +25,8 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   exportMount?: HTMLElement | null;
   capabilities?: Record<ActionId, ActionCapability>;
   onExportingChange?: (exporting: boolean) => void;
+  /** C204: the address naming the décor, weather and looks on screen. */
+  ambienceLink: (href: string) => string;
 }) {
   const [speed, setSpeed] = useState(() => coreRef.current?.timeScale ?? 1);
   const canSpeed = typeof coreRef.current?.timeScale === 'number';
@@ -76,7 +78,7 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   const share = async () => {
     // The decoder already makes this tiny module critical. Keep clipboard
     // access in the original user gesture, without waiting for another chunk.
-    const url = createShareUrl(snapshotDocument(), urlWithFire(location.href, coreRef.current?.foyerMode ?? null));
+    const url = ambienceLink(createShareUrl(snapshotDocument(), urlWithFire(location.href, coreRef.current?.foyerMode ?? null)));
     try {
       await navigator.clipboard.writeText(url);
       if (alive.current) {

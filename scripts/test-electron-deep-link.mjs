@@ -32,10 +32,15 @@ test('the Electron query allow-list stays synchronized with the real studio cata
     import { PRESETS } from './src/core/presets.ts';
     import { GRID_TIERS } from './src/core/sim/gridSpec.ts';
     import { STUDIO_SCENES } from './src/app/scenes/catalogue.ts';
+    import { AMBIENCES, WEATHERS } from './src/core/render/ambience.ts';
     assert.deepEqual(DEEP_LINK_QUERY_VALUES, {
       scene: STUDIO_SCENES.map((scene) => scene.id),
       preset: PRESETS.map((preset) => preset.id),
       tier: GRID_TIERS,
+      foyer: ['buches'],
+      decor: AMBIENCES.map((entry) => entry.id),
+      meteo: WEATHERS.map((entry) => entry.id).filter((id) => id !== 'aucune'),
+      cinema: ['on'], fumee: ['on', 'off'], nappes: ['on', 'off'],
     });
   `);
 });
@@ -97,6 +102,24 @@ test('accept actual studioSceneUrl/createShareUrl links for recipes and decorate
         assert.equal(admitted.scene, scene);
         assert.deepEqual(admitted.document, document);
       }
+    }
+  `);
+});
+
+test('C204: accept the links of the welcome fire and of a chosen ambience', () => {
+  runStudioAssertions(`
+    import assert from 'node:assert/strict';
+    import { parseDeepLinkUrl } from './electron/deepLink.mjs';
+    import { readAmbience, urlWithAmbience } from './src/app/ambienceLink.ts';
+    import { openingFire, urlWithFire } from './src/app/welcomeFire.ts';
+    import { createSceneDocument, createShareUrl } from './src/core/persistence/index.ts';
+    const share = createShareUrl(createSceneDocument('bois', 'M'), urlWithFire('flame-lab://app/index.html', 'buches'));
+    const none = { decor: null, weather: 'aucune', cinema: false, smoke: null, sheets: null };
+    for (const choices of [none, { decor: 'lune', weather: 'neige', cinema: true, smoke: true, sheets: false }, { ...none, weather: 'pluie' }]) {
+      const link = urlWithAmbience(share, choices), target = parseDeepLinkUrl(link);
+      assert.equal(target, link);
+      assert.deepEqual(readAmbience(new URL(target).search), choices);
+      assert.equal(openingFire(target), 'buches');
     }
   `);
 });

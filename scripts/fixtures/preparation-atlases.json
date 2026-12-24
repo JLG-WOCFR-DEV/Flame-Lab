@@ -857,20 +857,20 @@
       "toolInput": null,
       "camera": {
         "position": [
-          4.4,
-          1.8999999999999997,
-          5.1000000000000005
+          5,
+          1.9999999999999993,
+          5.9
         ],
         "target": [
           0,
-          1.6,
+          1.5,
           0
         ],
-        "fov": 44
+        "fov": 42
       },
       "grid": [
         64,
-        128,
+        112,
         64
       ],
       "renderScale": 0.75,
@@ -883,17 +883,18 @@
         "isFallbackAdapter": false
       },
       "cardCrop": [
-        0.52,
-        0.6,
-        0.7,
-        0.36
+        0.5,
+        0.4,
+        1,
+        0.72
       ],
       "firstStep": 480,
       "lastStep": 686,
       "cardStep": 596,
+      "minQuality": 30,
       "src": "/effect-library/tornade-atlas.webp",
-      "byteLength": 98018,
-      "sha256": "00e60168c391d9a5b5871fe58af4232dfc63bb84fee42d6457bf98600cbd9468",
+      "byteLength": 482760,
+      "sha256": "da202b44f15cc26edc299f91dd295691f6236848ec3312b45b7cac1b65627030",
       "dimensions": [
         3072,
         2304
@@ -905,16 +906,16 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/tornade-card.webp",
-        "byteLength": 1812,
-        "sha256": "4b0c4897b60f0a0b823f25a6251eb83b6a853bd1dbcaa4674ae426f6f4b4a9b0",
+        "byteLength": 7008,
+        "sha256": "fff3fabdb32a9244b27fcc122586b2e6367ef5133b2d827a0cdd220fa8783dd3",
         "dimensions": [
           480,
           160
         ]
       },
-      "capturedOn": "2026-12-08",
-      "commit": "73cbf98425da5d63bb75c77bacfa837b5254961c",
-      "browserVersion": "158.0.8127.108",
+      "capturedOn": "2026-12-24",
+      "commit": "830eab0d88f7198ff0713010c6d35fcf65b0e1bc",
+      "browserVersion": "159.0.8154.113",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },
     {
@@ -997,20 +998,20 @@
       },
       "camera": {
         "position": [
-          4.199999999999999,
-          2.1,
-          4.999999999999999
+          5.200000000000001,
+          2.1999999999999993,
+          6.3
         ],
         "target": [
           0,
-          1.4,
+          1.7,
           0
         ],
         "fov": 44
       },
       "grid": [
         80,
-        80,
+        96,
         80
       ],
       "renderScale": 0.75,
@@ -1024,15 +1025,16 @@
       },
       "cardCrop": [
         0.5,
-        0.62,
-        0.9
+        0.49,
+        1
       ],
       "firstStep": 180,
       "lastStep": 386,
       "cardStep": 251,
+      "minQuality": 30,
       "src": "/effect-library/explosion-atlas.webp",
-      "byteLength": 109090,
-      "sha256": "0555444b91d609f0689f1bc5dba29ae01ccf1254e64e7b589086159970185f50",
+      "byteLength": 295328,
+      "sha256": "57b79bde8035c03ee167aa6d61340b0a3d29793b3476b6ccef1b2989b59665f9",
       "dimensions": [
         3072,
         2304
@@ -1044,16 +1046,16 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/explosion-card.webp",
-        "byteLength": 2722,
-        "sha256": "dfaa1ca1ba0c5eba94a6ba08d6b50bdc0824d08f94c5b7fbe21949249b1e2c09",
+        "byteLength": 14790,
+        "sha256": "c34bed1b7e8daf7d39e49384b7931d0b1f8c692e38917b0fd37ddd06f046322c",
         "dimensions": [
           480,
           160
         ]
       },
-      "capturedOn": "2026-12-20",
-      "commit": "04026767ab816dcb8d8a8e77a08588b1696e04f2",
-      "browserVersion": "159.0.8154.112",
+      "capturedOn": "2026-12-24",
+      "commit": "830eab0d88f7198ff0713010c6d35fcf65b0e1bc",
+      "browserVersion": "159.0.8154.113",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },
     {

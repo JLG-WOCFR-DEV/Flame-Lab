@@ -44,8 +44,8 @@ const cardCrops = {
   bougie: [0.5, 0.53, 1, 0.68], bois: [0.5, 0.64, 0.90], torche: [0.5, 0.60, 1, 0.48],
   brasier: [0.5, 0.69, 1], lance: [0.43, 0.59, 0.85], fumee: [0.5, 0.53, 1, 0.62],
   cabane: [0.5, 0.42, 1], festival: [0.5, 0.46, 1, 0.64], couloir: [0.5, 0.62, 1],
-  arene: [0.5, 0.58, 1], tornade: [0.52, 0.6, 0.7, 0.36], chalumeau: [0.45, 0.55, 0.9],
-  explosion: [0.5, 0.62, 0.9], 'scene-piece': [0.5, 0.56, 1], 'scene-bougie': [0.5, 0.49, 0.82],
+  arene: [0.5, 0.58, 1], tornade: [0.5, 0.4, 1, 0.72], chalumeau: [0.45, 0.55, 0.9],
+  explosion: [0.5, 0.49, 1], 'scene-piece': [0.5, 0.56, 1], 'scene-bougie': [0.5, 0.49, 0.82],
   'scene-buches': [0.5, 0.6, 1, 0.62],
 };
 const targets = [
@@ -56,6 +56,8 @@ const targets = [
     // Première image de l'app : l'herbe et les troncs pèseraient le double au plancher de qualité commun.
     minQuality: 30 },
 ].map((entry) => ({
+  // C212 : la clairière de nuit pèse dans l'atlas ; même plancher de qualité que l'accueil.
+  ...(entry.id === 'tornade' || entry.id === 'explosion' ? { minQuality: 30 } : {}),
   ...entry, cardCrop: cardCrops[entry.id], warmupSeconds: entry.id === 'cabane' ? 32 : entry.id === 'tornade' ? 8 : entry.id === 'explosion' ? 3 : 5,
   toolInput: entry.id === 'couloir' ? {
     tool: 'porte', active: true, point: [0, 1.5, 0], cameraForward: [1, 0, 0],

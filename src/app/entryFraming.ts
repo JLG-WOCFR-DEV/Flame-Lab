@@ -10,7 +10,7 @@ type Vec3 = readonly [number, number, number];
  * the frame. C203: the house too, whole on a phone. Other recipes keep their camera.
  */
 const ENVELOPES: Partial<Record<PresetId, { flameTop: number; foyerTop?: number }>> = {
-  bois: { flameTop: 1.05, foyerTop: 0.9 },
+  bois: { flameTop: 1.05, foyerTop: 0.975 },
   cabane: { flameTop: 1.35 },
 };
 

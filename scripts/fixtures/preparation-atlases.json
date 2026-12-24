@@ -154,8 +154,8 @@
       "lastStep": 506,
       "cardStep": 416,
       "src": "/effect-library/bois-atlas.webp",
-      "byteLength": 170686,
-      "sha256": "413bd45d0389422f48c696139e3999fc475a12d0cc4286f36809edb0ae4ddbbd",
+      "byteLength": 188758,
+      "sha256": "b0866edc022ce56e611383ffd4378cf91a609a6f67e6ec455d6c34bb2084e6d9",
       "dimensions": [
         3072,
         2304
@@ -167,8 +167,8 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/bois-card.webp",
-        "byteLength": 4100,
-        "sha256": "86e28c071c422f92403feab4cf02f1f180a476f5fe47f62746f25e586dcd86e8",
+        "byteLength": 4394,
+        "sha256": "44591604383e7ac0c46fad274f5b17ed42ccaa1300864de7595be0706ee506e7",
         "dimensions": [
           480,
           160
@@ -763,8 +763,8 @@
       "lastStep": 506,
       "cardStep": 416,
       "src": "/effect-library/scene-piece-atlas.webp",
-      "byteLength": 155930,
-      "sha256": "9ce0c2e9767626a6be4ca31e4c51ce112019a7414a19412a7f7d4c0ebc8681d2",
+      "byteLength": 170992,
+      "sha256": "51916d3138e5647db56759aef829515e7e49aa37c9b2c4c960ab4a7e51ef5c10",
       "dimensions": [
         3072,
         2304
@@ -776,8 +776,8 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/scene-piece-card.webp",
-        "byteLength": 3702,
-        "sha256": "7bb51d96a4ab2d2faca95c580ea97e450244d9333ae3e861099e97b521ae3383",
+        "byteLength": 3942,
+        "sha256": "d799f66d573a0b2949277004d0b876172b415184f920e59097a90bbcb087df82",
         "dimensions": [
           480,
           160

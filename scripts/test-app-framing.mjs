@@ -24,9 +24,9 @@ const areas = {
   paysage: { width: 844, height: 390, top: 78, bottom: 286, offset: 0.13 },
 };
 const wood = woodPoints('bois');
-const flameTop = 1.05;
-for (const [name, area] of Object.entries(areas)) {
-  const pose = entryCamera('bois', bois.camera, area);
+for (const [name, area] of Object.entries(areas)) for (const foyer of [false, true]) {
+  const flameTop = foyer && area.width >= area.height ? 0.9 : 1.05;
+  const pose = entryCamera('bois', bois.camera, area, foyer);
   assert.ok(pose, name);
   // Same direction and field of view as the recipe camera: only distance and height change.
   assert.equal(pose.fov, bois.camera.fov);
@@ -34,14 +34,18 @@ for (const [name, area] of Object.entries(areas)) {
   const w = extent(pose, area, wood);
   const aimed = area.width >= area.height ? ENTRY_WOOD_WIDTH.wide : ENTRY_WOOD_WIDTH.portrait;
   assert.ok(w.right - w.left <= aimed + 1e-6, `${name}: wood ${w.right - w.left} > ${aimed}`);
-  // Wood and its flames (C210: 1.05 m) stay in the free band, inside the sides.
+  // Wood and its flames (C210: 1.05 m, 0.9 m for the logs on a wide screen) stay in the free band, inside the sides.
   const tips = [[-0.19, flameTop, -0.18], [0.19, flameTop, -0.18], [-0.19, flameTop, 0.17], [0.19, flameTop, 0.17]];
   const all = extent(pose, area, [...wood, ...tips]);
   assert.ok(all.top >= area.top / area.height + 0.03 - 1e-3, `${name}: top ${all.top}`);
   assert.ok(all.bottom <= area.bottom / area.height - 0.02 + 1e-3, `${name}: bottom ${all.bottom}`);
   assert.ok(all.left >= 0.02 - 1e-3 && all.right <= 0.98 + 1e-3, `${name}: sides`);
-  console.log(`[app:framing] ${name} : bois ${(100 * (w.right - w.left)).toFixed(1)} % de la largeur, flammes ${(100 * all.top).toFixed(1)}–${(100 * all.bottom).toFixed(1)} % de la hauteur`);
+  console.log(`[app:framing] ${name}${foyer ? ', bûches' : ''} : bois ${(100 * (w.right - w.left)).toFixed(1)} % de la largeur, flammes ${(100 * all.top).toFixed(1)}–${(100 * all.bottom).toFixed(1)} % de la hauteur`);
 }
+// The logs come closer on a wide screen, and keep the framing of Bois on a phone.
+const distance = (area, foyer) => { const p = entryCamera('bois', bois.camera, area, foyer); return Math.hypot(...p.position.map((v, i) => v - p.target[i])); };
+for (const name of ['bureau', 'portable']) { const ratio = distance(areas[name], true) / distance(areas[name], false); assert.ok(ratio > 0.82 && ratio < 0.93, `${name}: ${ratio}`); }
+assert.deepEqual(entryCamera('bois', bois.camera, areas.mobile, true), entryCamera('bois', bois.camera, areas.mobile));
 // A wide screen is bound by the flames, a portrait screen reaches the aimed width.
 const portrait = extent(entryCamera('bois', bois.camera, areas.mobile), areas.mobile, wood);
 assert.ok(Math.abs(portrait.right - portrait.left - ENTRY_WOOD_WIDTH.portrait) < 0.01);

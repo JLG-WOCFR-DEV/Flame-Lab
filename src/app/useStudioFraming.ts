@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import type { CameraPose, FlameEngine } from '../core/engine/FlameEngine.ts';
 import { getPreset, type PresetId } from '../core/presets.ts';
 import { entryCamera } from './entryFraming.ts';
@@ -51,12 +51,13 @@ function headerBottom(viewport: DOMRect): number {
  * The document keeps the recipe camera; the first orbit saves what is seen.
  */
 export function useStudioFraming(bottomRef: RefObject<HTMLDivElement | null>, canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameEngine | null>, ready: boolean, entryPreset: PresetId | null = null) {
+  // Kept across rebuilds: the logs and the plain Bois share a camera but not a framing (C210).
+  const appliedRef = useRef<CameraPose | null>(null);
   useEffect(() => {
     const bottom = bottomRef.current;
     const canvas = canvasRef.current;
     const core = coreRef.current;
     if (!bottom || !canvas || !core || !ready) return;
-    let applied: CameraPose | null = null;
     const update = () => {
       const viewport = canvas.getBoundingClientRect();
       const barTop = framingTop(bottom) - viewport.top;
@@ -65,13 +66,14 @@ export function useStudioFraming(bottomRef: RefObject<HTMLDivElement | null>, ca
       if (!entryPreset) return;
       const current = core.getCameraPose();
       // Only the untouched recipe camera or our own last framing is replaced.
-      if (!cameraPosesEqual(current, applied ?? getPreset(entryPreset).camera)) return;
+      const applied = appliedRef.current;
+      if (!cameraPosesEqual(current, getPreset(entryPreset).camera) && !(applied && cameraPosesEqual(current, applied))) return;
       const top = headerBottom(viewport) - viewport.top;
       const bottomEdge = Number.isFinite(barTop) ? Math.min(viewport.height, barTop) : viewport.height;
-      const pose = entryCamera(entryPreset, current, { width: viewport.width, height: viewport.height, top, bottom: bottomEdge, offset });
+      const pose = entryCamera(entryPreset, current, { width: viewport.width, height: viewport.height, top, bottom: bottomEdge, offset }, Boolean(core.foyerMode));
       if (!pose) return;
       core.setCameraPose(pose);
-      applied = core.getCameraPose();
+      appliedRef.current = core.getCameraPose();
     };
     const observer = new ResizeObserver(update);
     observer.observe(bottom);

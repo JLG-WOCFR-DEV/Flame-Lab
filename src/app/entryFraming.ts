@@ -5,11 +5,11 @@ type Vec3 = readonly [number, number, number];
 
 /**
  * C169.4: hearths framed at entry from their envelope, the wood and its visible
- * flames. Visible tongues of Bois measured at 0.64 m (median, c169-cadrage);
- * 0.8 m keeps the tall ones in view. C203: the house too, whole on a phone. Other recipes keep their camera.
+ * flames. C210: the tongues of Bois reach 1 m (median) since its fire was enlarged; the logs that
+ * burn on their own (`foyer`) kept a smaller fire, and their framing. C203: the house too, whole on a phone. Other recipes keep their camera.
  */
-const ENVELOPES: Partial<Record<PresetId, { flameTop: number }>> = {
-  bois: { flameTop: 0.8 },
+const ENVELOPES: Partial<Record<PresetId, { flameTop: number; foyerTop?: number }>> = {
+  bois: { flameTop: 1.05, foyerTop: 0.8 },
   cabane: { flameTop: 1.35 },
 };
 
@@ -61,9 +61,10 @@ export function hasEntryFraming(preset: PresetId): boolean {
  * and height chosen so the wood fills the aimed width unless the flames would
  * leave the free band, in which case the flames win. Null without an envelope.
  */
-export function entryCamera(preset: PresetId, camera: CameraPose, area: FramingArea): CameraPose | null {
+export function entryCamera(preset: PresetId, camera: CameraPose, area: FramingArea, foyer = false): CameraPose | null {
   const envelope = ENVELOPES[preset];
   if (!envelope || !hasEntryFraming(preset) || area.width <= 0 || area.height <= 0) return null;
+  const flameTop = foyer ? envelope.foyerTop ?? envelope.flameTop : envelope.flameTop;
   const wood = woodPoints(preset);
   const min = [0, 1, 2].map((i) => Math.min(...wood.map((p) => p[i])));
   const max = [0, 1, 2].map((i) => Math.max(...wood.map((p) => p[i])));
@@ -71,7 +72,7 @@ export function entryCamera(preset: PresetId, camera: CameraPose, area: FramingA
   const middle = [(min[0] + max[0]) / 2, (min[2] + max[2]) / 2];
   const half = [(max[0] - min[0]) / 4, (max[2] - min[2]) / 4];
   const flames: Vec3[] = [];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) flames.push([middle[0] + sx * half[0], envelope.flameTop, middle[1] + sz * half[1]]);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) flames.push([middle[0] + sx * half[0], flameTop, middle[1] + sz * half[1]]);
   const all = [...wood, ...flames];
   const aspect = area.width / area.height;
   const aimed = aspect >= 1 ? ENTRY_WOOD_WIDTH.wide : ENTRY_WOOD_WIDTH.portrait;

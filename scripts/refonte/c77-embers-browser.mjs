@@ -236,11 +236,14 @@ async function miroir() {
       const got = after.embers[slot];
       const from = before.embers[slot];
       if (!born && from.age >= 0) {
-        // Same step with the wood just thinner and just thicker: do they disagree?
-        const [thin, thick] = [-ON_SURFACE, ON_SURFACE].map((d) => stepEmber(from, slot, params, domain, { ...read, solid: (p) => read.solid(p) + d }, dt));
-        if ((thin.age >= 0) !== (thick.age >= 0) || thin.position.some((v, i) => v !== thick.position[i])) {
+        // Same step with the wood just thinner or just thicker, where the ember is and where it goes, apart: it
+        // may go by, stop against the wood or die in it. Do they disagree?
+        const here = (p) => p.every((v, i) => v === from.position[i]);
+        const issues = [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([start, end]) => stepEmber(from, slot, params, domain,
+          { ...read, solid: (p) => read.solid(p) + ON_SURFACE * (here(p) ? start : end) }, dt));
+        if (issues.some((one) => (one.age >= 0) !== (issues[0].age >= 0) || one.position.some((v, i) => v !== issues[0].position[i]))) {
           compared.tied++; if (!compared.tiedSlots.includes(slot)) compared.tiedSlots.push(slot);
-          assert.ok([thin, thick].some((one) => (one.age >= 0) === (got.age >= 0) && (got.age < 0 || Math.max(...one.position.map((v, i) => Math.abs(v - got.position[i]))) < 2e-3)), 'braise au ras du bois : ni l’un ni l’autre');
+          assert.ok(issues.some((one) => (one.age >= 0) === (got.age >= 0) && (got.age < 0 || Math.max(...one.position.map((v, i) => Math.abs(v - got.position[i]))) < 2e-3)), 'braise au ras du bois : aucune des issues possibles');
           continue;
         }
       }

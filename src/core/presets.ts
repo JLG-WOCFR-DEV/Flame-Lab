@@ -291,7 +291,7 @@ export const PRESETS: readonly FlamePreset[] = [
     // C27: drag 1 with buoyancy 9.5 settles the updraft within ~1 s (same height),
     // and faster fuel dissipation stops unburnt fuel from slowly growing the fire.
     // C210: the hot gas cools slower (4 and 1.4 before): taller, brighter flames, asked by the user.
-    combustion: { burnRate: 20, heatRelease: 2.2, linearCooling: 3.4, radiativeCooling: 1.2, sootYield: 0.22, sootDissipation: 1.1, fuelDissipation: 1.5 },
+    combustion: { burnRate: 20, heatRelease: 2.2, linearCooling: 2.8, radiativeCooling: 1.05, sootYield: 0.22, sootDissipation: 1.1, fuelDissipation: 1.5 },
     // C48/C49: the vorticity gate (hot gas only, off at the logs and near the floor)
     // keeps every perturbed trajectory from growing late, in TSL and wasm.
     flow: {

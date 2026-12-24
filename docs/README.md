@@ -206,6 +206,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C206](refonte/journal/C206.md) — première visite : programmes graphiques compilés en parallèle et une seule fois ; guide des premiers pas (souffler, bûche, arroser).
 - [C172](refonte/journal/C172.md) — les bûches dans la clairière en scène d’accueil : ce que chaque adresse ouvre, choix gardé, temps d’ouverture.
 - [C204](refonte/journal/C204.md) — se montrer : lien partagé qui garde décor, météo et rendu, liens de l’accueil admis par l’app de bureau, bande-annonce de 30 s.
+- [C211](refonte/journal/C211.md) — quatre gestes refaits : eau qui fait baisser le feu, poudres aux couleurs franches, explosion en boule sans sol blanc, vapeur en lambeaux.
 - [C205](refonte/journal/C205.md) — flamme 2D : noms des curseurs lisibles de nouveau, calcul GPU réduit de plus d’un tiers à simulation égale.
 - [C176](refonte/journal/C176.md) — souffler sur les braises (C176.3, table corrigée) et ajouter une bûche sans réinitialiser (C176.2) sur le foyer expérimental, plus la lecture des bancs corrigée.
 - [C186a](refonte/journal/C186a.md) — Correctif `outil-souffle` (`brush.strength`) et profilage CPU opt-in zéro allocation de `ApproxFlameEngine` (`c186:profile`, 430–545 dégradés/image, verdict `indéterminé` sur M4).

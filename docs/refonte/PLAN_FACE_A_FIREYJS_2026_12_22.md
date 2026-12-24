@@ -92,6 +92,10 @@ Depuis C209, elle se casse en morceaux qui tombent, avec braises, cendre et choc
 - Bande-annonce sonore de 30 s tournée avec les gestes, à partir des prises rejouables (C192).
 - Un composant réutilisable dans une page Three.js seulement si quelqu’un le demande.
 
+### Lot ajouté · C211, quatre gestes à refaire
+
+**Livré le 24 décembre 2026, image à juger par l’utilisateur** ([journal](journal/C211.md)). Repérés pendant le tournage de la bande-annonce : l’eau, les poudres, « Faire sauter » et la vapeur de la cabane.
+
 ## Ce que je ne propose pas
 
 - **Fusées, soudure, lave, coulée de métal.** Ce serait courir après son catalogue. Le brûleur à gaz est la seule exception envisageable plus tard : simple, bleu et beau.

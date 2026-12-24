@@ -99,6 +99,7 @@ import {
 } from './smokeLook.ts';
 import { ERF, FILM_GAIN, FLAME_SHEETS, SHEET_FLAT, type FlameSheetParams } from './flameSheets.ts';
 import { DETAIL_FLOW_MAX_SPEED, detailFlowPhases } from './detailFlow.ts';
+import { BLAST_LOOK } from '../fx/pyro.ts';
 import type { ExportView } from '../persistence/sheetFraming.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
 import { DecorLightField } from './DecorLightField.ts';
@@ -242,6 +243,8 @@ export class FlameVolumeRenderer {
   readonly powderColor = uniform(new THREE.Color(1, 1, 1));
   readonly powderAmount = uniform(0);
   readonly flashGain = uniform(0);
+  /** C211: envelope of a detonation (0 = none: the uniforms keep the recipe's values); `edge`: the smoke it threw. */
+  readonly blast = { level: 0, edge: 0 };
   /** Cinema look: film halation, a warm red fringe from the bloom (0 = off, image unchanged). */
   readonly halation = uniform(0);
   /** Cinema look: saturation before tone mapping, to give AgX back its colour (1 = unchanged). */
@@ -741,11 +744,16 @@ export class FlameVolumeRenderer {
       else node.value = value;
     }
     // C188: the skins carry the detail; the noise is read only where the sculpted smoke is torn by it.
-    const amplitude = this.flameSheets ? 0 : p.detailAmplitude;
+    // C211: but the ball of a detonation fills its volume: it needs the billows of the noise.
+    const amplitude = this.flameSheets ? p.detailAmplitude * this.blast.level : p.detailAmplitude;
     this.u.detailAmplitude.value = amplitude;
-    if (this.flameSheets && !this.smokeLight) this.u.detailOctaves.value = 0;
+    if (this.flameSheets && !this.smokeLight && amplitude === 0) this.u.detailOctaves.value = 0;
     // C210: under the film, C76 doubled a one-cell ripple of the heat into stripes; the skins are thin without it.
     if (this.sheetUniforms.contrast.value > 0) this.u.sharpen.value = 0;
+    const { level, edge } = this.blast, sheets = this.flameSheetParams;
+    this.sheetUniforms.fuel.value = sheets.fuel * (1 - level);
+    this.sheetUniforms.body.value = sheets.body + (Math.max(sheets.body, BLAST_LOOK.body) - sheets.body) * level;
+    this.u.edgeFadeCells.value = p.edgeFadeCells * (1 + BLAST_LOOK.edge * edge);
     this.tmpLightDir.set(p.lightDirection[0], p.lightDirection[1], p.lightDirection[2]).normalize();
     this.u.lightDirection.value.copy(this.tmpLightDir);
     this.u.raySteps.value = Math.max(8, Math.round(p.raySteps));

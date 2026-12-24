@@ -12,6 +12,8 @@ import type { FlameBrush } from './sim/emitters.ts';
 import { WoodWetness, logFrame } from './sim/woodWetness.ts';
 import type { SurfacePick } from './pick/surfacePick.ts';
 
+const UP = [0, 1, 0] as const;
+
 export interface WetnessState {
   readonly wetness: WoodWetness;
   readonly map: THREE.DataTexture;
@@ -68,7 +70,8 @@ export class FoyerSession {
   }
 
   get waterQuenchScale(): number | undefined {
-    return this.wetnessState ? FOYER_WATER.quenchScale : undefined;
+    if (!this.wetnessState) return undefined;
+    return this.wetnessState.wetness.pieces.length > 1 ? FOYER_WATER.hearthScale : FOYER_WATER.quenchScale;
   }
 
   resolvePreset(requested: FlamePreset, hasPrepared: boolean, paddleEnabled: boolean): FlamePreset {
@@ -146,7 +149,10 @@ export class FoyerSession {
     const impact = water ? impactFor(water.a) : undefined;
     // C171.3b: the trace keeps the footprint of the full brush; only its cooling shrinks.
     if (water && impact) {
-      wetness.deposit(wetness.logOf(impact.id), impact.point, impact.normal, water.strength, water.radius / FOYER_WATER.quenchScale, dt);
+      const hit = wetness.logOf(impact.id), radius = water.radius / this.waterQuenchScale!;
+      wetness.deposit(hit, impact.point, impact.normal, water.strength, radius, dt);
+      // C211: the rain of the can also falls on the logs around the one it aims at.
+      if (hit >= 0) for (let log = 0; log < wetness.pieces.length; log += 1) if (log !== hit) wetness.deposit(log, impact.point, UP, water.strength, radius, dt);
     }
     if (wetness.sync()) map.needsUpdate = true;
   }

@@ -149,57 +149,79 @@ export function drawWateringCan(ctx: CanvasRenderingContext2D,x:number,y:number,
   ctx.restore();
 }
 
-/** A cluster of soft overlapping droplets, shared by both renderers. */
-export function steamImage() {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 64;
+/** Deterministic value in 0…1 (looks only). */
+const scatter = (n: number) => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
+export const STEAM_VARIANTS = 4;
+
+/**
+ * A wisp of steam, shared by both renderers. C211: strands of many small faint blobs, then torn by a few holes;
+ * the cluster of nine blobs of before read as a white ball.
+ */
+export function steamImage(variant = 0) {
+  const canvas = document.createElement('canvas'), size = 128;
+  canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  for (let i = 0; i < 9; i++) {
-    const x = 32 + Math.sin(i*2.4)*12, y = 32 + Math.cos(i*2.4)*10;
-    const gradient = ctx.createRadialGradient(x,y,0,x,y,19);
-    gradient.addColorStop(0, 'rgba(235,239,241,0.52)');
-    gradient.addColorStop(1, 'rgba(220,228,232,0)');
+  const blob = (x: number, y: number, r: number, alpha: number) => {
+    const gradient = ctx.createRadialGradient(x,y,0,x,y,r);
+    gradient.addColorStop(0, `rgba(255,255,255,${alpha})`);
+    gradient.addColorStop(0.5, `rgba(255,255,255,${alpha*0.38})`);
+    gradient.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = gradient;
-    ctx.fillRect(0,0,64,64);
+    ctx.fillRect(x-r,y-r,2*r,2*r);
+  };
+  for (let strand = 0; strand < 5; strand++) {
+    const seed = variant*97 + strand*31;
+    const x0 = size*(0.32+0.36*scatter(seed)), bend = size*0.16*(scatter(seed+1)-0.5), turn = 3+4*scatter(seed+2);
+    for (let i = 0; i < 18; i++) {
+      const u = i/17, fade = Math.sin(Math.PI*(0.08+0.84*u));
+      blob(x0+bend*Math.sin(turn*u+seed)+size*0.05*(scatter(seed+i+5)-0.5), size*(0.2+0.6*u), size*(0.07+0.11*scatter(seed+i+40)), 0.17*fade);
+    }
   }
+  ctx.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 9; i++) blob(size*(0.2+0.6*scatter(variant*53+i+70)), size*(0.15+0.7*scatter(variant*53+i+90)), size*(0.08+0.09*scatter(i+variant)), 0.5);
   return canvas;
 }
 
 export function steamPose(p: SteamPuff, time: number) {
   const t = Math.min(1, Math.max(0, (time-p.born)/STEAM_LIFETIME));
+  // C211: puffs leave from a small patch, not from one point, and drift apart as they rise.
+  const away = 0.03+0.09*t, side = scatter(p.phase);
   return {
-    x: p.x + p.height*t*0.055*Math.sin(p.phase+t*2),
-    y: p.y + p.height*(0.025+0.38*t),
-    z: p.z + p.height*t*0.04*Math.cos(p.phase+t*2),
-    size: p.height*(0.065+0.23*t), opacity: Math.min(1,t*12)*(1-t)**1.5*0.72,
+    x: p.x + p.height*away*Math.cos(p.phase+t*1.4),
+    y: p.y + p.height*(0.02+(0.4+0.14*side)*t**0.85),
+    z: p.z + p.height*away*Math.sin(p.phase+t*1.4),
+    size: p.height*(0.11+0.3*Math.sqrt(t)), opacity: Math.min(1,t*7)*(1-t)**1.4*(0.34+0.22*side),
   };
 }
 
 export function createFireSteam() {
   const group = new Group();
   group.name = 'Vapeur d’extinction';
-  const map = new CanvasTexture(steamImage());
+  const maps: CanvasTexture[] = [];
   const sprites: Sprite[] = [];
-  return { group, update(puffs: readonly SteamPuff[], time: number) {
+  /** `fire`: strength of the fire that lights the steam from below (0: the grey of the night). */
+  return { group, update(puffs: readonly SteamPuff[], time: number, fire = 1) {
     for (let i=0; i<Math.max(sprites.length,puffs.length); i++) {
       const p = puffs[i];
       let sprite = sprites[i];
       if (!p || time-p.born >= STEAM_LIFETIME) { if (sprite) sprite.visible = false; continue; }
       if (!sprite) {
-        sprite = new Sprite(new SpriteMaterial({map, transparent:true, depthWrite:false}));
+        sprite = new Sprite(new SpriteMaterial({map:(maps[i % STEAM_VARIANTS] ??= new CanvasTexture(steamImage(i % STEAM_VARIANTS))), transparent:true, depthWrite:false}));
         sprites[i] = sprite; group.add(sprite);
       }
       const pose = steamPose(p,time);
       sprite.visible = true;
       sprite.position.set(pose.x,pose.y,pose.z);
-      sprite.scale.setScalar(pose.size);
+      sprite.scale.set(pose.size*0.82,pose.size*1.2,1);
+      const lit = Math.min(1,Math.max(0,fire))*(1-0.6*Math.min(1,(time-p.born)/STEAM_LIFETIME));
+      sprite.material.color.setRGB(0.36+0.6*lit,0.4+0.34*lit,0.45+0.12*lit);
       sprite.material.opacity = pose.opacity;
-      sprite.material.rotation = p.phase;
+      sprite.material.rotation = 0.5*Math.sin(p.phase)+0.4*Math.sin(p.phase*3+(time-p.born));
     }
   }, dispose() {
     group.removeFromParent();
     sprites.forEach(s => s.material.dispose());
-    map.dispose();
+    maps.forEach(m => m.dispose());
   }};
 }
 

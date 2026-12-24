@@ -269,7 +269,10 @@ checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée
   assert.equal(session.preheatSteps, Math.round(FOYER_PREHEAT * 60));
   assert.equal(session.takePreheatBatch(60), 60);
   assert.equal(session.preheatSteps, Math.round(FOYER_PREHEAT * 60) - 60);
-  assert.equal(session.waterQuenchScale, FOYER_WATER.quenchScale);
+  // C211: with several logs, the pour puts out its whole place; on the single witness log it stays narrow.
+  assert.equal(session.waterQuenchScale, FOYER_WATER.hearthScale);
+  const witness = new FoyerSession('temoin', 1 / 60, fakeMap); witness.configureForBuild(witness.resolvePreset(bois, false, false), true);
+  assert.equal(witness.waterQuenchScale, FOYER_WATER.quenchScale); witness.dispose(); created -= 1; disposed -= 1;
   assert.ok(session.wetLogForPiece(0)?.log === 0);
   assert.equal(session.wetLogForPiece(99), undefined);
 
@@ -288,14 +291,17 @@ checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée
     assert.ok(Math.abs(session.estimateFireActivity(preset, time, 0, 0, 0) - activity) < 1e-12, `activité à ${time} s`);
   }
 
-  // Water isolation at crossing of logs 0 and 1.
+  // Water lands on log 0; C211: a little of the rain also falls on the logs beside it, never more than on the one aimed at.
   const { point, normal } = texelSurface(wetState.wetness.frames[0], WET.rings + (WET.segments >> 1), 4);
-  const waterBrush = createToolBrushes('eau', { point, cameraForward: [0, 0, -1], domainHeight: bois.worldHeight, waterQuench: FOYER_WATER.quenchScale })[0];
+  const waterBrush = createToolBrushes('eau', { point, cameraForward: [0, 0, -1], domainHeight: bois.worldHeight, waterQuench: FOYER_WATER.hearthScale })[0];
   session.depositWater([waterBrush], 1 / 60, () => ({ id: 'piece-0', point, normal }));
   assert.equal(wetState.map.needsUpdate, true);
   assert.ok(wetState.wetness.sample(0, point) > 0);
-  assert.equal(wetState.wetness.sample(1, point), 0);
-  assert.equal(wetState.wetness.sample(2, point), 0);
+  const wettest = [0, 1, 2].map((log) => { let top = 0; for (let j = 0; j < WET.sectors; j += 1) for (let i = 0; i < WET_WIDTH; i += 1) top = Math.max(top, wetState.wetness.values[j * wetState.wetness.width + log * WET_WIDTH + i]); return top; });
+  assert.ok(Math.max(wettest[1], wettest[2]) > 0 && wettest[0] >= Math.max(wettest[1], wettest[2]), String(wettest));
+  const wetBefore = Float32Array.from(wetState.wetness.values);
+  session.depositWater([waterBrush], 1 / 60, () => ({ id: 'sol', point, normal }));
+  assert.deepEqual(wetState.wetness.values, wetBefore, 'eau hors des bûches : rien');
 
   // Reset dries logs and re-arms preheat.
   wetState.map.needsUpdate = false;

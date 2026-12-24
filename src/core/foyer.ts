@@ -43,8 +43,10 @@ const STONES: readonly SolidShape[] = [
  * size (0.157 m around the impact, the log is 0.065 m thick) one second
  * quenched the far side and 65 % of the fire. The trace keeps the full
  * footprint (FlameCore `depositWater`).
+ * C211: on the three logs of the home scene the same share left the fire as it was: with several logs around, the
+ * pour puts out its whole place (`hearthScale`), the other logs burn on and light it again later.
  */
-export const FOYER_WATER = { quenchScale: 0.35 } as const;
+export const FOYER_WATER = { quenchScale: 0.35, hearthScale: 1, steamAbove: 0.06, steamReach: 0.25 } as const;
 
 /** Priming: full for `hold` simulated seconds, then gone after `fade` more. */
 export const FOYER_PRIMING = { id: 'amorce', hold: 8, fade: 3 } as const;

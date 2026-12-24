@@ -33,7 +33,7 @@ export function fxEvents(previous: FxCounters, next: FxCounters, max = MAX_FX_VO
 /** Loop levels 0–1: a few burning puddles already crackle; steam as given. */
 export function fxLevels(fx: FlameCoreMetrics['fx'] | undefined): Record<FxLoop, number> {
   if (!fx) return { trail: 0, steam: 0 };
-  return { trail: bound(fx.trail / 12, 1), steam: bound(fx.steam, 1) };
+  return { trail: bound(fx.trail / 12, 1), steam: bound(fx.steam, 2) };
 }
 const bound = (value: number, max: number) => Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : 0;
 

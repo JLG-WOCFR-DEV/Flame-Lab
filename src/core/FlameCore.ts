@@ -31,7 +31,7 @@ import { recipeSheets, sheetsSuit, type FlameSheetParams } from './render/flameS
 import { FireFieldLight, registerFireFieldLight } from './render/FireFieldLight.ts';
 import { FlameShadows, type FireOccluder } from './render/flameShadows.ts';
 import { createFanProp, createFlowArrows, createJetTrail, createLanceProp, createShockRing, guideRim, placeJetTrail } from './render/guideProps.ts';
-import { POWDERS, PyroSession, type PowderId } from './fx/pyro.ts';
+import { BLAST_LOOK, POWDERS, PyroSession, blastLight, powderFlame, powderHold, powderLight, type PowderId } from './fx/pyro.ts';
 import { Ambience, Weather, type AmbienceId, type WeatherId } from './render/ambience.ts';
 import { FuelTrail, clampToFloor, type TrailSource } from './sim/fuelTrail.ts';
 import { ReactiveProps, type ReactivePropId } from './sim/reactiveProps.ts';
@@ -44,7 +44,7 @@ import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createG
 import { MAX_BRUSHES, WetFuel, brushWeight, estimateBrushPower, type FlameBrush, type SteamPuff, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
-import { type FoyerMode } from './foyer.ts';
+import { FOYER_WATER, type FoyerMode } from './foyer.ts';
 import { FoyerSession, type LogWetnessBinding, type WetnessState } from './foyerSession.ts';
 import { wetAt } from './render/woodWetnessNode.ts';
 import { buildCollapseLayout, collapsePuffs, type CollapseLayout } from './sim/collapse.ts';
@@ -223,7 +223,11 @@ export class FlameCore implements FlameEngine {
   private weatherPuffClock = 0;
   private weatherPuffCount = 0;
   /** Visual punch of a detonation or powder: decays on simulated time. */
-  private readonly punch = { flash: 0, shake: 0, shock: 1, powder: 0 };
+  private readonly punch = { flash: 0, shake: 0, shock: 1, powder: 0, blast: 0, thrown: 0 };
+  /** C211: what a powder does to the light of the fire on the things around (1, 1, 1: nothing). */
+  private readonly powderTint = new THREE.Color(1, 1, 1);
+  /** C211: water that hisses on something hot, 0…1; it dies out with the last drops. */
+  private hiss = 0;
   private flowArrows: ReturnType<typeof createFlowArrows> | null = null;
   private readonly flowRef = { value: 1 };
   private propClock = 0;
@@ -1165,18 +1169,21 @@ export class FlameCore implements FlameEngine {
   /** Where effects aimed at « the fire » land: the first recipe source, else low in the domain. */
   private fireCenter(): Vec3 {
     const source = this.preset.brushes.find(b => b.kind === 'fuel') ?? this.preset.brushes[0];
-    if (source) return [source.a[0], source.a[1] + this.preset.worldHeight * 0.03, source.a[2]];
+    // C211: the middle of a log, not its end.
+    const end = source?.shape === 'capsule' ? source.b : source?.a;
+    if (source && end) return [(source.a[0] + end[0]) / 2, (source.a[1] + end[1]) / 2 + this.preset.worldHeight * 0.03, (source.a[2] + end[2]) / 2];
     return [0, this.preset.worldHeight * 0.2, 0];
   }
 
   /** Visual detonation at `point` (default: the fire): fireball, blast, flash, shock ring, shake. */
   detonate(point: Vec3 = this.fireCenter()): void {
     if (this.disposed || this.warming) return;
-    const h = this.preset.worldHeight;
-    this.pyro.detonate(point, h);
+    const h = this.preset.worldHeight, size = this.solver?.bounds.size;
+    // C211: a ball as wide as the box would be cut flat on its faces.
+    this.pyro.detonate(point, size ? Math.min(h, BLAST_LOOK.fit * Math.min(size.x, size.z)) : h);
     if (this.metrics.fx) this.metrics.fx.blasts += 1;
     this.pendingIgnition?.push({ point: [point[0], 0, point[2]], radius: h * 0.3 });
-    this.punch.flash = 0.8; this.punch.shake = 1; this.punch.shock = 0;
+    this.punch.flash = 0.8; this.punch.shake = 1; this.punch.shock = 0; this.punch.blast = 1; this.punch.thrown = 1;
     this.shockRing.position.set(point[0], point[1], point[2]);
   }
 
@@ -1186,7 +1193,8 @@ export class FlameCore implements FlameEngine {
     if (!powder || this.disposed || this.warming) return;
     this.pyro.powder(point, this.preset.worldHeight);
     if (this.metrics.fx) this.metrics.fx.powders += 1;
-    this.volume.powderColor.value.setRGB(...powder.color);
+    this.volume.powderColor.value.setRGB(...powderFlame(powder.color));
+    this.powderTint.setRGB(...powderLight(powder.color));
     this.punch.powder = 1;
     this.punch.flash = Math.max(this.punch.flash, powder.flash);
   }
@@ -1232,7 +1240,7 @@ export class FlameCore implements FlameEngine {
       const angle = k * 2.39996, radius = h * 0.08 * ((k * 0.618) % 1);
       this.weatherPuffs[k % 16] = { x: fx + Math.cos(angle) * radius, y: fy + h * (0.1 + 0.15 * ((k * 0.37) % 1)), z: fz + Math.sin(angle) * radius, born: time, height: h * 0.25, phase: k * 2.39996 };
     }
-    this.weatherSteam.update(this.weatherPuffs, time);
+    this.weatherSteam.update(this.weatherPuffs, time, fire);
   }
 
   private advanceEffects(dt: number, room: number): readonly FlameBrush[] {
@@ -1380,11 +1388,22 @@ export class FlameCore implements FlameEngine {
     punch.flash *= Math.exp(-dt / 0.22);
     punch.shake *= Math.exp(-dt / 0.12);
     punch.powder *= Math.exp(-dt / 2.4);
+    punch.blast *= Math.exp(-dt / BLAST_LOOK.seconds);
+    punch.thrown *= Math.exp(-dt / 1.6);
+    if (punch.blast < 1e-3) punch.blast = 0;
+    if (punch.thrown < 1e-3) punch.thrown = 0;
+    this.hiss = this.hiss > 1e-3 ? this.hiss * Math.exp(-dt / 0.25) : 0;
     if (punch.flash < 1e-3) punch.flash = 0;
     if (punch.shake < 1e-3) punch.shake = 0;
     if (punch.powder < 1e-3) punch.powder = 0;
     this.volume.flashGain.value = punch.flash;
-    this.volume.powderAmount.value = Math.min(0.85, punch.powder);
+    this.volume.powderAmount.value = powderHold(punch.powder);
+    this.volume.blast.level = Math.max(punch.blast, 0.7 * Math.max(0, punch.powder * 4 - 3));
+    this.volume.blast.edge = punch.thrown;
+    if (this.fireField) {
+      const amount = this.volume.powderAmount.value, tint = this.powderTint, soft = blastLight(punch.blast, punch.shock);
+      this.fireField.color.setRGB(soft * (1 + (tint.r - 1) * amount), soft * (1 + (tint.g - 1) * amount), soft * (1 + (tint.b - 1) * amount));
+    }
     const ring = this.shockRing;
     if (punch.shock < 1) {
       punch.shock = Math.min(1, punch.shock + dt / 0.4);
@@ -2136,10 +2155,16 @@ export class FlameCore implements FlameEngine {
     const combined = this.stepBrushes;
     let count = 0;
     if (!this.wetFuel && brushes.some(b => b.kind === 'quench')) this.wetFuel = new WetFuel();
-    // C203: water on a house that burns turns to steam where it lands.
-    if (this.rescueRun && this.rescueRun.fire > 0) {
-      const water = brushes.find((b) => b.id === 'outil-eau' && b.enabled);
-      if (water) this.wetFuel?.steamAt('cabane', water.a, this.preset.worldHeight * 0.4, this.solver.simulationTime);
+    // C203, C211: on wood that burns by itself (house, logs of the home scene), water turns to steam where it lands.
+    const poured = this.wetFuel && brushes.find((b) => b.id === 'outil-eau' && b.enabled && b.strength > 0);
+    if (poured) {
+      const [fx, , fz] = this.fireBase();
+      const rescue = this.rescueRun, hottest = rescue?.view.hottest;
+      // A house to save burns in one corner at a time: water on its cold walls only wets them.
+      const near = !rescue || (hottest && Math.hypot(poured.a[0] - hottest[0], poured.a[1] - hottest[1], poured.a[2] - hottest[2]) < this.preset.worldHeight * FOYER_WATER.steamReach);
+      const heat = this.house ? near ? rescue?.fire ?? this.metrics.activity.fire : 0
+        : this.foyerSession?.wetness && Math.hypot(poured.a[0] - fx, poured.a[2] - fz) < this.preset.worldHeight * 0.2 ? this.foyerSession.hearthLevel(this.preset, this.solver.simulationTime) : 0;
+      if (heat > FOYER_WATER.steamAbove) this.wetFuel!.steamAt('bois', poured.a, this.preset.worldHeight * (this.house ? 0.4 : 0.55), this.solver.simulationTime);
     }
     const reachingFire = runoff?.intercepted ? NO_BRUSHES : brushes;
     const water = runoff?.impacts.length ? [...reachingFire, ...runoff.impacts] : reachingFire;
@@ -2152,6 +2177,7 @@ export class FlameCore implements FlameEngine {
       combined[count++] = brush;
     }
     combined.length = count;
+    if (poured && this.wetFuel && this.solver.simulationTime - this.wetFuel.lastSteam < 0.15) this.hiss = 1;
     if (this.wick?.lit && this.wetFuel && !this.wetFuel.effective(this.preset.brushes[this.preset.brushes.length - 1]).enabled) this.wick.drown();
     if (this.wetFuel?.revision) this.solver.setWetBed(this.wetFuel);
     this.solver.setBrushes(combined);
@@ -2454,7 +2480,7 @@ export class FlameCore implements FlameEngine {
       this.fireSteam = createFireSteam();
       this.scene.add(this.fireSteam.group);
     }
-    this.fireSteam?.update(puffs ?? [], this.solver.simulationTime);
+    this.fireSteam?.update(puffs ?? [], this.solver.simulationTime, this.metrics.activity.fire);
     const water = this.toolBrushes?.find(brush => brush.id === 'outil-eau');
     const pour = water && this.waterJet !== 'arrosoir' ? this.pourFor(water.a) : null;
     // C170.3: on a recipe aimed at its surfaces, water without its arc (an input of a
@@ -2517,7 +2543,7 @@ export class FlameCore implements FlameEngine {
     if (fx) {
       fx.trail = this.trail?.burning ?? 0;
       const wet = this.weather?.id === 'pluie' ? 1 : this.weather?.id === 'neige' ? 0.5 : 0;
-      fx.steam = wet * Math.min(1, this.metrics.activity.fire);
+      fx.steam = Math.max(wet * Math.min(1, this.metrics.activity.fire), 2 * this.hiss);
     }
   }
 

@@ -224,22 +224,25 @@ export interface SteamPuff {
   x: number; y: number; z: number; born: number; height: number; phase: number;
 }
 
-export const STEAM_LIFETIME = 1.35;
+export const STEAM_LIFETIME = 1.6;
 
 export class WetFuel {
   readonly steam: SteamPuff[] = [];
   private births = 0;
+  /** C211: simulated time of the last puff (the hiss follows it). */
+  lastSteam = Number.NEGATIVE_INFINITY;
   private nextSteam = new Map<string, number>();
 
-  private emitSteam(id: string, x: number, y: number, z: number, height: number, time: number) {
+  private emitSteam(id: string, x: number, y: number, z: number, height: number, time: number, every = 0.09) {
     if (time < (this.nextSteam.get(id) ?? 0)) return;
-    this.nextSteam.set(id, time + 0.09);
+    this.nextSteam.set(id, time + every);
+    this.lastSteam = time;
     const index = this.births++ % 24;
     this.steam[index] = { x, y, z, height, born: time, phase: this.births * 2.39996 };
   }
 
-  /** C203: a puff where water lands on something hot that is not a source of the recipe. */
-  steamAt(id: string, p: Vec3, height: number, time: number): void { this.emitSteam(id, p[0], p[1], p[2], height, time); }
+  /** C203, C211: a puff where water lands on something hot that is not a source of the recipe, a little denser (the rhythm of the recipes is mirrored in Rust). */
+  steamAt(id: string, p: Vec3, height: number, time: number): void { this.emitSteam(id, p[0], p[1], p[2], height, time, 0.07); }
 
   readonly bed = new Uint8Array(BED_SIZE ** 2).fill(255);
   private readonly doses = new Float32Array(BED_SIZE ** 2);

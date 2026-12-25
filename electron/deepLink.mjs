@@ -7,7 +7,7 @@ export const DEEP_LINK_QUERY_VALUES = Object.freeze({
   scene: Object.freeze(['piece', 'bougie']),
   preset: Object.freeze(['bougie', 'bois', 'torche', 'brasier', 'lance', 'fumee', 'cabane', 'festival', 'couloir', 'arene', 'tornade', 'chalumeau', 'explosion']),
   tier: Object.freeze(['S', 'M', 'L', 'XL']),
-  foyer: Object.freeze(['buches']),
+  foyer: Object.freeze(['buches', 'buches-froid']),
   decor: Object.freeze(['studio', 'clairiere', 'lune', 'forge', 'mouille']),
   meteo: Object.freeze(['pluie', 'neige']),
   cinema: Object.freeze(['on']),
@@ -20,7 +20,7 @@ export function parseDeepLinkUrl(rawUrl) {
   if (typeof rawUrl !== 'string' || rawUrl.length > MAX_DEEP_LINK_LENGTH) return null;
   // Match the original spelling: URL parsing would normalise dot paths and whitespace.
   // Query spelling is literal too: no percent escapes, plus signs or empty query.
-  const match = /^flame-lab:\/\/app\/(?:index\.html)?(?:\?([A-Za-z0-9=&]+))?(#flame-core-v1=[A-Za-z0-9_-]+)$/.exec(rawUrl);
+  const match = /^flame-lab:\/\/app\/(?:index\.html)?(?:\?([A-Za-z0-9=&-]+))?(#flame-core-v1=[A-Za-z0-9_-]+)$/.exec(rawUrl);
   // JS "$" also matches before a final newline, which must not be accepted.
   if (!match || match[0] !== rawUrl) return null;
 

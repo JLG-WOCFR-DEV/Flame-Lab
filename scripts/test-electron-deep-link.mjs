@@ -37,7 +37,7 @@ test('the Electron query allow-list stays synchronized with the real studio cata
       scene: STUDIO_SCENES.map((scene) => scene.id),
       preset: PRESETS.map((preset) => preset.id),
       tier: GRID_TIERS,
-      foyer: ['buches'],
+      foyer: ['buches', 'buches-froid'],
       decor: AMBIENCES.map((entry) => entry.id),
       meteo: WEATHERS.map((entry) => entry.id).filter((id) => id !== 'aucune'),
       cinema: ['on'], fumee: ['on', 'off'], nappes: ['on', 'off'],

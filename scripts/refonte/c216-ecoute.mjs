@@ -25,6 +25,7 @@ const SOUNDS = {
   vapeur: { seconds: 3, play: [level('steam', 2, 0.5, 2.5)], range: [1, 5] },
   'essence en feu': { seconds: 4, play: [level('trail', 12, 0.5, 3.5)], range: [2, 6] },
   etincelle: { seconds: 1.5, play: [at('sparks', 0.5)], range: [-3, 3] },
+  seve: { seconds: 1.5, play: [at('saps', 0.5)], range: [2, 6] },
   allumette: { seconds: 2, play: [at('matches', 0.5)], range: [1, 5] },
   buche: { seconds: 1.5, play: [at('logs', 0.5)], range: [3, 7] },
   poudre: { seconds: 1.5, play: [at('powders', 0.5)], range: [3, 7] },
@@ -51,7 +52,7 @@ async function render({ seconds, frames, shots, rate, volume }) {
   for (let i = 0; i < data.length; i += 0x8000) text += String.fromCharCode(...data.subarray(i, i + 0x8000));
   return btoa(text);
 }
-const ZERO = { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, falls: 0, matches: 0, sparks: 0, trail: 0, steam: 0, breath: 0, pour: 0 };
+const ZERO = { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, falls: 0, matches: 0, sparks: 0, saps: 0, trail: 0, steam: 0, breath: 0, pour: 0 };
 const track = (seconds, play) => Array.from({ length: Math.floor(seconds * 10) }, (_, k) => { const t = k / 10, parts = play.map((f) => f(t)), fx = { ...ZERO };
   for (const part of parts) for (const [key, v] of Object.entries(part.fx ?? {})) fx[key] += v;
   // As in the core, a backdraft is also a detonation.

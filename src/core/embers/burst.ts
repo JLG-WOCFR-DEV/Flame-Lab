@@ -79,8 +79,14 @@ export function wayOut(p: Vec3, h: number, solid: (p: Vec3) => number): [number,
 
 /** One fixed step of a living ember of the burst. `h`: size of a cell. */
 export function stepBurst(ember: Ember, plan: BurstPlan, slot: number, domain: EmberDomain, h: number, fields: EmberFields, flutterScale: number, ambient: number, radius: number, dt: number): Ember {
+  const code = plan.data[(plan.count + slot) * 4 + 3];
+  return stepThrown(ember, burstTraits(slot, radius), code - Math.floor(code), domain, h, fields, flutterScale, ambient, dt);
+}
+
+/** The flight of a thrown ember, of a fall or of a pocket of sap (C177); `light` 0…1: carried by the gas rather than thrown. */
+export function stepThrown(ember: Ember, traits: EmberTraits, light: number, domain: EmberDomain, h: number, fields: EmberFields, flutterScale: number, ambient: number, dt: number): Ember {
   if (ember.age < 0) return deadEmber();
-  const traits = burstTraits(slot, radius), code = plan.data[(plan.count + slot) * 4 + 3], light = code - Math.floor(code), p = ember.position;
+  const p = ember.position;
   const weight = Math.exp(-outsideDistance(p, domain) / EMBER_OUTSIDE_LENGTH), gas = fields.velocity(p), response = BURST.heavy + (BURST.light - BURST.heavy) * light * light;
   const blend = 1 - Math.exp(-response * dt), noise = fields.noise([0, 1, 2].map((axis) => p[axis] * flutterScale + traits.phase) as [number, number, number]);
   const resting = ember.velocity[0] === 0 && ember.velocity[1] === 0 && ember.velocity[2] === 0 && gas[1] * weight * response < BURST.gravity;

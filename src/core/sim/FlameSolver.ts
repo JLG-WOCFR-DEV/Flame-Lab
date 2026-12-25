@@ -243,7 +243,7 @@ export class FlameSolver {
   get pressureField(): THREE.Storage3DTexture { return this.pressure[0].a; }
 
   readonly uniforms: {
-    time: Node; dt: Node; h: Node; origin: Node; worldSize: Node;
+    time: Node; dt: Node; /** C177: speed of the wood against the gas, and its inverse (1, 1: together). */ woodRate: Node; h: Node; origin: Node; worldSize: Node;
     topOpen: Node; sidesOpen: Node;
   };
 
@@ -404,6 +404,7 @@ export class FlameSolver {
     this.uniforms = {
       time: uniform(0),
       dt: uniform(1 / 60),
+      woodRate: uniform(new THREE.Vector2(1, 1)),
       h: uniform(this.grid.cellSize),
       origin: uniform(new THREE.Vector3(
         floor[0] - this.grid.worldSize[0] / 2,
@@ -597,6 +598,13 @@ export class FlameSolver {
     }
     this.solidDirty = true;
   }
+
+  /** C177: how fast the wood heats, burns and cools against the gas; what it gives to the flames is a rate and stays the same. */
+  setWoodRate(rate: number): void {
+    const k = Number.isFinite(rate) ? Math.min(20, Math.max(0.05, rate)) : 1;
+    this.uniforms.woodRate.value.set(k, 1 / k);
+  }
+  get woodRate(): number { return this.uniforms.woodRate.value.x; }
 
   /** C176.3: drive local bellows stoking on the wood pyrolysis pass (zero storage textures added). */
   setWoodBellows(center: readonly [number, number, number] | null, radius = 0, softness = 0, intensity = 0): void {
@@ -1381,7 +1389,8 @@ export class FlameSolver {
       const theta = prev.y;
       // C171.4: charred wood cools more slowly (charCooling 1: unchanged).
       const hold = float(1).sub(float(1).sub(k.charCooling).mul(prev.w));
-      const dt = this.uniforms.dt;
+      // C177: the wood has its own time; the hand (breath, water) and the walls keep the one of the gas.
+      const dt = this.uniforms.dt, woodDt = dt.mul(this.uniforms.woodRate.x);
       const neighbourHeat = float(0).toVar();
       const faces = float(0).toVar();
       const laplacian = float(0).toVar();
@@ -1423,12 +1432,12 @@ export class FlameSolver {
       const drive = smoothstep(k.ignitionHeat, k.ignitionHeat.add(k.ignitionWidth), neighbourHeat).mul(float(1).sub(wet));
       const heated = theta.add(
         k.heatUpRate.mul(drive).mul(float(1).sub(theta))
-          .add(k.bellowsBoost.mul(stoke).mul(float(1).sub(theta)))
+          .add(k.bellowsBoost.mul(stoke).mul(float(1).sub(theta)).mul(this.uniforms.woodRate.y))
           .sub(k.coolDownRate.mul(hold).mul(float(1).sub(drive)).mul(theta))
-          .sub(k.wetCooling.mul(wet).mul(theta)).mul(dt),
+          .sub(k.wetCooling.mul(wet).mul(theta)).mul(woodDt),
       ).toVar();
       const h = this.uniforms.h;
-      heated.addAssign(k.conduction.max(0).mul(dt).div(h.mul(h)).min(CONDUCTION_DIFFUSION_CAP).mul(laplacian));
+      heated.addAssign(k.conduction.max(0).mul(woodDt).div(h.mul(h)).min(CONDUCTION_DIFFUSION_CAP).mul(laplacian));
       const jet = float(0).toVar();
       for (const slot of this.brushSlots) {
         const [meta, , , , rates] = slot.v;
@@ -1443,9 +1452,9 @@ export class FlameSolver {
       const burning = smoothstep(k.pyrolysisOnset, k.pyrolysisOnset.add(k.pyrolysisWidth), thetaOut);
       const taper = wood.div(k.depletion.max(1e-6)).min(1);
       const rate = select(faces.greaterThan(0), k.pyrolysisRate.mul(burning).mul(taper).mul(float(1).sub(wet)).mul(float(1).add(k.bellowsPyrolysisGain.mul(stoke))), float(0));
-      const released = wood.min(rate.mul(dt));
-      const emission = released.div(dt.max(1e-6)).div(faces.max(1));
-      const char = prev.w.add(k.charRate.mul(burning).mul(dt)).min(1);
+      const released = wood.min(rate.mul(woodDt));
+      const emission = released.div(woodDt.max(1e-6)).div(faces.max(1));
+      const char = prev.w.add(k.charRate.mul(burning).mul(woodDt)).min(1);
       let out = select(isWood, vec4(wood.sub(released), thetaOut, emission, char), vec4(0));
       if (this.collapseData) {
         // Wood outside the solid keeps its wood and char, emits nothing; fallen

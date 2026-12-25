@@ -634,6 +634,11 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 .hearth-actions { display: flex; align-items: center; justify-content: center; gap: 8px; pointer-events: none; }
 .lay-hearth { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border-radius: 14px; color: #ffd9a0; pointer-events: auto; cursor: pointer; }
 .lay-hearth:disabled { opacity: .45; cursor: default; }
+.lay-hearth[aria-pressed="true"] { background: rgb(255 180 90 / 26%); box-shadow: inset 0 0 0 1px rgb(255 180 90 / 60%); }
+/* C177: the fireplace to watch. Only the way out is written, a moment. */
+.studio[data-hearthside], .studio[data-hearthside] .viewport { cursor: none; }
+.hearthside-hint { position: absolute; z-index: 3; left: 50%; bottom: max(28px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 8px 16px; border-radius: 999px; background: rgb(10 10 14 / 55%); color: #f4e6d0; font-size: 13px; text-align: center; opacity: 0; transition: opacity .8s; pointer-events: none; }
+.hearthside-hint[data-shown] { opacity: 1; }
 .detonate-cta[data-catching] { min-width: 168px; color: #ffe9cf; background: linear-gradient(90deg, #c8501a var(--caught, 0%), #4a2a1a var(--caught, 0%)); box-shadow: none; cursor: default; }
 @media (max-width: 640px) {
   .pyro-panel { left: 16px; top: auto; bottom: 170px; transform: none; }

@@ -45,6 +45,8 @@ import { MAX_BRUSHES, WetFuel, brushWeight, estimateBrushPower, type FlameBrush,
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, onFinerCells, woodBoxOf } from './sim/solidFuel.ts';
 import { FOYER_WATER, type FoyerMode } from './foyer.ts';
+import { HearthKeeper } from './hearthKeeper.ts';
+import { WOOD_PACE } from './hearthLife.ts';
 import { FoyerSession, type LogWetnessBinding, type WetnessState } from './foyerSession.ts';
 import { wetAt } from './render/woodWetnessNode.ts';
 import { buildCollapseLayout, collapsePuffs, type CollapseLayout } from './sim/collapse.ts';
@@ -99,7 +101,7 @@ function propModel(id: PropModelId | undefined): PropModel | undefined {
 
 type MutableMetrics = { -readonly [K in keyof FlameCoreMetrics]: FlameCoreMetrics[K] } & {
   activity: { fire: number; jet: number; soaked: number };
-  fx?: { blasts: number; backdrafts: number; ignitions: number; powders: number; logs: number; falls: number; matches: number; trail: number; steam: number };
+  fx?: { -readonly [K in keyof NonNullable<FlameCoreMetrics['fx']>]: NonNullable<FlameCoreMetrics['fx']>[K] } & { logs: number; falls: number; matches: number };
   show?: ShowPosition | null;
   spells?: Readonly<SpellBookState> | null;
 };
@@ -245,6 +247,8 @@ export class FlameCore implements FlameEngine {
   private readonly powderTint = new THREE.Color(1, 1, 1);
   /** C211: water that hisses on something hot, 0…1; it dies out with the last drops. */
   private hiss = 0;
+  /** C177: what the hearth does by itself: pockets of sap, fireplace to watch. */
+  private readonly keeper = new HearthKeeper();
   /** C216: what the hand sounds like, from what the tools really do. */
   private readonly toolEar = createToolEar();
   private flowArrows: ReturnType<typeof createFlowArrows> | null = null;
@@ -455,7 +459,7 @@ export class FlameCore implements FlameEngine {
     this.metrics = {
       fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0,
       dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois', quality: this.qualityState, activity: { fire: 0, jet: 0, soaked: 0 },
-      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, falls: 0, matches: 0, sparks: 0, trail: 0, steam: 0, breath: 0, pour: 0 },
+      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, falls: 0, matches: 0, sparks: 0, saps: 0, trail: 0, steam: 0, breath: 0, pour: 0 },
     };
     this.build(options.preparedRecipe?.preset ?? getPreset(options.preset ?? 'bois'), true, false, undefined, options.preparedRecipe);
 
@@ -995,6 +999,26 @@ export class FlameCore implements FlameEngine {
     return this.foyerSession?.lighting.strike(wait) ?? false;
   }
 
+  /** C177: speed of the wood of the hearth against its flames; null without wood that burns by itself. */
+  get woodPace(): number | null { return this.foyerSession && this.preset.burnCurve ? this.foyerSession.woodPace : null; }
+  setWoodPace(pace: number): void { this.foyerSession?.setWoodPace(pace); }
+
+  /** C177: the fireplace to watch. Slow wood, a log before the fire weakens, a camera that hardly moves; false without a hearth. */
+  setHearthside(on: boolean): boolean {
+    if (!on) {
+      if (this.keeper.leave()) { this.setWoodPace(1); this.controls.enabled = !this.view; }
+      return false;
+    }
+    if (this.disposed || this.woodPace === null || this.view || this.scenePaddle) return false;
+    this.setToolInput(null);
+    this.setAutoOrbit(false);
+    this.setWoodPace(WOOD_PACE.slow);
+    this.keeper.watch(this.camera, this.controls.target);
+    this.controls.enabled = false;
+    return true;
+  }
+  get hearthside(): boolean { return this.keeper.watching; }
+
   /** C171.5: variant of Bois used from the next build on (setPreset, configurePaddle); nothing changes before. */
   setFoyer(mode: FoyerMode | null): void { this.foyerSession?.setMode(mode); }
 
@@ -1045,6 +1069,7 @@ export class FlameCore implements FlameEngine {
     const added = this.foyerSession?.feed.count ?? 0;
     this.foyerSession?.reset(this.preset);
     this.hearth?.reset();
+    this.keeper?.reset();
     this.wick?.reset();
     if (this.melt) { this.melt.reset(); this.followCandle(); }
     this.rescueRun = null;
@@ -1165,6 +1190,10 @@ export class FlameCore implements FlameEngine {
   /** One normal simulated step: recipe, score, spells and tools, then the solver. Interactive loop and export alike. */
   private stepSimulation(): void {
     if (this.scenePaddle) this.solver.setMovingObstacle(this.scenePaddle.step(SIMULATION_DT));
+    if (this.foyerSession) {
+      this.keeper?.feed(this.preset, this.foyerSession, this.solver.simulationTime, () => this.addLog());
+      if (this.solver.woodField) this.solver.setWoodRate(this.foyerSession.advanceWood(this.preset, SIMULATION_DT, this.solver.simulationTime));
+    }
     this.advanceTools(SIMULATION_DT);
     this.solver.step(SIMULATION_DT);
     this.paddleHeat?.step(this.toolBrushes);
@@ -1334,6 +1363,12 @@ export class FlameCore implements FlameEngine {
       const sources = this.wetFuel ? this.recipeBrushes.map((b) => this.wetFuel!.effective(b)) : this.recipeBrushes;
       const fire = (1 - this.metrics.activity.soaked) * (1 - (reactive?.state.smother ?? 0));
       out.push(...this.paper.fire.update(dt, sources, fire, Math.max(0, room - out.length - 1)));
+    }
+    if (this.foyerSession && this.keeper) {
+      const time = this.solver.simulationTime, pop = this.keeper.crack(dt, this.preset, this.foyerSession, time), jet = this.keeper.jet(time);
+      if (pop) this.embers?.crack(pop.point, pop.normal, pop.power);
+      if (pop && this.metrics.fx) this.metrics.fx.saps = (this.metrics.fx.saps ?? 0) + 1;
+      if (jet && room - out.length >= 2) out.push(jet);
     }
     return out;
   }
@@ -1975,7 +2010,7 @@ export class FlameCore implements FlameEngine {
     this.solver.setSolidMask(this.recipeMask ?? rasterizeSolids(grid, [0, 0, 0], preset.solids));
     const embers = preset.embers?.rate
       ? new FlameEmbers({ renderer: this.renderer, solver: this.solver, brushes: preset.emberSource ? [preset.emberSource] : preset.brushes, params: preset.embers,
-        obstacle: this.solver.movingObstacleCoverage,
+        obstacle: this.solver.movingObstacleCoverage, sap: preset.burnCurve !== undefined,
         ...(this.rubble && preset.collapse ? { burst: { plan: planBurst(this.rubble, preset.collapse), view: this.solver.collapseView! } } : {}) })
       : null;
     this.embers = embers;
@@ -2104,7 +2139,7 @@ export class FlameCore implements FlameEngine {
     const feed = this.foyerSession?.feed;
     if (!feed || feed.capacity === 0) return;
     const time = this.solver.simulationTime;
-    const slot = feed.step(dt, time, this.foyerSession.canLight(this.preset, time));
+    const slot = feed.step(dt, this.foyerSession.clock(time), this.foyerSession.canLight(this.preset, time));
     if (slot < 0) return;
     const first = this.preset.props.length;
     const wet = this.foyerSession.wetness;
@@ -2516,7 +2551,9 @@ export class FlameCore implements FlameEngine {
       dropped = this.accumulator;
       this.accumulator %= SIMULATION_DT;
     }
-    if (!this.view && (!this.scenePaddle || this.controls.enabled)) this.controls.update(this.controls.autoRotate ? interval : undefined);
+    // Still under reduced motion.
+    if (this.keeper?.watching) { if (!this.motionPreference.matches) this.keeper.sway(this.paused ? 0 : interval, this.camera, this.controls.target); }
+    else if (!this.view && (!this.scenePaddle || this.controls.enabled)) this.controls.update(this.controls.autoRotate ? interval : undefined);
     this.updateLights();
     this.exposeCinema(interval);
     this.renderVolume();
@@ -2603,7 +2640,7 @@ export class FlameCore implements FlameEngine {
     // C171.1: after the priming of a development variant, the wood burns on the GPU only and is
     // not counted here (no readback): the gauge reads the tools alone, or the recipe's `burnCurve`.
     for (let i = 0; i < whole.length; i += 1) rest += estimateBrushPower(whole[i]);
-    for (let i = 0; i < this.toolBrushes.length; i += 1) tools += estimateBrushPower(this.toolBrushes[i]);
+    for (let i = 0; i < this.toolBrushes.length; i += 1) if (this.toolBrushes[i].id !== 'seve') tools += estimateBrushPower(this.toolBrushes[i]);
     const burning = this.wetFuel || this.wick ? this.recipeBrushes.reduce((sum, b) =>
       sum + estimateBrushPower(this.wetFuel?.effective(b) ?? b), 0) * (this.wick && !this.wick.lit ? 0 : 1) : rest;
     const fire = this.foyerSession ? this.foyerSession.estimateFireActivity(this.preset, this.solver.simulationTime, burning, tools, rest) : (rest > 0 ? Math.min(2, (burning + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0));
@@ -2704,7 +2741,7 @@ export class FlameCore implements FlameEngine {
     if (!this.preset.burnCurve || !this.foyerSession || !this.hemisphereLight) return;
     const { early, laid } = this.foyerSession.lighting, time = this.solver.simulationTime, level = this.foyerSession.hearthLevel(this.preset, time);
     // It leaves with the first real flames: half of it while the kindling catches, the rest over the priming.
-    const moon = early === null ? Math.max(1 - ease(0, 0.2, level), laid ? 0.5 * (1 - ease(0, 5, this.foyerSession.lighting.fireTime(time))) : 0) : 1 - 0.5 * ease(0.05, LIGHTING.full, level);
+    const moon = early === null ? Math.max(1 - ease(0, 0.2, level), laid ? 0.5 * (1 - ease(0, 5, this.foyerSession.lighting.fireTime(this.foyerSession.clock(time)))) : 0) : 1 - 0.5 * ease(0.05, LIGHTING.full, level);
     if (moon === this.moon) return;
     this.moon = moon;
     const own = this.preset.sceneLight;
@@ -2717,6 +2754,8 @@ export class FlameCore implements FlameEngine {
   private updateLights(): void {
     this.updateMoon();
     this.updateFireLight();
+    const flash = this.keeper?.flash(this.solver.simulationTime) ?? 1;
+    if (flash !== 1) this.fireLight.intensity *= flash;
     this.lightMatch();
   }
 

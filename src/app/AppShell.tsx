@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { WOOD_PACE } from '../core/hearthLife.ts';
 import { LIGHTING } from '../core/lighting.ts';
 import { DomainGrid } from './DomainGrid.tsx';
 import { KeyboardHelp } from './KeyboardHelp.tsx';
@@ -12,6 +13,7 @@ import { Icon } from './Icon.tsx';
 import { PresetBar } from './PresetBar.tsx';
 import { ToolDock } from './ToolDock.tsx';
 import { useFlameStudio } from './useFlameStudio.ts';
+import { useHearthside } from './useHearthside.ts';
 import { ActionBar } from './ActionBar.tsx';
 import { StudioAudioControl } from './audio/StudioAudioControl.tsx';
 import { PreparationPreview } from './PreparationPreview.tsx';
@@ -35,7 +37,7 @@ const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équil
 const TOOL_HINT_MS = 4000;
 
 export function AppShell() {
-  const { toggleLogs, inDecor, saveToolSettings, toolRadii, toolSelection, gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, setToolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  const { toggleLogs, inDecor, saveToolSettings, toolRadii, toolSelection, gust, attempt, cinema: hidden, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, setToolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     capabilities, setExporting,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, floorMode, setFloorMode, history, undo, redo,
     spectacleAvailable, spectacleCue, toggleSpectacle, pyroVj, authoredWind,
@@ -95,6 +97,12 @@ export function AppShell() {
     else engine.resetSimulation();
   };
   useActionKey('b', canAddLog && shortcutsEnabled, addLog);
+  // C177: the fireplace to watch, and the wood that burns down in twenty seconds.
+  const hearthside = useHearthside(coreRef, ready, { muted: audio.preferences.muted, toggle: audio.toggle });
+  const cinema = hidden || hearthside.on;
+  const fastWood = ready && (core?.woodPace ?? 1) > 1;
+  const [, setPaceClicks] = useState(0);
+  const toggleFastWood = () => { coreRef.current?.setWoodPace?.(fastWood ? 1 : WOOD_PACE.fast); setPaceClicks((n) => n + 1); };
   // C202: the same button blows the candle out, then lights it again.
   const candle = ready ? core?.candle : null;
   const toggleCandle = () => { const engine = coreRef.current; if (engine?.candle?.lit) engine.blowCandle?.(); else engine?.lightCandle?.(); };
@@ -143,7 +151,7 @@ export function AppShell() {
   }, [hearth, steps]);
   const closeSteps = () => { rememberFirstSteps(); setSteps('ferme'); };
   const spectacle = spectacleAvailable ? { active: Boolean(spectacleCue), toggle: toggleSpectacle } : undefined;
-  return <main className="studio" data-phase={phase} data-cinema={cinema || undefined}>
+  return <main className="studio" data-phase={phase} data-cinema={cinema || undefined} data-hearthside={hearthside.on || undefined}>
     <a className="skip-link" href="#flame-viewport" onClick={(event) => { event.preventDefault(); canvasRef.current?.focus(); }}>Aller à la scène</a>
     <canvas key={attempt} ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' ? 'viewport--tool' : ''} ${firstPerson ? 'viewport--first-person' : ''}`}
       role="application" aria-roledescription="scène interactive" tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. ${movingPaddle ? 'Outil Palette' : grimoireOpen ? 'Sorts ouverts' : tool === 'none' ? 'Sans outil' : `Outil ${activeTool.label}`}.`}
@@ -152,11 +160,12 @@ export function AppShell() {
     <span className="keyboard-aim" aria-hidden="true" />
     {/* C73: the spells' target, a DOM mark over the scene, never in the volume. */}
     <span className="spell-target" aria-hidden="true" />
+    {hearthside.on && <p className="hearthside-hint" role="status" data-shown={hearthside.hint || undefined}>Touchez l’écran ou une touche pour reprendre la main</p>}
     <PreparationPreview {...preparationTarget} ready={ready} failed={phase === 'error'} />
     <div className="scene-heading">
       <h1 className="sr-only">{preset.label}</h1>
       <div className="recipes-corner" hidden={cinema}><PresetBar selected={presetId} logs={ready ? Boolean(core?.logFeed) : preparationTarget.sceneId === LOGS_PREVIEW} tier={tier} disabled={!ready} onSelect={selectPreset} /></div>
-      {ready && <button type="button" className="cinema-toggle" aria-pressed={cinema} aria-keyshortcuts="H"
+      {ready && !hearthside.on && <button type="button" className="cinema-toggle" aria-pressed={cinema} aria-keyshortcuts="H"
         aria-label={cinema ? 'Afficher l’interface' : 'Masquer l’interface'}
         title={cinema ? 'Afficher l’interface (H)' : 'Masquer l’interface (H)'} onClick={toggleCinema}>
         <Icon name={cinema ? 'eye' : 'cinema'} size={18} />
@@ -228,7 +237,7 @@ export function AppShell() {
     {hud.suggestedTier && ready && core?.rescue?.phase !== 'running' && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
     <div className="studio-bottom" ref={bottomRef} data-spectacle={Boolean(spectacleCue) || undefined}>
       <p id="viewport-help" className={`tool-help${toolHint && !guided && tool !== 'none' && !grimoireOpen && !movingPaddle ? ' tool-help--hint' : ''}`}>{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
-      <p className="spectacle-status" role="status" aria-atomic="true">{spectacleCue && `${paused ? 'En pause · ' : ''}${spectacleCue}`}</p>
+      <p className="spectacle-status" role="status" aria-atomic="true">{spectacleCue ? `${paused ? 'En pause · ' : ''}${spectacleCue}` : ''}</p>
       {guided && <FirstStepsGuide coreRef={coreRef} tool={tool} onTool={(next) => { void selectTool(next); }} onStep={setStep} onClose={closeSteps}
         onCabin={() => { closeSteps(); void selectPreset('cabane'); }} />}
       {!guided && !preset.show && candle?.lit !== false && <WetFireNotice soaked={hud.soaked} preset={presetId} tool={tool} disabled={!ready} onDry={() => coreRef.current?.resetSimulation()} />}
@@ -241,6 +250,8 @@ export function AppShell() {
       {presetId === 'explosion' && ready && <button type="button" className="detonate-cta" aria-keyshortcuts="X" disabled={capabilities.pyro.state === 'unavailable'} title={capabilities.pyro.reason} onClick={detonate}>Détoner <kbd>X</kbd></button>}
       {ready && core?.logFeed && <div className="hearth-actions"><button type="button" className="detonate-cta" data-guided={(guided && step === 'buche') || undefined} aria-keyshortcuts="B" disabled={!canAddLog} aria-disabled={catching || undefined} data-catching={catching || undefined} style={catching ? { '--caught': `${Math.round(100 * lighting!.growth)}%` } as CSSProperties : undefined} title={capabilities.buches.reason} onClick={addLog}>{catching ? 'Le feu prend…' : lighting?.phase === 'froid' ? (lighting.damp ? 'Bois mouillé, essayer' : 'Allumer le feu') : relight ? 'Rallumer le feu' : 'Ajouter une bûche'} {!catching && <kbd>B</kbd>}</button>
         {lighting?.phase === 'feu' && !relight && <button type="button" className="lay-hearth surface" disabled={!canAddLog} aria-label="Préparer un feu à allumer" title="Préparer un feu à allumer" onClick={() => { coreRef.current?.layHearth?.(); }}><Icon name="match" size={22} /></button>}
+        {lighting?.phase === 'feu' && !relight && core?.setWoodPace && <button type="button" className="lay-hearth surface" aria-pressed={fastWood} aria-label="Accélérer le bois jusqu’aux braises" title="Accélérer le bois jusqu’aux braises" onClick={toggleFastWood}><Icon name="forward" size={22} /></button>}
+        {core?.setHearthside && !catching && <button type="button" className="lay-hearth surface" aria-label="Mode cheminée" title="Mode cheminée : plein écran, avec le son" onClick={hearthside.enter}><Icon name="hearthside" size={22} /></button>}
       </div>}
       {candle && <button type="button" className="detonate-cta" aria-keyshortcuts="B" onClick={toggleCandle}>{candle.lit ? 'Souffler la bougie' : candle.spent ? 'Nouvelle bougie' : 'Rallumer la bougie'} <kbd>B</kbd></button>}
       {ready && core?.canRescue && <RescuePanel key={`${presetId}-${tier}`} coreRef={coreRef} shortcutsEnabled={shortcutsEnabled} onStart={() => { selectTool('eau'); }} />}

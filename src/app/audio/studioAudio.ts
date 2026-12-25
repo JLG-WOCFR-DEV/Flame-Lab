@@ -10,7 +10,7 @@ export const BOOM_SECONDS = 0.5;
 const BOOM_GAIN = 0.6;
 /** Effect one-shots at once (detonations, backdrafts, ignitions, powders): extra ones are dropped. */
 export const MAX_FX_VOICES = 4;
-type FxCounters = Pick<NonNullable<FlameCoreMetrics['fx']>, 'blasts' | 'backdrafts' | 'ignitions' | 'powders' | 'logs' | 'falls' | 'matches' | 'sparks'>;
+type FxCounters = Pick<NonNullable<FlameCoreMetrics['fx']>, 'blasts' | 'backdrafts' | 'ignitions' | 'powders' | 'logs' | 'falls' | 'matches' | 'sparks' | 'saps'>;
 
 /**
  * New effect sounds since the previous counters: a backdraft also counts a
@@ -28,6 +28,7 @@ export function fxEvents(previous: FxCounters, next: FxCounters, max = MAX_FX_VO
     ...Array<FxSound>(delta('falls')).fill('crash'),
     ...Array<FxSound>(delta('matches')).fill('match'),
     ...Array<FxSound>(delta('sparks')).fill('spark'),
+    ...Array<FxSound>(delta('saps')).fill('sap'),
   ];
   return events.slice(0, max);
 }
@@ -126,7 +127,7 @@ export class StudioAudioAdapter {
     this.activity = studioAudioActivity(metrics.activity, true, metrics.preset);
     const fx = metrics.fx;
     if (fx) {
-      const counters = { blasts: fx.blasts, backdrafts: fx.backdrafts, ignitions: fx.ignitions, powders: fx.powders, logs: fx.logs ?? 0, falls: fx.falls ?? 0, matches: fx.matches ?? 0, sparks: fx.sparks ?? 0 };
+      const counters = { blasts: fx.blasts, backdrafts: fx.backdrafts, ignitions: fx.ignitions, powders: fx.powders, logs: fx.logs ?? 0, falls: fx.falls ?? 0, matches: fx.matches ?? 0, sparks: fx.sparks ?? 0, saps: fx.saps ?? 0 };
       // Effects seen while silent are skipped, never replayed later.
       if (this.fxCounters && this.allowed && this.gestured) this.pendingFx = [...this.pendingFx, ...fxEvents(this.fxCounters, counters)].slice(0, MAX_FX_VOICES);
       this.fxCounters = counters;
@@ -172,7 +173,7 @@ export class StudioAudioAdapter {
       const gain = context.createGain();
       source.buffer = this.buffer(kind, context);
       // Slight random pitch so a chain of bursts does not sound copied.
-      source.playbackRate.value = 0.92 + Math.random() * 0.16;
+      source.playbackRate.value = kind === 'sap' ? 0.72 + Math.random() * 0.6 : 0.92 + Math.random() * 0.16;
       gain.gain.value = this.preferences.volume * FX_GAIN[kind];
       source.connect(gain).connect(this.output!.input);
       this.fxVoices.set(source, gain);

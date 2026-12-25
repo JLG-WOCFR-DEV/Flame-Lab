@@ -5,6 +5,7 @@
  */
 import type * as THREE from 'three';
 import { FOYER_WATER, burnLevel, foyerPreset, primingLevel, type FoyerMode } from './foyer.ts';
+import { WOOD_PACE } from './hearthLife.ts';
 import { ADDED_LOG_CURVE, LOG_LIGHTS_ABOVE, LogFeed } from './logFeed.ts';
 import { HearthLighting, kindlingBrush, kindlingTouch } from './lighting.ts';
 import type { FlamePreset } from './presets.ts';
@@ -31,6 +32,9 @@ export class FoyerSession {
   private _preheatSteps = 0;
   private wetnessState?: WetnessState;
   private bellowsActivity = 0;
+  /** C177: seconds the wood is ahead of the gas (behind when negative), and its speed. */
+  private lead = 0;
+  private pace = 1;
   /** C176.2: places of the logs added while the fire burns (none outside the three-log variants). */
   private _feed = new LogFeed(0);
   /** C213: the match and the kindling; « feu » from the start unless the hearth was laid cold. */
@@ -46,6 +50,22 @@ export class FoyerSession {
     this._mode = initialMode;
     this.dt = dt;
     this.createMap = createMap;
+  }
+
+  /** C177: the clock of the wood at simulated time `time`: every curve of the hearth is read on it. */
+  clock(time: number): number { return time + this.lead; }
+
+  get woodPace(): number { return this.pace; }
+  /** Speed of the wood from the next step on; a hearth without wood of its own ignores it. */
+  setWoodPace(pace: number): void { this.pace = Number.isFinite(pace) && pace > 0 ? pace : 1; }
+
+  /** One step of that clock; the speed the solver must give to the wood. The kindling and a preheat keep the ordinary one, embers bring it back. */
+  advanceWood(preset: FlamePreset, dt: number, simulationTime: number): number {
+    if (this.pace === 1 || !preset.burnCurve) return 1;
+    if (this._preheatSteps > 0 || this.lighting.phase !== 'feu') return 1;
+    if (this.pace > 1 && this.lighting.fireTime(this.clock(simulationTime)) > 60 && this.hearthLevel(preset, simulationTime) <= WOOD_PACE.embers) { this.pace = 1; return 1; }
+    this.lead += (this.pace - 1) * dt;
+    return this.pace;
   }
 
   get mode(): FoyerMode | null {
@@ -125,7 +145,7 @@ export class FoyerSession {
       this.primedBrushes = preset.brushes.map((b) => (b.id === priming.id ? kindlingBrush(b, growth) : b));
       return true;
     }
-    const level = phase === 'feu' ? primingLevel(priming, this.lighting.fireTime(simulationTime)) : 0;
+    const level = phase === 'feu' ? primingLevel(priming, this.lighting.fireTime(this.clock(simulationTime))) : 0;
     if (level === this.lastPrimingLevel) return false;
     this.lastPrimingLevel = level;
     this.primedBrushes = preset.brushes.map((b) => (b.id !== priming.id
@@ -200,23 +220,24 @@ export class FoyerSession {
 
   /** Estimated strength of the hearth, its added logs included (no readback); 0 without a burn curve. */
   hearthLevel(preset: FlamePreset, simulationTime: number): number {
-    return preset.burnCurve ? this.lighting.early ?? burnLevel(preset.burnCurve, this.lighting.fireTime(simulationTime)) + this.addedActivity(simulationTime) : 0;
+    return preset.burnCurve ? this.lighting.early ?? burnLevel(preset.burnCurve, this.lighting.fireTime(this.clock(simulationTime))) + this.addedActivity(simulationTime) : 0;
   }
 
   /** C176.2: estimated share of the added logs, each after its own landing. */
   private addedActivity(simulationTime: number): number {
     let sum = 0;
-    for (const landed of this._feed.landings()) sum += burnLevel(ADDED_LOG_CURVE, simulationTime - landed);
+    for (const landed of this._feed.landings()) sum += burnLevel(ADDED_LOG_CURVE, this.clock(simulationTime) - landed);
     return sum;
   }
 
   /** C213: one step of the match and the kindling, with what the tools did on the step before. */
   stepLighting(preset: FlamePreset, dt: number, simulationTime: number, tools: readonly FlameBrush[]): void {
-    if (preset.burnCurve && this.lighting.phase !== 'feu') this.lighting.step(dt, simulationTime, kindlingTouch(tools));
+    if (preset.burnCurve && this.lighting.phase !== 'feu') this.lighting.step(dt, this.clock(simulationTime), kindlingTouch(tools));
   }
 
   /** C213: burning at once, or cold under its kindling; only the hearths of logs can be laid cold. */
   private startLighting(preset: FlamePreset, cold: boolean): void {
+    this.lead = 0;
     this.lighting.reset(cold && Boolean(preset.burnCurve));
     this.primedBrushes = undefined;
     this.lastPrimingLevel = Number.NaN;
@@ -226,6 +247,8 @@ export class FoyerSession {
   /** `cold` (C213): waits for a match; by default the hearth starts as its mode says. */
   reset(preset: FlamePreset, cold = this._mode === 'buches-froid'): void {
     this._feed.reset();
+    // C177: fresh logs burn at the ordinary speed; the slow wood of the fireplace stays.
+    if (this.pace > 1) this.pace = 1;
     if (this.wetnessState) {
       this.wetnessState.wetness.clear();
       this.wetnessState.map.needsUpdate = true;

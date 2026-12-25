@@ -50,8 +50,8 @@ async function visitor(name, viewport, run) {
 
 const byHand = () => visitor('à la main', { width: 1280, height: 800 }, async (v) => {
   await v.open(''); const open = await v.state(); truth('l’accueil s’ouvre toujours sur un feu allumé', open.phase === 'feu' && open.matches === 0 && await v.button() === 'Ajouter une bûche', open);
-  await v.page.locator('.lay-hearth').click(); truth('le bouton à l’allumette prépare un foyer froid', await v.phase('froid') && await v.says('Allumer le feu'));
-  truth('la question suivante n’est pas « ajouter une bûche »', await v.page.evaluate(() => window.__FLAME_CORE__.addLog()) === false && await v.page.locator('.lay-hearth').count() === 0);
+  await v.page.getByRole('button', { name: 'Préparer un feu à allumer' }).click(); truth('le bouton à l’allumette prépare un foyer froid', await v.phase('froid') && await v.says('Allumer le feu'));
+  truth('la question suivante n’est pas « ajouter une bûche »', await v.page.evaluate(() => window.__FLAME_CORE__.addLog()) === false && await v.page.getByRole('button', { name: 'Préparer un feu à allumer' }).count() === 0);
   await v.page.waitForTimeout(1200); const cold = await v.look('froid.png'); truth('froid : on voit le bois sous la lune, sans flamme', cold.flame === 0 && cold.mean > 12 && cold.blue > 0.5, cold);
   await v.page.keyboard.press('b'); truth('B craque l’allumette', await v.phase('allumette', 10_000) && await v.says('Le feu prend'));
   await v.page.waitForTimeout(450); const match = await v.look('allumette.png'); truth('elle éclaire le bois', match.wood > cold.wood * 1.3 && match.blue < cold.blue, match);
@@ -71,8 +71,8 @@ const gestures = () => visitor('gestes', { width: 1280, height: 800 }, async (v)
 });
 const phone = () => visitor('téléphone', { width: 390, height: 844 }, async (v) => {
   await v.open(''); const boxes = await v.page.locator('.hearth-actions button').evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.width), Math.round(r.height)]; }));
-  truth('les deux boutons tiennent, au moins 44 px', boxes.length === 2 && boxes.every(([l, r, w, h]) => l >= 0 && r <= 390 && w >= 44 && h >= 44) && boxes[0][1] < boxes[1][0], boxes);
-  await v.page.locator('.lay-hearth').tap(); await v.says('Allumer le feu'); const from = (await v.state()).time; await v.page.locator('.hearth-actions .detonate-cta').tap(); const caught = await v.phase('feu'), took = (await v.state()).time - from; truth('au doigt : allumé en moins de 12 s simulées', caught && took < 12, took); await v.look('telephone.png');
+  truth('les boutons tiennent, au moins 44 px', boxes.length === 4 && boxes.every(([l, r, w, h]) => l >= 0 && r <= 390 && w >= 44 && h >= 44) && boxes.every(([, r], i) => i === 3 || r < boxes[i + 1][0]), boxes);
+  await v.page.getByRole('button', { name: 'Préparer un feu à allumer' }).tap(); await v.says('Allumer le feu'); const from = (await v.state()).time; await v.page.locator('.hearth-actions .detonate-cta').tap(); const caught = await v.phase('feu'), took = (await v.state()).time - from; truth('au doigt : allumé en moins de 12 s simulées', caught && took < 12, took); await v.look('telephone.png');
 });
 const dead = () => visitor('foyer mort', { width: 1280, height: 800 }, async (v) => {
   await v.open('?tier=S'); await v.play(1); // The strength of the hearth is read on the clock: moved on, instead of five minutes of steps.

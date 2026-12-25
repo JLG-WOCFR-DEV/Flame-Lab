@@ -143,7 +143,7 @@ export interface FlameCoreMetrics {
    * burning, steam 0–1 from rain or snow on the fire; C216: `breath` and `pour`
    * 0–1, the air and the water that really leave the tool on this step).
    */
-  readonly fx?: Readonly<{ blasts: number; backdrafts: number; ignitions: number; powders: number; logs?: number; falls?: number; matches?: number; sparks?: number; trail: number; steam: number; breath?: number; pour?: number }>;
+  readonly fx?: Readonly<{ blasts: number; backdrafts: number; ignitions: number; powders: number; logs?: number; falls?: number; matches?: number; sparks?: number; saps?: number; trail: number; steam: number; breath?: number; pour?: number }>;
   /** C62 score position; null without a score, absent on the wasm engine. */
   readonly show?: Readonly<ShowPosition> | null;
   /** C66 carried flamethrower (live, borrowed); null outside first-person recipes, absent on wasm. */
@@ -312,6 +312,11 @@ export interface FlameEngine {
   /** C176.2 (TSL engine): places for logs added to the fire on screen (null: none), and the drop of one log. */
   readonly logFeed?: { readonly count: number; readonly capacity: number; readonly falling: boolean; readonly lit: boolean } | null;
   addLog?(): boolean;
+  /** C177 (TSL engine): speed of the wood against its flames (null: no wood that burns by itself), and the fireplace to watch: slow wood, logs that feed themselves, a camera that hardly moves. */
+  readonly woodPace?: number | null;
+  setWoodPace?(pace: number): void;
+  readonly hearthside?: boolean;
+  setHearthside?(on: boolean): boolean;
   /** C213 (TSL engine): where the lighting of the logs stands (null: nothing to light by hand), fresh logs laid cold, and a match to them. */
   readonly hearthLighting?: { readonly phase: LightingPhase; readonly growth: number; readonly damp: boolean } | null;
   layHearth?(): boolean;

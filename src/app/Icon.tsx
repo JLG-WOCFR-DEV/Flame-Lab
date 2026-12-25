@@ -1,6 +1,6 @@
 import type { ToolId } from '../core/tools.ts';
 
-export type IconName = ToolId | 'grimoire' | 'paddle' | 'sliders' | 'close' | 'more' | 'reset' | 'flame' | 'share' | 'photo' | 'undo' | 'redo' | 'layers' | 'play' | 'pause' | 'step' | 'gauge' | 'export' | 'pyro' | 'moon' | 'workshop' | 'orbit' | 'cinema' | 'eye' | 'spectacle' | 'replay' | 'house' | 'match';
+export type IconName = ToolId | 'hearthside' | 'forward' | 'grimoire' | 'paddle' | 'sliders' | 'close' | 'more' | 'reset' | 'flame' | 'share' | 'photo' | 'undo' | 'redo' | 'layers' | 'play' | 'pause' | 'step' | 'gauge' | 'export' | 'pyro' | 'moon' | 'workshop' | 'orbit' | 'cinema' | 'eye' | 'spectacle' | 'replay' | 'house' | 'match';
 const paths: Record<IconName, string> = {
   none: 'M12 3a9 9 0 1 0 9 9M12 3v5m0-5 4 3M8 12a4 4 0 1 0 4-4',
   lance: 'm3 16 5-5 5 5-5 5zm6-6 3-3m2 6 3-3m-3-7c4 0 2 4 6 4-3 1-1 5-5 5',
@@ -27,6 +27,9 @@ const paths: Record<IconName, string> = {
   house: 'M4 11.5 12 4l8 7.5M6 10v10h12V10M10 20v-5h4v5',
   // A lit match, leaning.
   match: 'M4 21 13.5 11.5M15.5 3c1.8 2 3.5 3.6 3.5 6a3.8 3.8 0 0 1-7.6 0c0-1 .5-2 1.3-2.8.3 1 .8 1.4 1.3 1.5C13.7 6 14.3 4.3 15.5 3Z',
+  // A fireplace: mantel, opening, a flame inside.
+  hearthside: 'M3 5h18M5 5v15m14-15v15M3 20h18M9 20v-6.5a3 3 0 0 1 6 0V20M12 14c.9 1.6 1.6 2.3 1.6 3.6a1.6 1.6 0 0 1-3.2 0c0-1 .6-1.6 1.6-3.6Z',
+  forward: 'm4 6 7 6-7 6zM13 6l7 6-7 6z',
   eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z',
   orbit: 'M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6ZM3 12c0-2.5 4-4.5 9-4.5s9 2 9 4.5-4 4.5-9 4.5c-2 0-3.8-.3-5.3-.9M6 18.5l.7-2.4-2.4-.6',
   workshop: 'M6 7h9l3 3v10H6ZM9 7V4h4v3m5 3-3 3H6m3 3h6',

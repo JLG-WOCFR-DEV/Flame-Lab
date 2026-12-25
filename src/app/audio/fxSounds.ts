@@ -3,23 +3,23 @@
  * one-shots for a detonation (sub thump + crack + rumble), a backdraft (rising
  * whoosh then thump), a trail catching fire (fwoomp) and a chemical powder
  * (crackle), a log landing on the others (dull knock, bark rustle), a part of the cabin
- * coming down (sub thump, a dozen knocks of wood, a breath of ash), a match (rasp, then the flare), a spark (three dry snaps); loops for burning gasoline (crackle bed), steam (sizzle),
+ * coming down (sub thump, a dozen knocks of wood, a breath of ash), a match (rasp, then the flare), a spark (three dry snaps), a pocket of sap (a sharp crack, its splinters, a puff of gas); loops for burning gasoline (crackle bed), steam (sizzle),
  * C216 the breath (air that sways) and the water of the can (drops that patter and plink).
  * Every sample is finite and within [-1, 1].
  */
 
-export type FxSound = 'blast' | 'backdraft' | 'ignite' | 'powder' | 'log' | 'crash' | 'match' | 'spark';
+export type FxSound = 'blast' | 'backdraft' | 'ignite' | 'powder' | 'log' | 'crash' | 'match' | 'spark' | 'sap';
 export type FxLoop = 'trail' | 'steam' | 'breath' | 'pour';
 export const FX_LOOPS: readonly FxLoop[] = ['trail', 'steam', 'breath', 'pour'];
 
-export const FX_SECONDS: Readonly<Record<FxSound, number>> = { blast: 1.6, backdraft: 1.3, ignite: 0.7, powder: 0.55, log: 0.45, crash: 1.5, match: 0.95, spark: 0.16 };
+export const FX_SECONDS: Readonly<Record<FxSound, number>> = { blast: 1.6, backdraft: 1.3, ignite: 0.7, powder: 0.55, log: 0.45, crash: 1.5, match: 0.95, spark: 0.16, sap: 0.42 };
 /** The breath and the water are longer: the ear finds the repeat of a slow sway at once. */
 export const LOOP_SECONDS: Readonly<Record<FxLoop, number>> = { trail: 2, steam: 2, breath: 5, pour: 4 };
 /**
  * Relative loudness of each sound before the user volume. C216: set by measure against the resting fire
  * (`npm run c216:ecoute:browser`): gestures just above it, impacts well above, explosions on top.
  */
-export const FX_GAIN: Readonly<Record<FxSound | FxLoop, number>> = { blast: 0.65, backdraft: 0.5, ignite: 0.36, powder: 0.6, log: 0.5, crash: 0.6, match: 0.22, spark: 0.5, trail: 0.22, steam: 0.13, breath: 0.2, pour: 0.4 };
+export const FX_GAIN: Readonly<Record<FxSound | FxLoop, number>> = { blast: 0.65, backdraft: 0.5, ignite: 0.36, powder: 0.6, log: 0.5, crash: 0.6, match: 0.22, spark: 0.5, sap: 0.5, trail: 0.22, steam: 0.13, breath: 0.2, pour: 0.4 };
 
 function random(seed: number) {
   let state = seed >>> 0;
@@ -46,13 +46,15 @@ const KNOCKS = Array.from({ length: 13 }, (_, i): [number, number, number] => {
   return [0.85 * (i / 12) ** 1.5 + 0.03 * r, 105 + 170 * r, 0.75 * Math.exp(-i / 5) + 0.08];
 });
 
+/** Crack of a pocket of sap and its splinters: when (s), pitch (Hz), loudness. */
+const CRACKS: readonly [number, number, number][] = [[0.002, 980, 1], [0.031, 1720, 0.3], [0.074, 1340, 0.42], [0.138, 2100, 0.16]];
 /** Snaps of a spark: when (s), loudness. */
 const SNAPS: readonly [number, number][] = [[0.005, 1], [0.038, 0.6], [0.061, 0.35]];
 
 export function synthFx(kind: FxSound, rate: number): Float32Array {
   const n = Math.ceil(rate * FX_SECONDS[kind]);
   const out = new Float32Array(n);
-  const noise = random(kind === 'blast' ? 0xb1a57 : kind === 'backdraft' ? 0xbac7d : kind === 'ignite' ? 0x16417e : kind === 'log' ? 0x10611 : kind === 'crash' ? 0xc4a54 : kind === 'match' ? 0x3a7c4 : kind === 'spark' ? 0x5a4c : 0x90d3e);
+  const noise = random(kind === 'blast' ? 0xb1a57 : kind === 'backdraft' ? 0xbac7d : kind === 'ignite' ? 0x16417e : kind === 'log' ? 0x10611 : kind === 'crash' ? 0xc4a54 : kind === 'match' ? 0x3a7c4 : kind === 'spark' ? 0x5a4c : kind === 'sap' ? 0x5a9 : 0x90d3e);
   const low = lowPass(rate), low2 = lowPass(rate);
   let phase = 0;
   for (let i = 0; i < n; i += 1) {
@@ -97,6 +99,13 @@ export function synthFx(kind: FxSound, rate: number): Float32Array {
     } else if (kind === 'spark') {
       // Three dry snaps, ever softer, each with a short bright ring.
       for (const [at, gain] of SNAPS) { const u = t - at; if (u >= 0) v += gain * ((w - low(w, 2600)) * Math.exp(-u / 0.0035) + 0.35 * Math.sin(2 * Math.PI * 3400 * u) * Math.exp(-u / 0.008)); }
+    } else if (kind === 'sap') {
+      // The bark gives way: one dry crack with the short hollow ring of the log, two or three splinters, then the gas that puffs out.
+      for (const [at, tone, gain] of CRACKS) {
+        const u = t - at;
+        if (u >= 0 && u < 0.2) v += gain * Math.min(1, u / 0.0006) * ((w - low2(w, 900)) * Math.exp(-u / 0.0045) + 0.8 * Math.sin(2 * Math.PI * tone * u) * Math.exp(-u / 0.014) + 0.45 * Math.sin(2 * Math.PI * tone * 0.37 * u) * Math.exp(-u / 0.03));
+      }
+      v += low(w, 2600) * 0.32 * Math.min(1, t / 0.02) * Math.exp(-t / 0.09);
     } else {
       // Powder: sparse bright crackles over a soft hiss.
       const crackle = Math.abs(w) > 0.985 ? w * 3 : 0;

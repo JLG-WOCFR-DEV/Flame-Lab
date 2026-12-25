@@ -16,13 +16,11 @@ Tous les effets sont visuels.
 
 ## À juger
 
-Livrés et vérifiés sur le Mac M4, sans avis de l'utilisateur pour l'instant.
+Livrés et vérifiés sur le Mac M4, sans avis de l'utilisateur pour l'instant. C214, C215 et C216 sont acceptés (25 décembre).
 
 | Lot | À regarder |
 |---|---|
-| [C216](journal/C216.md) | **Le son** du souffle, de l'eau et de l'étincelle ; l'équilibre de tous les bruits |
-| [C215](journal/C215.md) | Allumette, petit bois, arrosoir, planches de l'Explosion, feu en grille L |
-| [C214](journal/C214.md) | L'écran dégagé : trois outils, un menu « Plus », une ligne en bas |
+| [C177](journal/C177.md) | Le mode cheminée, dix minutes ; la sève qui éclate ; le bois accéléré |
 | [C213](journal/C213.md) | L'allumette et la prise du feu ; **le son** |
 | [C212](journal/C212.md) | Tornade et Explosion ; **le son** |
 | [C211](journal/C211.md) | Eau sur les bûches, poudres, explosion, vapeur ; **le son** |
@@ -34,20 +32,12 @@ Livrés et vérifiés sur le Mac M4, sans avis de l'utilisateur pour l'instant.
 
 ## Prochains lots, dans l'ordre
 
-### 1. C177 · Un feu qu'on laisse vivre
-
-- Une poche de sève éclate de temps en temps : claquement, éclair et étincelles au même endroit.
-- Accélérer le temps du bois sans affoler la flamme : une bûche devient braise en 20 secondes.
-- Mode cheminée : plein écran, sans boutons, avec le son. Un geste rend la main.
-
-**Fini quand** on a envie de regarder dix minutes sans rien toucher.
-
-### 2. C217 · Un lieu par grande scène
+### 1. C217 · Un lieu par grande scène
 
 Bûches, Tornade et Explosion partagent la même clairière. Donner aux deux dernières un sol dégagé et
 sombre, à elles. **Fini quand** on reconnaît la scène sans lire son nom.
 
-### 3. C218 · Les deux bouts : petite et grosse machine
+### 2. C218 · Les deux bouts : petite et grosse machine
 
 - **Basique** : des langues de feu étirées et des bûches reconnaissables au lieu de halos ronds
   (C186b–c du [plan du 20 décembre](ROADMAP_FLAME_LAB_2026_12_20.md#perf)).
@@ -57,7 +47,8 @@ sombre, à elles. **Fini quand** on reconnaît la scène sans lire son nom.
 
 ### Au passage
 
-- `FlameCore.ts` dépasse 3 000 lignes : sortir ce qui touche au foyer dans le premier lot qui y travaille.
+- `FlameCore.ts` dépasse 3 000 lignes. C177 a sorti ce qu'il ajoutait (`hearthKeeper.ts`) ; l'allumage, les
+  bûches ajoutées et la lumière du foyer restent à sortir au prochain lot qui y travaille.
 - `npm run app:explosion` échoue depuis avant C214 : la gerbe de l'outil Explosion monte à 65 % du cadre,
   son seuil de 42 % date de C9. Choisir la hauteur voulue, puis remettre le test d'accord.
 - `npm run studio:palette:browser` s'arrête en route : ses réglages de palette ont rejoint l'inspecteur le

@@ -26,6 +26,8 @@
  * reserve outlives the flames. Conduction is left alone: slowed for char, it
  * also slowed the spread of the fire along the bark (journal C171.4).
  *      Δw = min(w, rate·dt); w −= Δw; e = Δw/dt/max(F, 1); c += charRate·burning·dt.
+ * C177: `woodRate` k runs steps 2, 3 and 5 on k·dt (the breath and the water keep dt): e is a rate, so
+ * the flames keep their size while the wood burns k times faster, or slower.
  * Each fluid cell then gains fuelYield·Σe·dt fuel from its wood neighbours and
  * keeps at least emberHeat·smoothstep(0, emberRate, Σe) heat, so the fuel
  * injected in total never exceeds fuelYield × the initial wood.
@@ -409,6 +411,8 @@ export function stepWoodCpu(
   /** C176.3: local bellows air jet aimed at a hot ember surface. */
   bellows?: WoodBellows | null,
   origin: readonly [number, number, number] = [0, 0, 0],
+  /** C177: speed of the wood against the gas. */
+  woodRate = 1,
 ): void {
   const [nx, ny, nz] = domain.dims;
   const { offset, dims: bd, occupancy } = domain.box;
@@ -441,8 +445,8 @@ export function stepWoodCpu(
     const m = wet ? wet(gx, gy, gz) : 0;
     const pos: readonly [number, number, number] = [origin[0] + (gx + 0.5) * domain.h, origin[1] + (gy + 0.5) * domain.h, origin[2] + (gz + 0.5) * domain.h];
     const stoke = bellows ? bellowsStoke(pos, prev[i * 4], theta, fluidFaces, m, bellows, params) : 0;
-    const heated = heatWood(theta, neighbourHeat, laplacian, quench(gx, gy, gz), params, dt, domain.h, m, prev[i * 4 + 3], stoke);
-    const cell = pyrolyseWood(prev[i * 4], heated, prev[i * 4 + 3], fluidFaces, params, dt, m, stoke);
+    const heated = heatWood(theta, neighbourHeat, laplacian, quench(gx, gy, gz), params, dt * woodRate, domain.h, m, prev[i * 4 + 3], stoke / woodRate);
+    const cell = pyrolyseWood(prev[i * 4], heated, prev[i * 4 + 3], fluidFaces, params, dt * woodRate, m, stoke);
     domain.wood[i * 4] = cell.wood;
     domain.wood[i * 4 + 1] = cell.theta;
     domain.wood[i * 4 + 2] = cell.emission;

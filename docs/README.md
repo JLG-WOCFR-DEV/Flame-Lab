@@ -7,6 +7,7 @@ l’unique produit depuis C34 ; le legacy reste consultable au tag
 
 ## Refonte
 
+- **[Feuille de route](refonte/ROADMAP.md)** — la seule à suivre : lots à juger, cinq prochains lots dans l'ordre, pistes en réserve. Les plans datés ci-dessous sont archivés.
 - [Faire mieux que FireyJS](refonte/PLAN_FACE_A_FIREYJS_2026_12_22.md) — comparaison avec le concurrent et nouvel ordre de travail : bois et braises, flammes en nappes, décor de nuit, foyer en accueil.
 - [Roadmap Flame Lab du 20 décembre 2026](refonte/ROADMAP_FLAME_LAB_2026_12_20.md) — foyer, création, rendu, cinq profils de performance, refactoring, évaluation de Rattle et dix premiers jours proposés.
 - [Feuille de route pour Neon · Foyer interactif et échange avec Particles](refonte/ROADMAP_NEON_FOYER_2026_12_14.md) — remise en état F00, essai F01, lots proposés C169 à C177, critères de validation et décision de fusion.

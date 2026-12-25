@@ -1,5 +1,7 @@
 # Flame Lab — feuille de route du studio natif et des effets visuels
 
+> **Plan archivé.** L’ordre de travail est désormais dans la [feuille de route unique](ROADMAP.md). Ce document reste la référence pour le détail des lots.
+
 2 décembre 2026 · proposition de lots C132 à C165 · base produit `refonte/p0-socle` à `82b1ca9` · essai natif lu à `refonte/C131`, `84871ab`. Les critères ci-dessous sont des sorties attendues. Les seuls résultats cités proviennent des journaux existants.
 
 ## Décision de moteur et premier départ

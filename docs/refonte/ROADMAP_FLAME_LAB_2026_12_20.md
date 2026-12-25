@@ -1,5 +1,7 @@
 # Flame Lab · Du feu que l’on regarde au feu que l’on compose
 
+> **Plan archivé.** L’ordre de travail est désormais dans la [feuille de route unique](ROADMAP.md). Ce document reste la référence pour le détail des lots.
+
 **Feuille de route du 20 décembre 2026** · Studio 0.7.0-alpha.1 · Base locale `refonte/p0-socle` à `0cca1075`. Proposition de travail. Les résultats passés sont sourcés, les budgets et seuils futurs sont des objectifs à éprouver. Tous les effets sont visuels.
 
 **Mise à jour du 22 décembre 2026.** C176.2 est livré sur le foyer expérimental ([journal](journal/C176.md)). L’ordre des lots suivants est repris dans [Faire mieux que FireyJS](PLAN_FACE_A_FIREYJS_2026_12_22.md) : C187 et C188 passent devant. C187 est livré et son bois retenu par l’utilisateur ([journal](journal/C187.md)). C188 est livré et retenu sur le foyer expérimental, Bois et Brasier ([journal](journal/C188.md)). C201, la clairière de nuit, est livré et accompagne d’office les bûches qui se consument ([journal](journal/C201.md)). La Torche est en nappes, avec ses propres réglages ([journal](journal/C188.md)). C205 rend la flamme 2D lisible et plus légère ([journal](journal/C205.md)).

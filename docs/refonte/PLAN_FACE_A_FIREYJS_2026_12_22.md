@@ -1,5 +1,7 @@
 # Faire mieux que FireyJS
 
+> **Plan archivé.** L’ordre de travail est désormais dans la [feuille de route unique](ROADMAP.md). Ce document reste la référence pour le détail des lots.
+
 **22 décembre 2026** · Complète la [feuille de route du 20 décembre](ROADMAP_FLAME_LAB_2026_12_20.md) et en change l’ordre. Les effets restent visuels. Rien de ce plan n’est encore livré, sauf mention contraire.
 
 ## Le constat

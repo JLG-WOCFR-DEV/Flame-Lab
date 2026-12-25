@@ -1,5 +1,7 @@
 # Flame Lab · Le feu de bois interactif
 
+> **Plan archivé.** L’ordre de travail est désormais dans la [feuille de route unique](ROADMAP.md). Ce document reste la référence pour le détail des lots.
+
 Feuille de route pour Neon · 14 décembre 2026, complétée le 15 décembre · proposition F00–F01 puis C169–C177, avec une étude indépendante P01–P04 · base Flame Lab `f7f49292` sur `refonte/p0-socle`.
 
 **Résultat à viser.** Une personne découvre le foyer sans tutoriel, vise le bout d’une bûche, y verse un peu d’eau puis tourne autour du feu. Elle peut encore montrer où l’eau est tombée. L’autre extrémité brûle toujours. Une seconde personne regardant la scène sans interface comprend le geste qui vient d’avoir lieu.

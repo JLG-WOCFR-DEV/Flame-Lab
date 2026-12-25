@@ -19,7 +19,7 @@ historiques sur le Mac M4 partagé ne qualifient pas d’autres matériels.
 ## Ordre de lecture
 
 1. `README.md`, `START_HERE.md`, `project-status.json`.
-2. `docs/refonte/BILAN_ET_REFONTE_2026_10_17.md` et `docs/refonte/CODEX_BRIEFS.md`.
+2. `docs/refonte/ROADMAP.md` (seul ordre de travail à suivre), puis `docs/refonte/BILAN_ET_REFONTE_2026_10_17.md` et `docs/refonte/CODEX_BRIEFS.md`.
 3. `src/core/` en entier, puis les fichiers du lot.
 4. `docs/README.md`, le journal du lot et `THIRD_PARTY_NOTICES.md`.
 

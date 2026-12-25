@@ -139,10 +139,11 @@ export interface FlameCoreMetrics {
   readonly activity: Readonly<{ fire: number; jet: number; soaked?: number }>;
   /**
    * Sound cues of the visual effects (CPU, TSL only): counters that only grow
-   * (detonations, backdrafts, trail ignitions, powders) and two levels (puddles
-   * burning, steam 0–1 from rain or snow on the fire).
+   * (detonations, backdrafts, trail ignitions, powders) and levels (puddles
+   * burning, steam 0–1 from rain or snow on the fire; C216: `breath` and `pour`
+   * 0–1, the air and the water that really leave the tool on this step).
    */
-  readonly fx?: Readonly<{ blasts: number; backdrafts: number; ignitions: number; powders: number; logs?: number; falls?: number; matches?: number; trail: number; steam: number }>;
+  readonly fx?: Readonly<{ blasts: number; backdrafts: number; ignitions: number; powders: number; logs?: number; falls?: number; matches?: number; sparks?: number; trail: number; steam: number; breath?: number; pour?: number }>;
   /** C62 score position; null without a score, absent on the wasm engine. */
   readonly show?: Readonly<ShowPosition> | null;
   /** C66 carried flamethrower (live, borrowed); null outside first-person recipes, absent on wasm. */

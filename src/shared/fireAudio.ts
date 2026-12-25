@@ -42,7 +42,8 @@ export class FireAudioPlayer {
  private readonly onStatus:(status:FireAudioStatus)=>void;
  private readonly factory:()=>AudioContext;
  private readonly random:()=>number;
- constructor(onStatus:(status:FireAudioStatus)=>void=()=>{},factory:()=>AudioContext=()=>new AudioContext({latencyHint:'interactive'}),random:()=>number=Math.random){this.onStatus=onStatus;this.factory=factory;this.random=random;}
+ private readonly output:(ctx:AudioContext)=>AudioNode;
+ constructor(onStatus:(status:FireAudioStatus)=>void=()=>{},factory:()=>AudioContext=()=>new AudioContext({latencyHint:'interactive'}),random:()=>number=Math.random,output:(ctx:AudioContext)=>AudioNode=ctx=>ctx.destination){this.onStatus=onStatus;this.factory=factory;this.random=random;this.output=output;}
  private report(status:FireAudioStatus){if(status!==this.status){this.status=status;this.onStatus(status);}}
  setPreferences(p:FireAudioPreferences):void {
   this.preferences={muted:p.muted,volume:unit(p.volume)};
@@ -70,14 +71,14 @@ export class FireAudioPlayer {
  }
  private createGraph(ctx:AudioContext):void {
   this.context=ctx;const master=ctx.createGain(),low=ctx.createBiquadFilter(),high=ctx.createBiquadFilter(),air=ctx.createBiquadFilter();
-  this.master=master;master.gain.value=0;master.connect(ctx.destination);
+  this.master=master;master.gain.value=0;
   low.type='lowpass';low.frequency.value=550;high.type='highpass';high.frequency.value=45;air.type='bandpass';air.frequency.value=1600;air.Q.value=.65;
   this.rumble=ctx.createGain();this.rumble.gain.value=0;this.breath=ctx.createGain();this.breath.gain.value=0;
   const pink=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),white=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);
   pink.copyToChannel(fireNoise(pink.length,true),0);white.copyToChannel(fireNoise(white.length,false,71),0);
   const rumble=ctx.createBufferSource(),breath=ctx.createBufferSource();rumble.buffer=pink;breath.buffer=white;rumble.loop=breath.loop=true;
   rumble.connect(high).connect(low).connect(this.rumble).connect(master);breath.connect(air).connect(this.breath).connect(master);
-  this.nodes=[rumble,breath,high,low,air,this.rumble,this.breath,master];this.loops=[rumble,breath];rumble.start();breath.start();
+  this.nodes=[rumble,breath,high,low,air,this.rumble,this.breath,master];this.loops=[rumble,breath];master.connect(this.output(ctx));rumble.start();breath.start();
   this.crackle=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.06),ctx.sampleRate);const samples=fireNoise(this.crackle.length,false,14);
   for(let i=0;i<samples.length;i++)samples[i]*=Math.exp(-i/(ctx.sampleRate*.008))*Math.min(1,i/(ctx.sampleRate*.0005));this.crackle.copyToChannel(samples,0);
  }

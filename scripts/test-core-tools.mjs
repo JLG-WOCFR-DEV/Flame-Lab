@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import { TOOLS, TOOL_SESSION_TIMING, createToolBrushes, createToolSession } from '../src/core/tools.ts';
+import { TOOLS, TOOL_SESSION_TIMING, createToolBrushes, createToolEar, createToolSession } from '../src/core/tools.ts';
 import { BRUSH_VEC4_COUNT, MAX_BRUSHES, brushWeight, packBrushes } from '../src/core/sim/emitters.ts';
 import { DEFAULT_COMBUSTION, reactCell } from '../src/core/sim/combustion.ts';
 import { PRESETS } from '../src/core/presets.ts';
@@ -625,6 +625,7 @@ async function spectacleHarness(engine) {
     toolBrushes: [], stepBrushes: [], transientBrushes: [], sessionBrushes: [], toolSession: createToolSession(),
     toolStepInput: input('none'), toolRadiusScales: { souffle: 1.5 },
     spellBook: { sample: () => [other], reset() {} }, spellStep: 0,
+    metrics: { activity: { fire: 0, jet: 0 }, fx: { sparks: 0, trail: 0, steam: 0, breath: 0, pour: 0 } }, toolEar: createToolEar(),
     clearParticles() {}, renderFrame() {},
   });
   const aim = (tool, active) => ({ tool, active, point: [-0.23, 0.02, 0], cameraForward: [0, -0.5, -1] });
@@ -645,6 +646,7 @@ for (const engine of ['tsl', 'approx']) {
     const show = play('eau');
     for (let i = 0; i < 30; i++) step();
     assert.ok(core.toolBrushes.some(({ id }) => id === 'outil-eau'));
+    assert.ok(core.metrics.fx.pour > 0.99, 'C216: the water of a show is heard too');
     const wet = core.wetFuel;
     assert.ok(wet.steam.length > 0);
     const state = { bed: [...wet.bed], puffs: [...wet.steam], time: core.simulationTime };

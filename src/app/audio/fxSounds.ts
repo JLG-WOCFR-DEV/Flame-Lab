@@ -3,17 +3,23 @@
  * one-shots for a detonation (sub thump + crack + rumble), a backdraft (rising
  * whoosh then thump), a trail catching fire (fwoomp) and a chemical powder
  * (crackle), a log landing on the others (dull knock, bark rustle), a part of the cabin
- * coming down (sub thump, a dozen knocks of wood, a breath of ash), a match (rasp, then the flare); loops for burning gasoline (crackle bed) and steam (sizzle).
+ * coming down (sub thump, a dozen knocks of wood, a breath of ash), a match (rasp, then the flare), a spark (three dry snaps); loops for burning gasoline (crackle bed), steam (sizzle),
+ * C216 the breath (air that sways) and the water of the can (drops that patter and plink).
  * Every sample is finite and within [-1, 1].
  */
 
-export type FxSound = 'blast' | 'backdraft' | 'ignite' | 'powder' | 'log' | 'crash' | 'match';
-export type FxLoop = 'trail' | 'steam';
+export type FxSound = 'blast' | 'backdraft' | 'ignite' | 'powder' | 'log' | 'crash' | 'match' | 'spark';
+export type FxLoop = 'trail' | 'steam' | 'breath' | 'pour';
+export const FX_LOOPS: readonly FxLoop[] = ['trail', 'steam', 'breath', 'pour'];
 
-export const FX_SECONDS: Readonly<Record<FxSound, number>> = { blast: 1.6, backdraft: 1.3, ignite: 0.7, powder: 0.55, log: 0.45, crash: 1.5, match: 0.95 };
-export const LOOP_SECONDS = 2;
-/** Relative loudness of each sound before the user volume. */
-export const FX_GAIN: Readonly<Record<FxSound | FxLoop, number>> = { blast: 0.5, backdraft: 0.45, ignite: 0.32, powder: 0.28, log: 0.34, crash: 0.5, match: 0.26, trail: 0.22, steam: 0.12 };
+export const FX_SECONDS: Readonly<Record<FxSound, number>> = { blast: 1.6, backdraft: 1.3, ignite: 0.7, powder: 0.55, log: 0.45, crash: 1.5, match: 0.95, spark: 0.16 };
+/** The breath and the water are longer: the ear finds the repeat of a slow sway at once. */
+export const LOOP_SECONDS: Readonly<Record<FxLoop, number>> = { trail: 2, steam: 2, breath: 5, pour: 4 };
+/**
+ * Relative loudness of each sound before the user volume. C216: set by measure against the resting fire
+ * (`npm run c216:ecoute:browser`): gestures just above it, impacts well above, explosions on top.
+ */
+export const FX_GAIN: Readonly<Record<FxSound | FxLoop, number>> = { blast: 0.65, backdraft: 0.5, ignite: 0.36, powder: 0.6, log: 0.5, crash: 0.6, match: 0.22, spark: 0.5, trail: 0.22, steam: 0.13, breath: 0.2, pour: 0.4 };
 
 function random(seed: number) {
   let state = seed >>> 0;
@@ -40,10 +46,13 @@ const KNOCKS = Array.from({ length: 13 }, (_, i): [number, number, number] => {
   return [0.85 * (i / 12) ** 1.5 + 0.03 * r, 105 + 170 * r, 0.75 * Math.exp(-i / 5) + 0.08];
 });
 
+/** Snaps of a spark: when (s), loudness. */
+const SNAPS: readonly [number, number][] = [[0.005, 1], [0.038, 0.6], [0.061, 0.35]];
+
 export function synthFx(kind: FxSound, rate: number): Float32Array {
   const n = Math.ceil(rate * FX_SECONDS[kind]);
   const out = new Float32Array(n);
-  const noise = random(kind === 'blast' ? 0xb1a57 : kind === 'backdraft' ? 0xbac7d : kind === 'ignite' ? 0x16417e : kind === 'log' ? 0x10611 : kind === 'crash' ? 0xc4a54 : kind === 'match' ? 0x3a7c4 : 0x90d3e);
+  const noise = random(kind === 'blast' ? 0xb1a57 : kind === 'backdraft' ? 0xbac7d : kind === 'ignite' ? 0x16417e : kind === 'log' ? 0x10611 : kind === 'crash' ? 0xc4a54 : kind === 'match' ? 0x3a7c4 : kind === 'spark' ? 0x5a4c : 0x90d3e);
   const low = lowPass(rate), low2 = lowPass(rate);
   let phase = 0;
   for (let i = 0; i < n; i += 1) {
@@ -85,6 +94,9 @@ export function synthFx(kind: FxSound, rate: number): Float32Array {
       const rasp = t < 0.2 ? (0.45 + 0.55 * Math.abs(Math.sin(2 * Math.PI * 46 * t))) * Math.min(1, t / 0.02) * (0.5 + 2.5 * t) : 0;
       const u = t - 0.17, flare = u > 0 ? Math.min(1, u / 0.03) * Math.exp(-u / 0.17) : 0;
       v = (w - low(w, 1900)) * rasp * 0.8 + low2(w, 5200 * Math.exp(-Math.max(0, u) / 0.3) + 500) * flare * 1.9;
+    } else if (kind === 'spark') {
+      // Three dry snaps, ever softer, each with a short bright ring.
+      for (const [at, gain] of SNAPS) { const u = t - at; if (u >= 0) v += gain * ((w - low(w, 2600)) * Math.exp(-u / 0.0035) + 0.35 * Math.sin(2 * Math.PI * 3400 * u) * Math.exp(-u / 0.008)); }
     } else {
       // Powder: sparse bright crackles over a soft hiss.
       const crackle = Math.abs(w) > 0.985 ? w * 3 : 0;
@@ -98,29 +110,64 @@ export function synthFx(kind: FxSound, rate: number): Float32Array {
   return normalise(out);
 }
 
-/** Seamless loops: the end crossfades into the start. */
+/** Drops of the can, per second: soft pats where they land, and the plinks of those that fall in a puddle. */
+const DROPS = { pats: 150, plinks: 34 } as const;
+
+/** Seamless loops: the end crossfades into the start; slow sways make whole turns, drops wrap around. */
 export function synthLoop(kind: FxLoop, rate: number): Float32Array {
-  const n = Math.ceil(rate * LOOP_SECONDS);
+  const n = Math.ceil(rate * LOOP_SECONDS[kind]);
   const raw = new Float32Array(n + Math.ceil(rate * 0.1));
-  const noise = random(kind === 'trail' ? 0x7a11 : 0x57ea);
-  const low = lowPass(rate), low2 = lowPass(rate);
+  const noise = random(kind === 'trail' ? 0x7a11 : kind === 'steam' ? 0x57ea : kind === 'breath' ? 0xb4ea7 : 0x9043);
+  const low = lowPass(rate), low2 = lowPass(rate), low3 = lowPass(rate);
   let pop = 0;
   for (let i = 0; i < raw.length; i += 1) {
-    const w = noise();
+    const w = noise(), turn = 2 * Math.PI * i / n;
     if (kind === 'trail') {
       // Roaring bed (low noise) with crackles: brief decaying pops.
       if (Math.abs(w) > 0.997) pop = w;
       pop *= 0.992;
       raw[i] = low(w, 500) * 1.6 + low2(pop, 3000) * 2;
-    } else {
+    } else if (kind === 'steam') {
       // Sizzle: bright noise, flickering, with tiny ticks.
       const bright = w - low(w, 3500);
       const flicker = 0.6 + 0.4 * Math.abs(low2(noise(), 8));
       raw[i] = bright * flicker * (Math.abs(w) > 0.995 ? 3 : 1);
+    } else if (kind === 'breath') {
+      // Air pushed through a narrow opening: a band of noise whose pitch and strength sway, never a tone.
+      const sway = 0.5 * Math.sin(turn * 3) + 0.3 * Math.sin(turn * 7 + 1.3) + 0.2 * Math.sin(turn * 13 + 4);
+      const top = 1250 + 450 * sway;
+      raw[i] = (low2(low(w, top), top) - low3(w, 260) * 0.5) * (0.82 + 0.18 * sway);
+    } else {
+      // The sheet of drops: a soft, slightly uneven rush under the pats.
+      raw[i] = (low2(low(w, 5200), 5200) - low3(w, 900)) * 0.1 * (0.85 + 0.15 * Math.sin(turn * 5 + Math.sin(turn * 2)));
     }
   }
   const out = raw.slice(0, n);
   const tail = raw.length - n;
   for (let i = 0; i < tail; i += 1) { const k = i / tail; out[i] = out[i] * k + raw[n + i] * (1 - k); }
+  if (kind === 'pour') {
+    const chance = () => (noise() + 1) / 2;
+    const drop = (count: number, seconds: number, wave: (u: number, pitch: number) => number) => {
+      for (let d = 0; d < count; d += 1) {
+        const from = Math.floor(chance() * n), pitch = chance(), gain = 0.2 + 0.8 * chance() ** 3;
+        for (let i = 0; i < rate * seconds; i += 1) out[(from + i) % n] += gain * wave(i / rate, pitch);
+      }
+    };
+    drop(DROPS.pats * LOOP_SECONDS.pour, 0.02, (u, pitch) => 0.5 * Math.sin(2 * Math.PI * (260 + 700 * pitch) * u) * Math.min(1, u / 0.0008) * Math.exp(-u / 0.0035));
+    // A drop that closes on its bubble: the tone rises a little as it dies.
+    drop(DROPS.plinks * LOOP_SECONDS.pour, 0.05, (u, pitch) => 0.3 * Math.sin(2 * Math.PI * (900 + 1900 * pitch) * (1 + 4 * u) * u) * Math.min(1, u / 0.001) * Math.exp(-u / 0.009));
+  }
   return normalise(out, 0.8);
+}
+
+/** Below `KNEE` the output is untouched; above, it bends towards 1 and never passes it. */
+export const KNEE = 0.7;
+/** Largest sum of sounds the curve takes in; more would be clipped, already bent flat there. */
+export const LIMIT_REACH = 4;
+/** C216: the curve of the common output, for a wave shaper fed with the sound divided by `LIMIT_REACH`. */
+export function limiterCurve(points = 4097): Float32Array {
+  return Float32Array.from({ length: points }, (_, i) => {
+    const x = (2 * i / (points - 1) - 1) * LIMIT_REACH, a = Math.abs(x);
+    return Math.sign(x) * (a <= KNEE ? a : KNEE + (1 - KNEE) * 0.95 * Math.tanh((a - KNEE) / (1 - KNEE)));
+  });
 }

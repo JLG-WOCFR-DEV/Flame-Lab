@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { AUDIO_SAMPLE_MS, AUDIO_STALE_MS, BOOM_SECONDS, MAX_BOOMS, MAX_FX_VOICES, StudioAudioAdapter, fxEvents, fxLevels, attachStudioAudio, createShotCounter, studioAudioActivity } from '../src/app/audio/studioAudio.ts';
-import { FX_SECONDS, synthFx, synthLoop } from '../src/app/audio/fxSounds.ts';
+import { FX_LOOPS, FX_SECONDS, KNEE, LIMIT_REACH, limiterCurve, synthFx, synthLoop } from '../src/app/audio/fxSounds.ts';
+import { createToolEar, createToolSession } from '../src/core/tools.ts';
 import { FIRE_AUDIO_KEY, loadFireAudioPreferences, saveFireAudioPreferences } from '../src/shared/fireAudio.ts';
 
 assert.equal(AUDIO_SAMPLE_MS, 100);
@@ -10,6 +11,10 @@ assert.deepEqual(studioAudioActivity({ fire: 99, jet: 99 }), { fire: 8, jet: 1 }
 for (const bad of [-1, NaN, Infinity, -Infinity]) assert.deepEqual(studioAudioActivity({ fire: bad, jet: bad }), { fire: 0, jet: 0 });
 assert.deepEqual(studioAudioActivity(null), { fire: 0, jet: 0 });
 assert.deepEqual(studioAudioActivity({ fire: 2, jet: 1 }, false), { fire: 0, jet: 0 });
+
+// C216: a candle at rest is not a campfire.
+assert.deepEqual(studioAudioActivity({ fire: 1, jet: 0 }, true, 'bois'), { fire: 4, jet: 0 });
+assert.ok(studioAudioActivity({ fire: 1, jet: 0 }, true, 'bougie').fire < 0.5);
 
 const shot = { tool: 'explosion', active: true, point: [0, 0.5, 0], cameraForward: [0, 0, -1] };
 const counter = createShotCounter();
@@ -38,6 +43,7 @@ class Context {
   add() { const node = new Node(); this.nodes.push(node); return node; }
   createGain() { return this.add(); }
   createBiquadFilter() { return this.add(); }
+  createWaveShaper() { return this.add(); }
   createBufferSource() { const node = this.add(); this.sources.push(node); return node; }
   createBuffer(_channels, length) {
     return { length, samples: null, copyToChannel(data) {
@@ -71,7 +77,7 @@ assert.equal(context.booms().length, 1);
 for (let i = 0; i < 1000; i++) { audio.toolInput(null); audio.toolInput(shot); }
 assert.equal(context.booms().length, MAX_BOOMS, 'rapid events have a fixed voice cap, no deferred queue');
 const first = context.booms()[0];
-assert.ok(BOOM_SECONDS < 0.3); assert.equal(first.buffer.samples[0], 0);
+assert.ok(BOOM_SECONDS < 0.6); assert.equal(first.buffer.samples[0], 0);
 first.onended(); assert.ok(first.disconnected);
 audio.toolInput(null); audio.toolInput(shot); assert.equal(context.booms().length, MAX_BOOMS + 1, 'finished voice is released');
 
@@ -105,13 +111,24 @@ muted.sample({ simulationTime: 1, activity: { fire: 2, jet: 1 } }, 0); muted.tic
 assert.equal(mutedCreations, 0); muted.dispose();
 
 // Effect sounds: bounded synthesis, counted from the core's growing counters.
-for (const kind of ['blast', 'backdraft', 'ignite', 'powder', 'crash']) {
+for (const kind of ['blast', 'backdraft', 'ignite', 'powder', 'crash', 'match', 'log', 'spark']) {
   const data = synthFx(kind, 8000);
   assert.equal(data.length, Math.ceil(8000 * FX_SECONDS[kind]));
   assert.ok(data.every((v) => Number.isFinite(v) && Math.abs(v) <= 1), kind);
   assert.ok(data.some((v) => Math.abs(v) > 0.5), `${kind} audible`);
 }
-for (const kind of ['trail', 'steam']) assert.ok(synthLoop(kind, 8000).every((v) => Number.isFinite(v) && Math.abs(v) <= 1), kind);
+for (const kind of FX_LOOPS) {
+  const data = synthLoop(kind, 8000);
+  assert.ok(data.every((v) => Number.isFinite(v) && Math.abs(v) <= 1), kind);
+  // The seam is no louder a step than the ones inside the loop: no click at each turn.
+  let step = 0; for (let i = 1; i < data.length; i += 1) step = Math.max(step, Math.abs(data[i] - data[i - 1]));
+  assert.ok(Math.abs(data[0] - data.at(-1)) <= step, `${kind}: seamless`);
+}
+{
+  const curve = limiterCurve(), out = (x) => curve[Math.round((x / LIMIT_REACH + 1) / 2 * (curve.length - 1))];
+  assert.ok(curve.every((v, i) => Math.abs(v) < 1 && (i === 0 || v >= curve[i - 1])), 'C216: the common output never leaves the range');
+  assert.ok(Math.abs(out(KNEE / 2) - KNEE / 2) < 0.002 && Math.abs(out(0)) < 1e-6, 'ordinary sounds go through untouched');
+}
 const zero = { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0 };
 assert.deepEqual(fxEvents(zero, { ...zero, blasts: 1 }), ['blast']);
 assert.deepEqual(fxEvents(zero, { ...zero, blasts: 1, backdrafts: 1 }), ['backdraft'], 'a backdraft replaces its own blast');
@@ -120,8 +137,23 @@ assert.deepEqual(fxEvents(zero, { ...zero, logs: 1 }), ['log'], 'C176.2: a log l
 assert.deepEqual(fxEvents({ ...zero, falls: 1 }, { ...zero, falls: 3 }), ['crash', 'crash'], 'C209: parts of the cabin landing');
 assert.equal(fxEvents(zero, { ...zero, blasts: 99 }).length, MAX_FX_VOICES);
 assert.deepEqual(fxEvents({ ...zero, blasts: 5 }, zero), [], 'never negative');
-assert.deepEqual(fxLevels(undefined), { trail: 0, steam: 0 });
-assert.deepEqual(fxLevels({ ...zero, trail: 24, steam: 0.5 }), { trail: 1, steam: 0.5 });
+assert.deepEqual(fxEvents(zero, { ...zero, sparks: 1 }), ['spark'], 'C216: the spark');
+assert.deepEqual(fxLevels(undefined), { trail: 0, steam: 0, breath: 0, pour: 0 });
+assert.deepEqual(fxLevels({ ...zero, trail: 24, steam: 0.5 }), { trail: 1, steam: 0.5, breath: 0, pour: 0 });
+assert.deepEqual(fxLevels({ ...zero, trail: 0, steam: 0, breath: 7, pour: NaN }), { trail: 0, steam: 0, breath: 1, pour: 0 });
+{
+  // C216: the ear hears what the session really does: it swells, fades, and an empty can is silent.
+  const ear = createToolEar(), tools = createToolSession(), heard = {}, dt = 1 / 60;
+  const input = (tool, active) => ({ tool, active, point: [0, 0.5, 0], cameraForward: [0, 0, -1], domainHeight: 2, room: 8 });
+  const run = (tool, active, seconds) => { for (let i = 0; i < seconds * 60; i += 1) ear(heard, tools.updateReused(dt, input(tool, active)), 2); return { ...heard }; };
+  assert.deepEqual(run('souffle', false, 0.1), { breath: 0, pour: 0 });
+  assert.ok(run('souffle', true, 0.03).breath < 0.6); assert.equal(run('souffle', true, 0.3).breath, 1);
+  assert.equal(run('souffle', false, 0.5).breath, 0);
+  assert.ok(run('eau', true, 0.5).pour > 0.99); assert.equal(run('eau', true, 30).pour, 0, 'the can is empty');
+  run('eau', false, 0.5); assert.ok(run('eau', true, 0.5).pour > 0.99, 'and full again once released');
+  run('eau', false, 0.5); assert.equal(run('etincelle', true, 0.5).sparks, 1, 'a held spark counts once');
+  run('etincelle', false, 0.2); assert.equal(run('etincelle', true, 0.2).sparks, 2);
+}
 {
   const fxContext = new Context();
   const fxAudio = new StudioAudioAdapter({ muted: false, volume: 0.5 }, () => {}, () => fxContext);
@@ -137,6 +169,9 @@ assert.deepEqual(fxLevels({ ...zero, trail: 24, steam: 0.5 }), { trail: 1, steam
   assert.equal(loops.length, 2, 'trail and steam loops');
   step(300, { ...fx, blasts: 2, trail: 12, steam: 1 });
   assert.equal(fxContext.sources.slice(before).filter((source) => source.loop).length, 2, 'loops are reused');
+  step(400, { ...fx, blasts: 2, trail: 12, steam: 1, breath: 1, pour: 1 });
+  loops.push(...fxContext.sources.slice(before).filter((source) => source.loop && !loops.includes(source)));
+  assert.equal(loops.length, 4, 'C216: the breath and the water each have their loop');
   fxAudio.pause();
   assert.ok(loops.every((source) => source.stopped && source.disconnected), 'pause stops the loops');
   fxAudio.dispose();
@@ -248,7 +283,7 @@ if (process.argv.includes('--browser')) {
     audio?.probeAnalyser.getFloatTimeDomainData(data);
     return { contexts: contexts.length, state: audio?.state ?? null,
       rms: Math.sqrt(data.reduce((sum, value) => sum + value * value, 0) / data.length),
-      booms: window.audioProbe.sources.filter((source) => Math.abs((source.buffer?.duration ?? 0) - 0.24) < 0.001).length };
+      booms: window.audioProbe.sources.filter((source) => Math.abs((source.buffer?.duration ?? 0) - 0.5) < 0.001).length };
   });
   try {
     await page.goto(report.url); await page.bringToFront();

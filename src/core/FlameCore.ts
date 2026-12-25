@@ -69,7 +69,7 @@ import { createSpellSpace, type SpellAim, type SpellId } from './spells/grimoire
 import { createSpellBook, scoreOccupancy, type SpellBook, type SpellBookState, type SpellCastResult } from './spells/book.ts';
 import {
   carriedAim, carriedNozzle, createCarriedSession, createFirstPersonSpace, eyeClearance, moveEye, viewBasis,
-  createToolSession, WATER_BRUSH, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
+  createToolEar, createToolSession, WATER_BRUSH, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
 } from './tools.ts';
 import { BRASIER_60_POLICY, createQualityState, rearmQualityRetries, resetQualityTiming, updateQuality, withOctaveCeiling, type QualityBounds, type QualityState } from './quality.ts';
 import { RENDER_PROFILES, isRenderProfileId, resolveProfileRenderPatch, type RenderProfileId } from './renderProfiles.ts';
@@ -245,6 +245,8 @@ export class FlameCore implements FlameEngine {
   private readonly powderTint = new THREE.Color(1, 1, 1);
   /** C211: water that hisses on something hot, 0…1; it dies out with the last drops. */
   private hiss = 0;
+  /** C216: what the hand sounds like, from what the tools really do. */
+  private readonly toolEar = createToolEar();
   private flowArrows: ReturnType<typeof createFlowArrows> | null = null;
   private readonly flowRef = { value: 1 };
   private propClock = 0;
@@ -453,7 +455,7 @@ export class FlameCore implements FlameEngine {
     this.metrics = {
       fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0,
       dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois', quality: this.qualityState, activity: { fire: 0, jet: 0, soaked: 0 },
-      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, falls: 0, matches: 0, trail: 0, steam: 0 },
+      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, falls: 0, matches: 0, sparks: 0, trail: 0, steam: 0, breath: 0, pour: 0 },
     };
     this.build(options.preparedRecipe?.preset ?? getPreset(options.preset ?? 'bois'), true, false, undefined, options.preparedRecipe);
 
@@ -2197,6 +2199,7 @@ export class FlameCore implements FlameEngine {
     this.foyerSession?.depositWater(brushes, dt, (point) => this.pourFor(point)?.plan.impact);
     this.hearth?.step(dt, this.foyerSession.hearthLevel(this.preset, this.solver.simulationTime), brushes);
     this.sessionBrushes = brushes;
+    if (this.metrics.fx) this.toolEar(this.metrics.fx, brushes, input.domainHeight);
     const runoff = this.runoff;
     if (runoff && this.scenePaddle) runoff.step(this.scenePaddle.body, brushes.find(b => b.id === 'outil-eau'), dt, input.domainHeight);
     if (!primed && !this.wick && !this.rescueRun && !this.preset.spin && !this.preset.blast && !runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && fx.length === 0 && previousCount === 0) return;

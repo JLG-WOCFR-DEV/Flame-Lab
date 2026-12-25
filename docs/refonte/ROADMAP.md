@@ -20,6 +20,7 @@ Livrés et vérifiés sur le Mac M4, sans avis de l'utilisateur pour l'instant.
 
 | Lot | À regarder |
 |---|---|
+| [C216](journal/C216.md) | **Le son** du souffle, de l'eau et de l'étincelle ; l'équilibre de tous les bruits |
 | [C215](journal/C215.md) | Allumette, petit bois, arrosoir, planches de l'Explosion, feu en grille L |
 | [C214](journal/C214.md) | L'écran dégagé : trois outils, un menu « Plus », une ligne en bas |
 | [C213](journal/C213.md) | L'allumette et la prise du feu ; **le son** |
@@ -33,12 +34,7 @@ Livrés et vérifiés sur le Mac M4, sans avis de l'utilisateur pour l'instant.
 
 ## Prochains lots, dans l'ordre
 
-### 1. C216 · Le son des gestes
-
-Le souffle et l'eau qui coule sont muets. Leur donner un son, puis équilibrer tous les bruits entre
-eux. **Fini quand** l'utilisateur les a écoutés : un test ne peut pas le faire à sa place.
-
-### 2. C177 · Un feu qu'on laisse vivre
+### 1. C177 · Un feu qu'on laisse vivre
 
 - Une poche de sève éclate de temps en temps : claquement, éclair et étincelles au même endroit.
 - Accélérer le temps du bois sans affoler la flamme : une bûche devient braise en 20 secondes.
@@ -46,12 +42,12 @@ eux. **Fini quand** l'utilisateur les a écoutés : un test ne peut pas le faire
 
 **Fini quand** on a envie de regarder dix minutes sans rien toucher.
 
-### 3. C217 · Un lieu par grande scène
+### 2. C217 · Un lieu par grande scène
 
 Bûches, Tornade et Explosion partagent la même clairière. Donner aux deux dernières un sol dégagé et
 sombre, à elles. **Fini quand** on reconnaît la scène sans lire son nom.
 
-### 4. C218 · Les deux bouts : petite et grosse machine
+### 3. C218 · Les deux bouts : petite et grosse machine
 
 - **Basique** : des langues de feu étirées et des bûches reconnaissables au lieu de halos ronds
   (C186b–c du [plan du 20 décembre](ROADMAP_FLAME_LAB_2026_12_20.md#perf)).

@@ -23,7 +23,7 @@ import { showDomain } from '../show/score.ts';
 import { createSpellSpace, type SpellAim, type SpellId } from '../spells/grimoire.ts';
 import { createSpellBook, scoreOccupancy, type SpellBook, type SpellBookState, type SpellCastResult } from '../spells/book.ts';
 import {
-  createCarriedSession, createFirstPersonSpace, createToolSession, eyeClearance, moveEye, viewBasis,
+  createCarriedSession, createFirstPersonSpace, createToolEar, createToolSession, eyeClearance, moveEye, viewBasis,
   type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
 } from '../tools.ts';
 import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from '../quality.ts';
@@ -44,6 +44,7 @@ type MutableCarriedInput = { -readonly [K in keyof CarriedInput]: CarriedInput[K
 type MutableToolSessionInput = { -readonly [K in keyof ToolSessionInput]: ToolSessionInput[K] };
 type MutableMetrics = { -readonly [K in keyof FlameCoreMetrics]: FlameCoreMetrics[K] } & {
   activity: { fire: number; jet: number };
+  fx: { -readonly [K in keyof NonNullable<FlameCoreMetrics['fx']>]: NonNullable<FlameCoreMetrics['fx']>[K] };
   show?: ShowPosition | null;
   spells?: Readonly<SpellBookState> | null;
 };
@@ -207,6 +208,8 @@ export class ApproxFlameEngine implements FlameEngine {
   };
   private readonly frameIntervals = [0];
   private toolSession: ToolSession = createToolSession();
+  /** C216: what the hand sounds like. The other effects have no sound here. */
+  private readonly toolEar = createToolEar();
   private sessionBrushes: readonly FlameBrush[] = NO_BRUSHES;
   private playback: SimulationPlayback | null = null;
   private steamImage?: HTMLCanvasElement;
@@ -239,6 +242,7 @@ export class ApproxFlameEngine implements FlameEngine {
       fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0,
       dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois',
       quality: this.qualityState, activity: { fire: 0, jet: 0 },
+      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, sparks: 0, trail: 0, steam: 0, breath: 0, pour: 0 },
     };
     this.build(getPreset(options.preset ?? 'bois'), true);
     this.resizeObserver = typeof ResizeObserver === 'function'
@@ -617,6 +621,7 @@ export class ApproxFlameEngine implements FlameEngine {
     const carried = this.advanceCarried(dt, MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length);
     input.room = MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length;
     const brushes = (playback?.tools ?? this.toolSession).updateReused(dt, input);
+    this.toolEar(this.metrics.fx, brushes, input.domainHeight);
     this.sessionBrushes = brushes;
     const merged = this.transientBrushes;
     let slot = 0;
@@ -1198,5 +1203,7 @@ export class ApproxFlameEngine implements FlameEngine {
       || this.carried?.state.firing === true;
     this.metrics.activity.fire = Number.isFinite(fire) ? fire : 0;
     this.metrics.activity.jet = held ? 1 : 0;
+    // C216: water that hisses on the fire.
+    this.metrics.fx.steam = this.metrics.fx.pour && this.wetFuel && this.simulationTime - this.wetFuel.lastSteam < 0.15 ? 2 : 0;
   }
 }

@@ -264,6 +264,26 @@ class ToolBrushBuffer {
   }
 }
 
+/**
+ * C216: what the tools of a step sound like. Air and water from 0 to 1, from the strength the session
+ * gives them: they swell and fade with it, and a can that runs out falls silent. A spark counts once.
+ */
+export function createToolEar() {
+  let sparking = false;
+  return (fx: { sparks?: number; breath?: number; pour?: number }, brushes: readonly FlameBrush[], domainHeight: number): void => {
+    let breath = 0, pour = 0, spark = false;
+    for (const b of brushes) {
+      if (!b.enabled) continue;
+      if (b.id === 'outil-souffle') breath = Math.min(1, Math.max(0, b.strength) / (domainHeight * 25));
+      else if (b.id === 'outil-eau') pour = Math.min(1, Math.max(0, b.strength) / 14);
+      else if (b.id === 'outil-etincelle') spark = true;
+    }
+    fx.breath = breath; fx.pour = pour;
+    if (spark && !sparking) fx.sparks = (fx.sparks ?? 0) + 1;
+    sparking = spark;
+  };
+}
+
 /** Integral of an attack/plateau/release envelope, clamped to its lifetime. */
 function shotIntegral(time: number, duration: number): number {
   const t = Math.min(duration, Math.max(0, time));

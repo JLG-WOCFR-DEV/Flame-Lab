@@ -44,6 +44,8 @@
     "c212:scenes:browser": "node scripts/refonte/c212-tornade-explosion.mjs",
     "c213:allumer:browser": "node scripts/refonte/c213-allumer.mjs",
     "c215:retouches:browser": "node scripts/refonte/c215-retouches.mjs",
+    "c216:ecoute:browser": "node scripts/refonte/c216-ecoute.mjs",
+    "c216:gestes:browser": "node scripts/refonte/c216-gestes.mjs",
     "c203:cabane:browser": "node scripts/refonte/c203-cabane.mjs",
     "c208:table:browser": "node scripts/refonte/c208-table.mjs",
     "c209:effondrement:browser": "node scripts/refonte/c209-effondrement.mjs",

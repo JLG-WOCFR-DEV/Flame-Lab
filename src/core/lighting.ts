@@ -116,12 +116,12 @@ export class HearthLighting {
   private catch(age: number): void { this.state = 'prend'; this.age = age; this.grown = 0.02; }
 }
 
-/** The kindling on fire: a small flame at the contact that becomes the priming `source` of the recipe. */
+/** The kindling on fire: a small flame at the contact that becomes the priming `source` of the recipe. C215: it starts gently, a full jet at once blew a round bubble. */
 export function kindlingBrush(source: FlameBrush, growth: number): FlameBrush {
   if (growth >= 1) return source;
   const g = clamp01(growth), e = ease(0.2, 1, g), mix = (p: number, q: number, t: number) => p + (q - p) * t, c = LIGHTING.contact;
   const at = (end: Vec3): Vec3 => [mix(c[0], end[0], e), mix(c[1], end[1], e), mix(c[2], end[2], e)];
-  return { ...source, a: at(source.a), b: at(source.b), radius: mix(0.032, source.radius, g ** 0.8), softness: mix(0.025, source.softness, g), fuelRate: source.fuelRate * mix(1.5, 1.7, g), heat: source.heat };
+  return { ...source, a: at(source.a), b: at(source.b), radius: mix(0.032, source.radius, g ** 0.8), softness: mix(0.025, source.softness, g), fuelRate: source.fuelRate * mix(1.5, 1.7, g) * mix(0.12, 1, ease(0.02, 0.16, g)), heat: source.heat };
 }
 
 export interface MatchPose { /** Head of the match (m). */ readonly at: Vec3; /** Size of its flame, 0…1 (a little more when it flares). */ readonly flame: number; readonly visible: boolean }

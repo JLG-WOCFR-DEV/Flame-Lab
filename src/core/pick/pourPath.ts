@@ -55,7 +55,7 @@ export interface PourPlan {
   readonly blocked: boolean;
   /** Where the spout stands from the aim, seen from the camera. */
   readonly side: PourSide;
-  /** Unit direction from the spout towards the nearer side edge of the frame, rising (the drawn spout runs along it). */
+  /** Unit direction from the spout towards the nearer side edge of the frame, rising (the can is held on that side). */
   readonly edge: Vec3;
   readonly visible: boolean;
 }

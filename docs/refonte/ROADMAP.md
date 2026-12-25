@@ -20,6 +20,7 @@ Livrés et vérifiés sur le Mac M4, sans avis de l'utilisateur pour l'instant.
 
 | Lot | À regarder |
 |---|---|
+| [C215](journal/C215.md) | Allumette, petit bois, arrosoir, planches de l'Explosion, feu en grille L |
 | [C214](journal/C214.md) | L'écran dégagé : trois outils, un menu « Plus », une ligne en bas |
 | [C213](journal/C213.md) | L'allumette et la prise du feu ; **le son** |
 | [C212](journal/C212.md) | Tornade et Explosion ; **le son** |
@@ -32,21 +33,12 @@ Livrés et vérifiés sur le Mac M4, sans avis de l'utilisateur pour l'instant.
 
 ## Prochains lots, dans l'ordre
 
-### 1. C215 · Retouches qui sautent aux yeux
-
-- L'allumette paraît trop grande ; le petit bois est trop régulier.
-- Les planches de l'Explosion sont trop claires à côté de la fumée sombre.
-- L'arrosoir se réduit à une tige et un cercle : lui donner une vraie forme.
-- En grille L, le feu de l'accueil est plus terne et le bois moins brûlé qu'en M ([C204](journal/C204.md)).
-
-**Fini quand** chaque point a son avant/après, et que L est au moins aussi beau que M.
-
-### 2. C216 · Le son des gestes
+### 1. C216 · Le son des gestes
 
 Le souffle et l'eau qui coule sont muets. Leur donner un son, puis équilibrer tous les bruits entre
 eux. **Fini quand** l'utilisateur les a écoutés : un test ne peut pas le faire à sa place.
 
-### 3. C177 · Un feu qu'on laisse vivre
+### 2. C177 · Un feu qu'on laisse vivre
 
 - Une poche de sève éclate de temps en temps : claquement, éclair et étincelles au même endroit.
 - Accélérer le temps du bois sans affoler la flamme : une bûche devient braise en 20 secondes.
@@ -54,12 +46,12 @@ eux. **Fini quand** l'utilisateur les a écoutés : un test ne peut pas le faire
 
 **Fini quand** on a envie de regarder dix minutes sans rien toucher.
 
-### 4. C217 · Un lieu par grande scène
+### 3. C217 · Un lieu par grande scène
 
 Bûches, Tornade et Explosion partagent la même clairière. Donner aux deux dernières un sol dégagé et
 sombre, à elles. **Fini quand** on reconnaît la scène sans lire son nom.
 
-### 5. C218 · Les deux bouts : petite et grosse machine
+### 4. C218 · Les deux bouts : petite et grosse machine
 
 - **Basique** : des langues de feu étirées et des bûches reconnaissables au lieu de halos ronds
   (C186b–c du [plan du 20 décembre](ROADMAP_FLAME_LAB_2026_12_20.md#perf)).

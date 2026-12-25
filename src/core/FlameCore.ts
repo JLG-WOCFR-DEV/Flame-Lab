@@ -43,7 +43,7 @@ import { planBurst } from './embers/burst.ts';
 import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createGridSpec, type GridTier } from './sim/gridSpec.ts';
 import { MAX_BRUSHES, WetFuel, brushWeight, estimateBrushPower, type FlameBrush, type SteamPuff, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
-import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
+import { DEFAULT_SOLID_FUEL, onFinerCells, woodBoxOf } from './sim/solidFuel.ts';
 import { FOYER_WATER, type FoyerMode } from './foyer.ts';
 import { FoyerSession, type LogWetnessBinding, type WetnessState } from './foyerSession.ts';
 import { wetAt } from './render/woodWetnessNode.ts';
@@ -1968,7 +1968,7 @@ export class FlameCore implements FlameEngine {
     }
     this.solver.setCombustion(preset.combustion);
     this.solver.setFlow(preset.flow);
-    if (preset.solidFuel) this.solver.setSolidFuel(preset.solidFuel);
+    if (preset.solidFuel) this.solver.setSolidFuel(preset.woodCell ? onFinerCells(preset.solidFuel, grid.cellSize, preset.woodCell) : preset.solidFuel);
     this.recipeMask = prepared?.mask;
     this.solver.setSolidMask(this.recipeMask ?? rasterizeSolids(grid, [0, 0, 0], preset.solids));
     const embers = preset.embers?.rate

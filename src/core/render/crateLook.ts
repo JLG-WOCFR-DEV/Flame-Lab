@@ -69,11 +69,17 @@ export class CrateLook {
     const p = (positionLocal as Node).mul(size).div(spec.side), along = size.x.greaterThan(size.y.max(size.z)).select(vec3(1.1, 14, 14), size.y.greaterThan(size.z).select(vec3(14, 1.1, 14), vec3(14, 14, 1.1)));
     const grain = (mx_noise_float(p.mul(along).add(seed.xyz.mul(40))) as Node).mul(0.5).add(0.5);
     const fresh = mix(vec3(0.2, 0.115, 0.055), vec3(0.42, 0.27, 0.14), grain.mul(0.75).add(seed.x.mul(0.25)));
-    const black = smoothstep(-0.7, 0.9, (mx_noise_float(p.mul(1.7).add(seed.yzx.mul(30))) as Node)).mul(0.55).add(0.42).mul(this.burnt);
-    material.colorNode = mix(fresh, vec3(0.012, 0.01, 0.009), black);
+    // C215: charred through at once, under the smoke; only some splintered spots keep brown wood.
+    const bare = smoothstep(0.25, 0.75, mx_noise_float(p.mul(2.6).add(seed.yzx.mul(30))) as Node).mul(seed.z).mul(0.42);
+    const black = bare.oneMinus().mul(this.burnt).toVar();
+    const coal = mix(vec3(0.007, 0.006, 0.0055), vec3(0.026, 0.022, 0.02), grain);
+    material.colorNode = mix(fresh, mix(coal, vec3(0.1, 0.052, 0.024), bare), this.burnt);
     // Thin glowing cracks along the zero line of a noise.
     const crack = smoothstep(0.07, 0, abs(mx_noise_float(p.mul(9).add(seed.zxy.mul(20))) as Node)).mul(smoothstep(0, 0.35, mx_noise_float(p.mul(3).add(seed.xzy.mul(11))) as Node));
-    material.emissiveNode = vec3(1, 0.22, 0.03).mul(crack).mul(black).mul(this.glow).mul(1.8);
+    // The long edges keep burning in the air: the boards stay readable against the night.
+    const near = abs(positionLocal as Node).sub(0.5).abs().mul(size).toVar(), two = near.x.add(near.y).min(near.y.add(near.z)).min(near.x.add(near.z));
+    const rim = smoothstep(0.016, 0.002, two.add((mx_noise_float(p.mul(16).add(seed.xyz.mul(9))) as Node).mul(0.012).add(0.004)));
+    material.emissiveNode = mix(vec3(1, 0.09, 0.012), vec3(1, 0.24, 0.035), this.glow).mul(crack.mul(1.3).add(rim.mul(1.1))).mul(black).mul(this.glow);
     this.mesh = new THREE.InstancedMesh(geometry, material, count);
     this.mesh.name = 'core/caisse'; this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
@@ -86,8 +92,8 @@ export class CrateLook {
     if (time === this.drawn) return;
     const still = this.drawn > 4 && time > this.drawn;
     this.drawn = time;
-    this.burnt.value = time < 0 ? 0 : Math.min(1, time / 0.25);
-    this.glow.value = time < 0 ? 0 : Math.exp(-time / 5);
+    this.burnt.value = time < 0 ? 0 : Math.min(1, time / 0.14);
+    this.glow.value = time < 0 ? 0 : Math.exp(-time / 3.2);
     if (still) return;
     this.boards.forEach((board, k) => {
       const pose = boardPose(board, k, this.side, seed, time);

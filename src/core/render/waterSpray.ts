@@ -1,5 +1,6 @@
-import { CanvasTexture, Group, Sprite, SpriteMaterial, CylinderGeometry, TorusGeometry, Vector3, Mesh, MeshBasicMaterial, DoubleSide, DynamicDrawUsage, SphereGeometry, InstancedMesh, MeshPhongMaterial, Object3D } from 'three/webgpu';
+import { CanvasTexture, Group, Sprite, SpriteMaterial, Vector3, DynamicDrawUsage, SphereGeometry, InstancedMesh, MeshPhongMaterial, Object3D } from 'three/webgpu';
 import { STEAM_LIFETIME, type SteamPuff, type FlameBrush } from '../sim/emitters.ts';
+import { wateringCan } from './wateringCan.ts';
 import { laneAt, type PourLanes, type PourPlan } from '../pick/pourPath.ts';
 
 const count = 200;
@@ -25,56 +26,8 @@ export function fillWaterSpray(vertices: Float32Array, brush: FlameBrush, height
 }
 export const waterSprayVertices = () => new Float32Array(count * 6);
 
-function wateringCan() {
-  const group = new Group();
-  const enamel = new MeshPhongMaterial({color:0x497b74,emissive:0x36564e,shininess:48,side:DoubleSide});
-  const brass = new MeshPhongMaterial({color:0xbd9666,emissive:0x766045,shininess:70});
-  const inside = new MeshBasicMaterial({color:0x263d39});
-  const part = (geometry: CylinderGeometry | TorusGeometry, material: MeshPhongMaterial | MeshBasicMaterial,
-    x:number,y:number,rotation=0) => {
-    const mesh = new Mesh(geometry,material);
-    mesh.position.set(x,y,0); mesh.rotation.z=rotation; group.add(mesh); return mesh;
-  };
-  // Rose at the origin. The neck rises from the bottom of the enamel body.
-  part(new CylinderGeometry(0.074,0.084,0.127,28),enamel,-0.205,0.02,0.19);
-  part(new CylinderGeometry(0.062,0.062,0.003,28),inside,-0.217,0.084,0.19);
-  part(new CylinderGeometry(0.085,0.085,0.005,28),enamel,-0.193,-0.040,0.19);
-  part(new CylinderGeometry(0.075,0.075,0.004,28),enamel,-0.217,0.083,0.19);
-  const handle = part(new TorusGeometry(0.059,0.008,8,32),enamel,-0.28,0.038);
-  handle.scale.set(0.75,1.13,1);
-  const neck = part(new CylinderGeometry(0.010,0.017,0.162,16),enamel,-0.076,0.005);
-  neck.quaternion.setFromUnitVectors(new Vector3(0,1,0),new Vector3(1,0.35,0).normalize());
-  part(new CylinderGeometry(0.011,0.030,0.030,20),brass,-0.003,0.018,-0.24);
-  part(new CylinderGeometry(0.029,0.029,0.003,20),inside,0,0.002,-0.24);
-  for(let n=0;n<15;n++) {
-    const radius=0.024*Math.sqrt((n+0.5)/15);
-    const hole=part(new CylinderGeometry(0.002,0.002,0.002,6),brass,Math.cos(n*2.4)*radius,-0.001);
-    hole.position.z=Math.sin(n*2.4)*radius;
-  }
-  return {group,dispose() {
-    for (const m of group.children) (m as Mesh).geometry.dispose();
-    enamel.dispose(); brass.dispose(); inside.dispose();
-  }};
-}
-
-/**
- * C170.3: the spout entering from the side of the frame, kept after the A/B
- * (the water alone was set aside on 16 December 2026), in metres (not scaled by the domain). Tip at
- * the origin, the tube running back along +X, rose facing -X.
- */
-function spoutTube() {
-  const group = new Group();
-  const enamel = new MeshPhongMaterial({color:0x497b74,emissive:0x36564e,shininess:48});
-  const brass = new MeshPhongMaterial({color:0xbd9666,emissive:0x766045,shininess:70});
-  // Long enough to leave the frame in the widest framings of the studio.
-  const tube = new Mesh(new CylinderGeometry(0.010,0.016,4,16),enamel);
-  tube.rotation.z = Math.PI/2; tube.position.x = 2 + 0.012; group.add(tube);
-  const rose = new Mesh(new CylinderGeometry(0.026,0.014,0.024,24),brass);
-  rose.rotation.z = Math.PI/2; group.add(rose);
-  return {group,dispose() {
-    tube.geometry.dispose(); rose.geometry.dispose(); enamel.dispose(); brass.dispose();
-  }};
-}
+/** C215: how far the can leans while it pours beside the aim (rad), the back of its body up. */
+const POUR_LEAN = 0.42;
 
 export function createWaterSpray() {
   const mesh = new InstancedMesh(new SphereGeometry(1,5,3),new MeshPhongMaterial({
@@ -83,21 +36,18 @@ export function createWaterSpray() {
   const can = wateringCan();
   const pivot = new Group();
   pivot.add(can.group); mesh.add(pivot);
-  const spout = spoutTube();
-  mesh.add(spout.group);
-  const back = new Vector3(), xAxis = new Vector3(1,0,0);
   mesh.name='Arrosoir'; mesh.frustumCulled=false;
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);
   const positions=waterSprayVertices(), drop=new Object3D(), direction=new Vector3();
-  mesh.addEventListener('dispose',()=>{can.dispose(); spout.dispose(); mesh.geometry.dispose(); mesh.material.dispose();});
+  mesh.addEventListener('dispose',()=>{can.dispose(); mesh.geometry.dispose(); mesh.material.dispose();});
   return {mesh,
   /** C170.3: drops along the planned lanes, each cut at its own first contact. */
   updatePour(plan: PourPlan, lanes: PourLanes, time: number) {
-    pivot.visible = false;
-    spout.group.visible = true;
-    spout.group.position.set(...plan.spout);
-    back.set(...plan.edge);
-    spout.group.quaternion.setFromUnitVectors(xAxis,back);
+    // C215: the can itself (a 4 m tube before), held on the side the water comes from, at its real size.
+    pivot.position.set(...plan.spout);
+    pivot.scale.setScalar(1);
+    pivot.rotation.y = Math.atan2(plan.edge[2],-plan.edge[0]);
+    can.group.rotation.z = -POUR_LEAN;
     const perLane = Math.floor(count/lanes.ends.length);
     for(let i=0;i<count;i++){
       const lane = Math.min(lanes.ends.length-1,Math.floor(i/perLane)), k = i%perLane;
@@ -114,8 +64,6 @@ export function createWaterSpray() {
     mesh.instanceMatrix.needsUpdate=true;
   },
   update(brush: FlameBrush,h:number,time:number) {
-    pivot.visible = true;
-    spout.group.visible = false;
     pivot.position.set(brush.a[0],brush.a[1]+h*SPRAY_ROSE_HEIGHT,brush.a[2]);
     pivot.scale.setScalar(h);
     pivot.rotation.y=Math.atan2(-brush.direction[0],-brush.direction[2]);

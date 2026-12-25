@@ -208,6 +208,17 @@ export function pyrolyseWood(
   };
 }
 
+/**
+ * C215: `params` tuned on cells of `tuned` metres, read on finer cells `h`. The wood gives its gas in one layer of
+ * cells: half the thickness, half the gas, and a duller fire that burns its logs less. The yield makes up for the
+ * thickness; the thinner layer also heats a little faster. Coarser cells keep the settings as they are.
+ */
+export function onFinerCells(params: Partial<SolidFuelParams>, h: number, tuned: number): Partial<SolidFuelParams> {
+  const ratio = Math.min(2, tuned / h);
+  if (!(ratio > 1 + 1e-6)) return params;
+  return { ...params, fuelYield: (params.fuelYield ?? DEFAULT_SOLID_FUEL.fuelYield) * ratio, heatUpRate: (params.heatUpRate ?? DEFAULT_SOLID_FUEL.heatUpRate) * Math.sqrt(ratio) };
+}
+
 /** Fuel added to a fluid cell and its ember heat floor, from Σe of its wood neighbours. */
 export function woodInjection(emissionSum: number, params: SolidFuelParams, dt: number): { fuel: number; emberHeat: number } {
   return {

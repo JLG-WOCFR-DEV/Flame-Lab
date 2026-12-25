@@ -70,11 +70,11 @@ const drawn = (page) => page.evaluate(() => {
   return {
     sprayVisible: Boolean(spray?.visible),
     canVisible: Boolean(spray?.children[0]?.visible),
-    spoutVisible: Boolean(spray?.children[1]?.visible),
+    canAt: spray?.children[0]?.position.toArray() ?? null, canScale: spray?.children[0]?.scale.x ?? null,
     sent,
     plan: pour && { impact: pour.plan.impact.point, blocked: pour.plan.blocked, side: pour.plan.side, spout: pour.plan.spout,
       spoutNdc: ndc(pour.plan.spout), impactNdc: ndc(pour.plan.impact.point),
-      tubeEndNdc: ndc(pour.plan.spout.map((v, i) => v + pour.plan.edge[i] * 4)), lanes: pour.lanes.ends.length,
+      lanes: pour.lanes.ends.length,
       lanesEnded: [...pour.lanes.ends].filter((e) => e < pour.plan.flight * 1.8 - 1e-6).length },
     plans: core.pourPlans.length,
     active: window.__C1703_INPUTS__.at(-1)?.active ?? null,
@@ -147,13 +147,12 @@ for (const style of ['bec']) {
   assert.ok(held.sprayVisible && held.plan && held.sent, `${style} : versement dessiné`);
   assert.deepEqual(held.plan.impact, held.sent, `${style} : l’arc dessiné finit au point reçu par le cœur`);
   assert.equal(held.plan.blocked, false);
-  assert.equal(held.canVisible, false, `${style} : pas d’arrosoir au-dessus du point`);
-  assert.equal(held.spoutVisible, true, `${style} : bec`);
+  // C215: the can itself, at its real size, its rose where the arc starts (a 4 m tube before).
+  assert.equal(held.canVisible, true, `${style} : arrosoir`);
+  assert.deepEqual(held.canAt, held.plan.spout, `${style} : la pomme au départ de l’arc`); assert.equal(held.canScale, 1);
   const [x, y, z] = held.plan.spoutNdc, [tx, ty] = held.plan.impactNdc;
   assert.ok(Math.abs(x) <= 0.9 && Math.abs(y) <= 0.9 && z > -1 && z < 1, `${style} : départ à l’écran`);
   assert.ok(Math.hypot(x - tx, y - ty) >= 0.08, `${style} : départ hors du point visé`);
-  const [ex, ey] = held.plan.tubeEndNdc;
-  assert.ok(Math.abs(ex) > 1 || Math.abs(ey) > 1, 'bec : le tube entre par un bord du cadre');
   assert.ok(held.plan.lanesEnded > held.plan.lanes * 0.8, `${style} : couloirs arrêtés au contact`);
   assert.ok(releaseFrames >= 0 && blur.active === false && blur.frames >= 0, `${style} : arrêt au relâchement et à la perte de focus`);
   assert.ok(!recipeChange.sprayVisible && !recipeChange.drawnPlan && recipeChange.plans === 0, `${style} : rien d’ancien après changement de recette`);
@@ -162,6 +161,6 @@ for (const style of ['bec']) {
 }
 {
   const { held } = report.styles.arrosoir;
-  assert.ok(held.sprayVisible && held.canVisible && !held.spoutVisible && !held.plan, 'arrosoir : repli sur la pluie verticale de C170');
+  assert.ok(held.sprayVisible && held.canVisible && held.canScale !== 1 && !held.plan, 'arrosoir : repli sur la pluie verticale de C170');
 }
 console.log(`[C170.3] PASS, rapport ${join(OUT, 'report.json')}`);

@@ -143,6 +143,7 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     // born there). It bathes the logs more, so the wood takes later and slower than on the single log:
     // with its settings the three logs caught as one block in 20 s (journal C188). C210: the taller fire
     // bathes them more still, so they heat slower (0.35, 0.5 before) to keep fresh wood at the peak.
+    woodCell: 1.8 / 128,
     solidFuel: { conduction: 3e-5, heatUpRate: 0.35, ignitionHeat: 0.75, pyrolysisRate: 0.006, fuelYield: 2100, charCooling: 0.05, bellowsBoost: 1.4, bellowsMinTheta: 0.28, bellowsPyrolysisGain: 0.8, vapourSpread: 0.022, vapourFlicker: 0.6 },
   };
 }

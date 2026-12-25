@@ -20,6 +20,7 @@ Livrés et vérifiés sur le Mac M4, sans avis de l'utilisateur pour l'instant. 
 
 | Lot | À regarder |
 |---|---|
+| [C218](journal/C218.md) | Le mode Basique : langues de feu, bûches, bougie, cabane |
 | [C217](journal/C217.md) | La plaine de la Tornade, la carrière de l'Explosion |
 | [C177](journal/C177.md) | Le mode cheminée, dix minutes ; la sève qui éclate ; le bois accéléré |
 | [C213](journal/C213.md) | L'allumette et la prise du feu ; **le son** |
@@ -33,13 +34,16 @@ Livrés et vérifiés sur le Mac M4, sans avis de l'utilisateur pour l'instant. 
 
 ## Prochains lots, dans l'ordre
 
-### 1. C218 · Les deux bouts : petite et grosse machine
+### 1. L'avis de l'utilisateur
 
-- **Basique** : des langues de feu étirées et des bûches reconnaissables au lieu de halos ronds
-  (C186b–c du [plan du 20 décembre](ROADMAP_FLAME_LAB_2026_12_20.md#perf)).
-- **Détaillé et Ultra** : essai sur la RTX 4080, avec une fumée sculptée moins coûteuse (C189, même plan).
+Trois lots d'image et de son attendent (C177, C217, C218) : la règle 3 s'applique. Ses remarques passent devant la suite.
 
-**Fini quand** Basique donne envie de jouer, et qu'Ultra montre un détail qu'on ne voit pas en M.
+### 2. C218, seconde moitié · Ultra sur la grosse machine
+
+- **Détaillé et Ultra** : essai sur la RTX 4080, avec une fumée sculptée moins coûteuse
+  (C189 du [plan du 20 décembre](ROADMAP_FLAME_LAB_2026_12_20.md#perf)).
+
+**Fini quand** Ultra montre un détail qu'on ne voit pas en M. Basique est livré ([C218](journal/C218.md)).
 
 ### Au passage
 

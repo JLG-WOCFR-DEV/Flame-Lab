@@ -9,6 +9,8 @@ import { windAtTime, type WindGust } from '../sim/windGust.ts';
  */
 import { coalLayout } from '../render/coalBed.ts';
 import { steamImage, steamPose, drawWateringCan, fillWaterSpray, waterSprayVertices } from '../render/waterSpray.ts';
+import { FIELD_BUDGETS, FlameField } from './flameField.ts';
+import { PropPainter } from './PropPainter.ts';
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, blackbodyChromaticityRec709 } from '../../shared/blackbody.ts';
@@ -37,6 +39,8 @@ const MAX_PUFFS = 280;
 const MAX_EMBERS = 96;
 const IDLE_POINT: Vec3 = [0, 0, 0];
 const IDLE_FORWARD: Vec3 = [0, 0, -1];
+/** Ember colours by remaining life, dying red to fresh yellow. */
+const EMBER_COLOURS = Array.from({ length: 8 }, (_, i) => `rgba(255,${100 + i * 16},${30 + i * 8},${(0.25 + i * 0.09).toFixed(2)})`);
 const NO_BRUSHES: readonly FlameBrush[] = [];
 
 type MutableVec3 = [number, number, number];
@@ -80,14 +84,16 @@ export interface ApproxFrameProfile {
   readonly frames: number;
   readonly updateMs: number;
   readonly projectionMs: number;
-  readonly sortMs: number;
-  readonly gradientMs: number;
-  readonly fillMs: number;
+  readonly solidsMs: number;
+  readonly tonguesMs: number;
+  readonly shadeMs: number;
+  readonly embersMs: number;
   readonly totalDrawMs: number;
   readonly unaccountedMs: number;
   readonly activePuffs: number;
   readonly activeEmbers: number;
-  readonly gradientsCreated: number;
+  /** C218: size of the fire’s grid, 0 = finest. */
+  readonly fieldLevel: number;
 }
 
 export class ApproxFlameEngine implements FlameEngine {
@@ -136,13 +142,13 @@ export class ApproxFlameEngine implements FlameEngine {
   private profUpdateSteps = 0;
   private profUpdateMs = 0;
   private profProjectionMs = 0;
-  private profSortMs = 0;
-  private profGradientMs = 0;
-  private profFillMs = 0;
+  private profSolidsMs = 0;
+  private profTonguesMs = 0;
+  private profShadeMs = 0;
+  private profEmbersMs = 0;
   private profTotalDrawMs = 0;
   private profActivePuffs = 0;
   private profActiveEmbers = 0;
-  private profGradients = 0;
 
   // Pre-allocated puff pool (struct-of-arrays, zero allocations in step/draw).
   private readonly puffActive = new Uint8Array(MAX_PUFFS);
@@ -172,7 +178,7 @@ export class ApproxFlameEngine implements FlameEngine {
   private readonly emberMaxAge = new Float32Array(MAX_EMBERS);
   private emberCursor = 0;
 
-  // Pre-allocated draw sort buffers.
+  // Pre-allocated draw list.
   private readonly sortIndices = new Int32Array(MAX_PUFFS);
   private readonly sortDepths = new Float32Array(MAX_PUFFS);
   private readonly projVec = new THREE.Vector3();
@@ -214,6 +220,20 @@ export class ApproxFlameEngine implements FlameEngine {
   private playback: SimulationPlayback | null = null;
   private steamImage?: HTMLCanvasElement;
   private readonly sprayPositions = waterSprayVertices();
+  // C218: the drawing. Mean flow and centre of the fire feed the noise and the light; they never touch a puff.
+  private field: FlameField | null = null;
+  private fieldCanvas: HTMLCanvasElement | null = null;
+  private fieldImage: ImageData | null = null;
+  private fieldLevel = 0;
+  private slowFrames = 0;
+  private fastFrames = 0;
+  private pixelRatio = 1;
+  private painter: PropPainter | null = null;
+  private readonly flowDir: MutableVec3 = [0, 1, 0];
+  private flowRun = 0;
+  private readonly fireCentre: MutableVec3 = [0, 0, 0];
+  private firePower = 0;
+  private readonly fieldLook = { grain: 1, fold: 0, gaps: 0, dirX: 0, dirY: -1, drift: 0, originX: 0, originY: 0, smoke: 60, warmth: 40 };
   private toolInput: ToolAim | null = null;
 
   static async create(options: FlameCoreOptions): Promise<ApproxFlameEngine> {
@@ -474,6 +494,7 @@ export class ApproxFlameEngine implements FlameEngine {
     this.wetFuel = undefined;
     this.coals = preset.id === 'brasier' ? coalLayout(preset.brushes[0]) : [];
     this.preset = preset;
+    this.painter = null;
     this.grid = createGridSpec(this.tier, preset.worldHeight * (this.domainScale ?? 1), preset.aspect, this.domainSteps);
     const [wx, wy, wz] = this.grid.worldSize;
     this.boundsMin.set(-wx / 2, 0, -wz / 2);
@@ -538,6 +559,9 @@ export class ApproxFlameEngine implements FlameEngine {
   }
 
   private clearParticles(): void {
+    this.flowDir[0] = 0; this.flowDir[1] = 1; this.flowDir[2] = 0;
+    this.fireCentre[0] = 0; this.fireCentre[1] = 0; this.fireCentre[2] = 0;
+    this.flowRun = 0; this.firePower = 0;
     this.puffActive.fill(0);
     this.emberActive.fill(0);
     this.puffCursor = 0;
@@ -593,6 +617,7 @@ export class ApproxFlameEngine implements FlameEngine {
     const intervalMs = interval * 1000;
     m.frameIntervalMs = m.frameIntervalMs === 0 ? intervalMs : m.frameIntervalMs + (intervalMs - m.frameIntervalMs) * 0.08;
     m.cpuFrameMs += (cpu - m.cpuFrameMs) * 0.08;
+    this.watchCost(m.cpuFrameMs);
     m.substeps = substeps;
     m.droppedSeconds += dropped;
     m.simulationTime = this.simulationTime;
@@ -662,13 +687,13 @@ export class ApproxFlameEngine implements FlameEngine {
     this.profUpdateSteps = 0;
     this.profUpdateMs = 0;
     this.profProjectionMs = 0;
-    this.profSortMs = 0;
-    this.profGradientMs = 0;
-    this.profFillMs = 0;
+    this.profSolidsMs = 0;
+    this.profTonguesMs = 0;
+    this.profShadeMs = 0;
+    this.profEmbersMs = 0;
     this.profTotalDrawMs = 0;
     this.profActivePuffs = 0;
     this.profActiveEmbers = 0;
-    this.profGradients = 0;
   }
 
   /** C186a: snapshot averaged per-step/per-frame CPU timings and counts. */
@@ -677,24 +702,26 @@ export class ApproxFlameEngine implements FlameEngine {
     const us = this.profUpdateSteps;
     const updateMs = us > 0 ? this.profUpdateMs / us : 0;
     const projectionMs = df > 0 ? this.profProjectionMs / df : 0;
-    const sortMs = df > 0 ? this.profSortMs / df : 0;
-    const gradientMs = df > 0 ? this.profGradientMs / df : 0;
-    const fillMs = df > 0 ? this.profFillMs / df : 0;
+    const solidsMs = df > 0 ? this.profSolidsMs / df : 0;
+    const tonguesMs = df > 0 ? this.profTonguesMs / df : 0;
+    const shadeMs = df > 0 ? this.profShadeMs / df : 0;
+    const embersMs = df > 0 ? this.profEmbersMs / df : 0;
     const totalDrawMs = df > 0 ? this.profTotalDrawMs / df : 0;
-    const unaccountedMs = Math.max(0, totalDrawMs - (projectionMs + sortMs + gradientMs + fillMs));
+    const unaccountedMs = Math.max(0, totalDrawMs - (projectionMs + solidsMs + tonguesMs + shadeMs + embersMs));
     return {
       enabled: this.profiling,
       frames: df,
       updateMs,
       projectionMs,
-      sortMs,
-      gradientMs,
-      fillMs,
+      solidsMs,
+      tonguesMs,
+      shadeMs,
+      embersMs,
       totalDrawMs,
       unaccountedMs,
       activePuffs: df > 0 ? this.profActivePuffs / df : 0,
       activeEmbers: df > 0 ? this.profActiveEmbers / df : 0,
-      gradientsCreated: df > 0 ? this.profGradients / df : 0,
+      fieldLevel: this.fieldLevel,
     };
   }
 
@@ -788,6 +815,8 @@ export class ApproxFlameEngine implements FlameEngine {
       this.puffRadius[i] += hScale * 0.055 * dt;
     }
 
+    this.readFlow(dt);
+
     // 3. Integrate rising glowing embers.
     for (let i = 0; i < MAX_EMBERS; i += 1) {
       if (!this.emberActive[i]) continue;
@@ -808,6 +837,27 @@ export class ApproxFlameEngine implements FlameEngine {
       this.profUpdateMs += performance.now() - profT0;
       this.profUpdateSteps += 1;
     }
+  }
+
+  /** C218: mean course and centre of the hot gas, smoothed over a third of a second. Reads the puffs only. */
+  private readFlow(dt: number): void {
+    let sum = 0, vx = 0, vy = 0, vz = 0, x = 0, y = 0, z = 0;
+    for (let i = 0; i < MAX_PUFFS; i += 1) {
+      if (!this.puffActive[i]) continue;
+      const heat = this.puffHeat[i];
+      sum += heat;
+      vx += this.puffVx[i] * heat; vy += this.puffVy[i] * heat; vz += this.puffVz[i] * heat;
+      x += this.puffX[i] * heat; y += this.puffY[i] * heat; z += this.puffZ[i] * heat;
+    }
+    const ease = 1 - Math.exp(-3 * dt), power = Math.min(1, sum / 60);
+    this.firePower += (power - this.firePower) * ease;
+    if (sum <= 0) return;
+    const speed = Math.max(1e-6, Math.hypot(vx, vy, vz)), dir = this.flowDir, centre = this.fireCentre;
+    // The pattern slides a little slower than the gas: folds stay readable.
+    this.flowRun += speed / sum * 0.8 * dt;
+    dir[0] += (vx / speed - dir[0]) * ease; dir[1] += (vy / speed - dir[1]) * ease; dir[2] += (vz / speed - dir[2]) * ease;
+    const jump = this.simulationTime < 0.05 ? 1 : ease;
+    centre[0] += (x / sum - centre[0]) * jump; centre[1] += (y / sum - centre[1]) * jump; centre[2] += (z / sum - centre[2]) * jump;
   }
 
   private spawnPuff(brush: FlameBrush, hScale: number): void {
@@ -865,6 +915,28 @@ export class ApproxFlameEngine implements FlameEngine {
     this.emberMaxAge[slot] = 0.9 + this.rand() * 1.5;
   }
 
+  /** C218: a weak machine gets a coarser fire, not a slower one. `ms` is the smoothed time of a frame. Two thresholds far apart: it never flutters. */
+  private watchCost(ms: number): void {
+    this.slowFrames = ms > 11 ? this.slowFrames + 1 : 0;
+    this.fastFrames = ms < 4 ? this.fastFrames + 1 : 0;
+    const level = this.slowFrames > 90 ? this.fieldLevel + 1 : this.fastFrames > 480 ? this.fieldLevel - 1 : this.fieldLevel;
+    if (level === this.fieldLevel) return;
+    this.slowFrames = 0; this.fastFrames = 0;
+    if (level < 0 || level >= FIELD_BUDGETS.length) return;
+    this.fieldLevel = level;
+    this.resize();
+  }
+
+  private openField(w: number, h: number): FlameField {
+    let field = this.field;
+    if (field && field.screenWidth === w && field.screenHeight === h) return field;
+    field = this.field = new FlameField(w, h, FIELD_BUDGETS[this.fieldLevel]);
+    const canvas = this.fieldCanvas ??= document.createElement('canvas');
+    canvas.width = field.maxWidth; canvas.height = field.maxHeight;
+    this.fieldImage = null;
+    return field;
+  }
+
   private draw(): void {
     const ctx = this.ctx;
     if (!ctx) return;
@@ -873,230 +945,139 @@ export class ApproxFlameEngine implements FlameEngine {
 
     const prof = this.profiling;
     const drawStart = prof ? performance.now() : 0;
-    let projAcc = 0, sortAcc = 0, gradAcc = 0, fillAcc = 0, gradCount = 0;
+    let activeEmbers = 0;
 
     this.camera.updateMatrixWorld();
     this.camera.updateProjectionMatrix();
-
-    // 1. Dark studio backdrop + warm ground glow.
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = '#0b0b0e';
-    const bgT0 = prof ? performance.now() : 0;
-    ctx.fillRect(0, 0, w, h);
-    if (prof) fillAcc += performance.now() - bgT0;
-
     const focalPx = (h * 0.5) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
     const flicker = 0.88 + 0.08 * Math.sin(this.simulationTime * 11.3) + 0.04 * Math.sin(this.simulationTime * 23.1);
 
-    // Projected floor warm glow at origin.
-    let t0 = prof ? performance.now() : 0;
-    this.projVec.set(0, 0, 0).project(this.camera);
-    if (prof) projAcc += performance.now() - t0;
-    if (this.projVec.z >= -1 && this.projVec.z <= 1) {
-      const gx = (this.projVec.x * 0.5 + 0.5) * w;
-      const gy = (0.5 - this.projVec.y * 0.5) * h;
-      const dist = Math.max(0.1, this.camera.position.length());
-      const gr = Math.min(w * 0.75, (this.preset.worldHeight * 0.75 * focalPx) / dist);
-      t0 = prof ? performance.now() : 0;
-      const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(8, gr));
-      grad.addColorStop(0, `rgba(255, 118, 38, ${(0.22 * flicker).toFixed(3)})`);
-      grad.addColorStop(0.45, `rgba(120, 48, 16, ${(0.1 * flicker).toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(11, 11, 14, 0)');
-      if (prof) { gradAcc += performance.now() - t0; gradCount += 1; }
-      t0 = prof ? performance.now() : 0;
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-      if (prof) fillAcc += performance.now() - t0;
-    }
+    // 1. Night, ground and solids, lit by the fire.
+    const painter = this.painter ??= new PropPainter(this.preset);
+    painter.paint(ctx, this.camera, w, h, focalPx, this.fireCentre, this.firePower * flicker, this.coals, this.wetFuel, this.simulationTime);
+    const solidsEnd = prof ? performance.now() : 0;
 
-    for (const [i,coal] of this.coals.entries()) {
-      const point = this.projVec.set(coal.x,coal.y,coal.z);
-      const depth = -this.projVec2.copy(point).applyMatrix4(this.camera.matrixWorldInverse).z;
-      point.project(this.camera);
-      if (depth <= 0 || Math.abs(point.z)>1) continue;
-      const x=(point.x+1)*w/2, y=(1-point.y)*h/2, radius=coal.size*focalPx/depth;
-      const heat=this.wetFuel?.heatAt(i,this.simulationTime) ?? 1;
-      ctx.fillStyle = `rgb(${Math.round(35+215*heat)},${Math.round(22+75*heat**3)},20)`;
-      ctx.beginPath(); ctx.ellipse(x,y,radius*1.3,radius*0.8,0,0,2*Math.PI); ctx.fill();
-      ctx.fillStyle = coal.ash>0.7 ? '#56514b' : '#423d39';
-      ctx.beginPath(); ctx.ellipse(x,y-radius*0.25,radius*coal.ash,radius*coal.ash*0.7,0,0,2*Math.PI); ctx.fill();
-    }
-
-    // 2. Draw recipe props (simplified 3D-projected capsules/boxes).
-    const props = this.preset.props;
-    for (let i = 0; i < props.length; i += 1) {
-      const prop = props[i];
-      const solid = prop.solid;
-      if (solid.shape === 'capsule') {
-        this.projVec.set(solid.a[0], solid.a[1], solid.a[2]);
-        this.projVec2.set(solid.b[0], solid.b[1], solid.b[2]);
-        const depth = this.camera.position.distanceTo(this.projVec.clone().lerp(this.projVec2, 0.5));
-        this.projVec.project(this.camera);
-        this.projVec2.project(this.camera);
-        if (this.projVec.z > 1 && this.projVec2.z > 1) continue;
-        const x1 = (this.projVec.x * 0.5 + 0.5) * w, y1 = (0.5 - this.projVec.y * 0.5) * h;
-        const x2 = (this.projVec2.x * 0.5 + 0.5) * w, y2 = (0.5 - this.projVec2.y * 0.5) * h;
-        ctx.strokeStyle = prop.color;
-        ctx.lineCap = 'round';
-        ctx.lineWidth = Math.max(2, (solid.radius * 2 * focalPx) / Math.max(0.05, depth));
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-      } else if (solid.shape === 'box') {
-        this.projVec.set(solid.a[0], solid.a[1], solid.a[2]);
-        const depth = Math.max(0.1, this.camera.position.distanceTo(this.projVec));
-        this.projVec.project(this.camera);
-        if (this.projVec.z < -1 || this.projVec.z > 1) continue;
-        const sx = (this.projVec.x * 0.5 + 0.5) * w;
-        const sy = (0.5 - this.projVec.y * 0.5) * h;
-        const bw = Math.max(4, (solid.b[0] * 2 * focalPx) / depth);
-        const bh = Math.max(4, (solid.b[1] * 2 * focalPx) / depth);
-        ctx.fillStyle = prop.color;
-        ctx.globalAlpha = 0.65;
-        ctx.fillRect(sx - bw * 0.5, sy - bh * 0.5, bw, bh);
-        ctx.globalAlpha = 1;
-      }
-    }
-
-    // 3. Collect and depth-sort active puffs (back-to-front).
-    t0 = prof ? performance.now() : 0;
-    let count = 0;
-    const camX = this.camera.position.x, camY = this.camera.position.y, camZ = this.camera.position.z;
+    // 2. Every puff becomes a tongue in the field.
+    const field = this.openField(w, h), rParams = this._render, floor = rParams.heatFloor;
+    const e = this.camera.matrixWorldInverse.elements, p = this.camera.projectionMatrix.elements;
+    const { sortIndices: list, sortDepths: depths } = this;
+    let count = 0, area = 0;
     for (let i = 0; i < MAX_PUFFS; i += 1) {
       if (!this.puffActive[i]) continue;
-      const dx = this.puffX[i] - camX, dy = this.puffY[i] - camY, dz = this.puffZ[i] - camZ;
-      this.sortIndices[count] = i;
-      this.sortDepths[count] = dx * dx + dy * dy + dz * dz;
-      count += 1;
+      const depth = -(e[2] * this.puffX[i] + e[6] * this.puffY[i] + e[10] * this.puffZ[i] + e[14]);
+      if (depth <= this.camera.near) continue;
+      const rad = Math.min(w * 0.3, this.puffRadius[i] * focalPx / depth);
+      list[count] = i; depths[count] = depth; count += 1;
+      const speed = Math.hypot(this.puffVx[i], this.puffVy[i], this.puffVz[i]);
+      area += rad * rad * (5 * (1 + Math.min(2.2, speed * 0.16 / this.puffRadius[i])) + (this.puffSoot[i] > 0.03 ? 6 : 0));
     }
-    // Insertion sort on <= 280 items: zero allocations, very fast.
-    for (let i = 1; i < count; i += 1) {
-      const idx = this.sortIndices[i], d = this.sortDepths[i];
-      let j = i - 1;
-      while (j >= 0 && this.sortDepths[j] < d) {
-        this.sortIndices[j + 1] = this.sortIndices[j];
-        this.sortDepths[j + 1] = this.sortDepths[j];
-        j -= 1;
-      }
-      this.sortIndices[j + 1] = idx;
-      this.sortDepths[j + 1] = d;
+    field.begin(area);
+    const projectedEnd = prof ? performance.now() : 0;
+    const candle = Boolean(this.preset.candle), bed = this.preset.brushes[0]?.shape === 'box';
+    const smokeGain = rParams.sootExtinction * (candle ? 0.004 : 0.03);
+    // A wide bed spreads the same puffs thin.
+    const fireGain = candle ? 0.2 : bed ? 0.62 : 0.2;
+    const root = this.preset.props.some((prop) => prop.emissiveHeat) ? 0.62 : candle ? 0.5 : 0.28;
+    const curl = Math.min(1, this._flow.turbulence / 5);
+    // A candle has one flame: its puffs close up on the line from the wick through the heart of the fire, wherever a breath bends it.
+    let wickX = 0, wickY = 0, lean = 0;
+    if (candle) {
+      const wick = this.preset.brushes[this.preset.brushes.length - 1].b, c = this.fireCentre;
+      this.projVec.set(wick[0], wick[1], wick[2]).project(this.camera); this.projVec2.set(c[0], c[1], c[2]).project(this.camera);
+      wickX = (this.projVec.x * 0.5 + 0.5) * w; wickY = (0.5 - this.projVec.y * 0.5) * h;
+      const rise = (this.projVec2.y - this.projVec.y) * 0.5 * h;
+      lean = rise > 1 ? (this.projVec2.x - this.projVec.x) * 0.5 * w / rise : 0;
     }
-    if (prof) sortAcc += performance.now() - t0;
-
-    const rParams = this._render;
-    // 4a. Smoke pass (source-over).
-    ctx.globalCompositeOperation = 'source-over';
     for (let k = 0; k < count; k += 1) {
-      const i = this.sortIndices[k];
-      const soot = this.puffSoot[i];
-      if (soot < 0.03) continue;
-      const depth = Math.sqrt(Math.max(1e-4, this.sortDepths[k]));
-      t0 = prof ? performance.now() : 0;
-      this.projVec.set(this.puffX[i], this.puffY[i], this.puffZ[i]).project(this.camera);
-      if (prof) projAcc += performance.now() - t0;
-      if (this.projVec.z < -1 || this.projVec.z > 1) continue;
-      const sx = (this.projVec.x * 0.5 + 0.5) * w;
-      const sy = (0.5 - this.projVec.y * 0.5) * h;
-      const rad = Math.min(w * 0.35, Math.max(3, (this.puffRadius[i] * 1.45 * focalPx) / depth));
-      const life = 1 - this.puffAge[i] / this.puffMaxAge[i];
-      const alpha = Math.min(0.45, soot * rParams.sootExtinction * 0.025 * life);
-      if (alpha < 0.01) continue;
-      const shade = Math.round(28 + rParams.smokeAlbedo * 48);
-      const warmLift = rParams.fireGlow > 0 ? Math.min(60, Math.round(rParams.fireGlow * 90 * life)) : 0;
-      t0 = prof ? performance.now() : 0;
-      const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad);
-      grad.addColorStop(0, `rgba(${Math.min(255, shade + warmLift)}, ${Math.min(255, shade + Math.round(warmLift * 0.45))}, ${shade}, ${alpha.toFixed(3)})`);
-      grad.addColorStop(1, `rgba(${shade}, ${shade}, ${shade}, 0)`);
-      if (prof) { gradAcc += performance.now() - t0; gradCount += 1; }
-      t0 = prof ? performance.now() : 0;
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(sx, sy, rad, 0, Math.PI * 2);
-      ctx.fill();
-      if (prof) fillAcc += performance.now() - t0;
+      const i = list[k], depth = depths[k], x = this.puffX[i], y = this.puffY[i], z = this.puffZ[i];
+      const cx = e[0] * x + e[4] * y + e[8] * z + e[12], cy = e[1] * x + e[5] * y + e[9] * z + e[13];
+      let sx = ((p[0] * cx - p[8] * depth) / depth * 0.5 + 0.5) * w; const sy = (0.5 - (p[5] * cy - p[9] * depth) / depth * 0.5) * h;
+      if (candle) { const line = wickX + lean * Math.max(0, wickY - sy); sx = line + (sx - line) * 0.35; }
+      const rad = Math.min(w * 0.3, Math.max(2, this.puffRadius[i] * focalPx / depth));
+      const age = this.puffAge[i], life = 1 - age / this.puffMaxAge[i], heat = this.puffHeat[i], soot = this.puffSoot[i];
+      if (soot > 0.03) {
+        const amount = Math.min(0.6, soot * smokeGain * life);
+        if (amount > 0.01) field.puff(sx, sy, Math.min(w * 0.35, rad * 1.45), amount);
+      }
+      const young = age < 0.14 ? this.puffReaction[i] * rParams.blueStrength * (1 - age / 0.14) : 0;
+      const cold = Math.min(candle ? 0.02 : 0.12, young * 0.03);
+      const over = heat - floor * 0.65;
+      const fire = over > 0 ? Math.min(1.1, Math.pow(over, 1.35) * rParams.exposure * fireGain * life) : 0;
+      if (fire < 0.01 && cold < 0.01) continue;
+      // The course of this puff on the screen: its velocity without the part along the view.
+      const vx = this.puffVx[i], vy = this.puffVy[i], vz = this.puffVz[i];
+      const ux = e[0] * vx + e[4] * vy + e[8] * vz, uy = -(e[1] * vx + e[5] * vy + e[9] * vz);
+      const speed = Math.hypot(ux, uy), stretch = Math.min(2.2, speed * 0.16 / this.puffRadius[i]);
+      const dx = speed > 1e-6 ? ux / speed : 0, dy = speed > 1e-6 ? uy / speed : -1;
+      const wide = rad * (0.42 + 0.5 * life) * (bed ? 1.3 : 1), long = rad * (1 + stretch);
+      const side = i & 1 ? 1 : -1;
+      // The puff is the foot of its tongue: nothing burns under the wood or the floor.
+      const lift = long * root;
+      field.tongue(sx + dx * lift, sy + dy * lift, dx, dy, long, wide, side * curl * (0.35 + 0.4 * (1 - life)), fire, 0);
+      // The blue cup stays at the foot.
+      if (cold > 0.01) field.tongue(sx + dx * rad * 0.3, sy + dy * rad * 0.3, dx, dy, rad * 0.8, rad * 0.75, 0, 0, cold);
     }
+    const splatEnd = prof ? performance.now() : 0;
 
-    // 4b. Additive incandescent flame + blue base pass.
+    // 3. Folds, gaps and colours, then one image on the canvas.
+    if (field.x1 > field.x0) {
+      const target = this.controls.target;
+      const reach = Math.max(0.05, this.view ? 2 : this.camera.position.distanceTo(target));
+      const grain = Math.max(field.cell * 3, this.preset.worldHeight * 0.075 * focalPx / reach);
+      const dir = this.flowDir;
+      const ux = e[0] * dir[0] + e[4] * dir[1] + e[8] * dir[2], uy = -(e[1] * dir[0] + e[5] * dir[1] + e[9] * dir[2]);
+      const speed = Math.hypot(ux, uy);
+      const calm = Math.min(1, this._flow.turbulence / 5);
+      const anchor = this.projVec.set(target.x, target.y, target.z).project(this.camera);
+      const look = this.fieldLook;
+      look.grain = grain; look.fold = grain * 0.5 * calm; look.gaps = 0.8 * calm;
+      look.dirX = speed > 1e-3 ? ux / speed : 0; look.dirY = speed > 1e-3 ? uy / speed : -1;
+      look.drift = this.flowRun * focalPx / reach;
+      look.originX = (anchor.x * 0.5 + 0.5) * w; look.originY = (0.5 - anchor.y * 0.5) * h;
+      look.smoke = 26 + rParams.smokeAlbedo * 60; look.warmth = 40 + Math.min(80, rParams.fireGlow * 160);
+      field.shade(rParams, rParams.blueColor, look);
+      const screen = this.fieldCanvas!.getContext('2d')!;
+      // The buffer is as wide as the frame under way; a new view on it only when the grid changes size.
+      let image = this.fieldImage;
+      if (!image || image.width !== field.width || image.height !== field.height) {
+        image = this.fieldImage = new ImageData(field.pixels.subarray(0, field.width * field.height * 4), field.width, field.height);
+      }
+      const { x0, y0 } = field, bw = field.x1 - x0, bh = field.y1 - y0;
+      screen.clearRect(0, 0, this.fieldCanvas!.width, this.fieldCanvas!.height);
+      screen.putImageData(image, 0, 0, x0, y0, bw, bh);
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(this.fieldCanvas!, 0, 0, field.width, field.height, 0, 0, field.width * field.cell, field.height * field.cell);
+    }
+    const shadeEnd = prof ? performance.now() : 0;
+
+    // 4. Embers: short streaks along their flight.
     ctx.globalCompositeOperation = 'lighter';
-    for (let k = 0; k < count; k += 1) {
-      const i = this.sortIndices[k];
-      const heat = this.puffHeat[i];
-      if (heat <= rParams.heatFloor * 0.7 && this.puffReaction[i] < 0.08) continue;
-      const depth = Math.sqrt(Math.max(1e-4, this.sortDepths[k]));
-      t0 = prof ? performance.now() : 0;
-      this.projVec.set(this.puffX[i], this.puffY[i], this.puffZ[i]).project(this.camera);
-      if (prof) projAcc += performance.now() - t0;
-      if (this.projVec.z < -1 || this.projVec.z > 1) continue;
-      const sx = (this.projVec.x * 0.5 + 0.5) * w;
-      const sy = (0.5 - this.projVec.y * 0.5) * h;
-      const rad = Math.min(w * 0.3, Math.max(2.5, (this.puffRadius[i] * focalPx) / depth));
-      const life = 1 - this.puffAge[i] / this.puffMaxAge[i];
-
-      if (heat > rParams.heatFloor * 0.7) {
-        const [cr, cg, cb] = approxFlameRgb(heat, rParams);
-        const alpha = Math.min(0.85, Math.pow(Math.max(0, heat - rParams.heatFloor * 0.65), 1.35) * rParams.exposure * 0.14 * life);
-        if (alpha >= 0.01) {
-          t0 = prof ? performance.now() : 0;
-          const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad);
-          grad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${alpha.toFixed(3)})`);
-          grad.addColorStop(0.5, `rgba(${cr}, ${Math.round(cg * 0.65)}, ${Math.round(cb * 0.3)}, ${(alpha * 0.42).toFixed(3)})`);
-          grad.addColorStop(1, `rgba(${cr}, 0, 0, 0)`);
-          if (prof) { gradAcc += performance.now() - t0; gradCount += 1; }
-          t0 = prof ? performance.now() : 0;
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(sx, sy, rad, 0, Math.PI * 2);
-          ctx.fill();
-          if (prof) fillAcc += performance.now() - t0;
-        }
-      }
-      const blue = this.puffReaction[i] * rParams.blueStrength;
-      if (blue > 0.05 && this.puffAge[i] < 0.14) {
-        const bAlpha = Math.min(0.45, blue * 0.08 * (1 - this.puffAge[i] / 0.14));
-        const bRad = rad * 0.7;
-        t0 = prof ? performance.now() : 0;
-        const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, bRad);
-        grad.addColorStop(0, `rgba(60, 130, 255, ${bAlpha.toFixed(3)})`);
-        grad.addColorStop(1, 'rgba(30, 80, 255, 0)');
-        if (prof) { gradAcc += performance.now() - t0; gradCount += 1; }
-        t0 = prof ? performance.now() : 0;
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(sx, sy, bRad, 0, Math.PI * 2);
-        ctx.fill();
-        if (prof) fillAcc += performance.now() - t0;
-      }
-    }
-
-    // 5. Additive glowing embers.
-    let activeEmbers = 0;
+    ctx.lineCap = 'round';
     for (let i = 0; i < MAX_EMBERS; i += 1) {
       if (!this.emberActive[i]) continue;
       activeEmbers += 1;
-      t0 = prof ? performance.now() : 0;
-      this.projVec.set(this.emberX[i], this.emberY[i], this.emberZ[i]).project(this.camera);
-      if (prof) projAcc += performance.now() - t0;
-      if (this.projVec.z < -1 || this.projVec.z > 1) continue;
-      const sx = (this.projVec.x * 0.5 + 0.5) * w;
-      const sy = (0.5 - this.projVec.y * 0.5) * h;
+      const x = this.emberX[i], y = this.emberY[i], z = this.emberZ[i];
+      const head = this.projVec.set(x, y, z).project(this.camera);
+      const tail = this.projVec2.set(x - this.emberVx[i] * 0.013, y - this.emberVy[i] * 0.013, z - this.emberVz[i] * 0.013).project(this.camera);
+      if (Math.abs(head.z) > 1 || Math.abs(tail.z) > 1) continue;
       const life = 1 - this.emberAge[i] / this.emberMaxAge[i];
-      t0 = prof ? performance.now() : 0;
-      ctx.fillStyle = `rgba(255, ${Math.round(110 + life * 110)}, 40, ${(life * 0.85).toFixed(3)})`;
+      ctx.strokeStyle = EMBER_COLOURS[Math.min(EMBER_COLOURS.length - 1, Math.floor(life * EMBER_COLOURS.length))];
+      ctx.lineWidth = (0.7 + life * 0.9) * this.pixelRatio;
       ctx.beginPath();
-      ctx.arc(sx, sy, 1.4 + life * 1.2, 0, Math.PI * 2);
-      ctx.fill();
-      if (prof) fillAcc += performance.now() - t0;
+      ctx.moveTo((tail.x + 1) * w / 2, (1 - tail.y) * h / 2);
+      ctx.lineTo((head.x + 1) * w / 2, (1 - head.y) * h / 2);
+      ctx.stroke();
     }
     if (prof) {
-      this.profProjectionMs += projAcc;
-      this.profSortMs += sortAcc;
-      this.profGradientMs += gradAcc;
-      this.profFillMs += fillAcc;
-      this.profTotalDrawMs += performance.now() - drawStart;
+      const end = performance.now();
+      this.profSolidsMs += solidsEnd - drawStart;
+      this.profProjectionMs += projectedEnd - solidsEnd;
+      this.profTonguesMs += splatEnd - projectedEnd;
+      this.profShadeMs += shadeEnd - splatEnd;
+      this.profEmbersMs += end - shadeEnd;
+      this.profTotalDrawMs += end - drawStart;
       this.profActivePuffs += count;
       this.profActiveEmbers += activeEmbers;
-      this.profGradients += gradCount;
       this.profDrawFrames += 1;
     }
     ctx.globalCompositeOperation = 'source-over';
@@ -1116,7 +1097,7 @@ export class ApproxFlameEngine implements FlameEngine {
     if (water) {
       fillWaterSpray(this.sprayPositions, water, this.preset.worldHeight, this.simulationTime);
       ctx.strokeStyle = 'rgba(198,222,233,0.48)';
-      ctx.lineWidth = 1;
+      ctx.lineWidth = this.pixelRatio;
       ctx.beginPath();
       for (let i = 0; i < this.sprayPositions.length; i += 6) {
         const a = this.projVec.fromArray(this.sprayPositions, i).project(this.camera);
@@ -1137,8 +1118,10 @@ export class ApproxFlameEngine implements FlameEngine {
   private resize(): void {
     const width = Math.max(1, this.canvas.clientWidth || this.canvas.width || 1);
     const height = Math.max(1, this.canvas.clientHeight || this.canvas.height || 1);
-    this.canvas.width = width;
-    this.canvas.height = height;
+    // C218: sharp solids on a dense screen; a struggling machine goes back to one pixel per point.
+    this.pixelRatio = this.fieldLevel > 0 || !this.canvas.clientWidth ? 1 : Math.min(1.5, Math.max(1, globalThis.devicePixelRatio || 1));
+    this.canvas.width = Math.round(width * this.pixelRatio);
+    this.canvas.height = Math.round(height * this.pixelRatio);
     this.camera.aspect = width / height;
     this.applyFraming();
   }

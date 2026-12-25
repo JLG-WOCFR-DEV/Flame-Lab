@@ -39,9 +39,10 @@ function dominantCost(profile) {
   const parts = [
     ['updateMs', profile.updateMs],
     ['projectionMs', profile.projectionMs],
-    ['sortMs', profile.sortMs],
-    ['gradientMs', profile.gradientMs],
-    ['fillMs', profile.fillMs],
+    ['solidsMs', profile.solidsMs],
+    ['tonguesMs', profile.tonguesMs],
+    ['shadeMs', profile.shadeMs],
+    ['embersMs', profile.embersMs],
   ];
   const total = profile.totalDrawMs + profile.updateMs;
   if (!(total > 0)) return 'indéterminé';
@@ -89,7 +90,7 @@ async function measureCase(viewport, preset, mode) {
   const dom = dominantCost(profile);
   const entry = { viewport: viewport.label, preset, mode, dominant: dom, profile };
   report.runs.push(entry);
-  console.log(`[C186a] ${viewport.label} ${preset}/${mode}: draw=${profile.totalDrawMs.toFixed(3)}ms upd=${profile.updateMs.toFixed(3)}ms grad=${profile.gradientMs.toFixed(3)}ms fill=${profile.fillMs.toFixed(3)}ms proj=${profile.projectionMs.toFixed(3)}ms sort=${profile.sortMs.toFixed(3)}ms puffs=${profile.activePuffs.toFixed(0)} grads=${profile.gradientsCreated.toFixed(0)} dom=${dom}`);
+  console.log(`[C186a] ${viewport.label} ${preset}/${mode}: draw=${profile.totalDrawMs.toFixed(3)}ms upd=${profile.updateMs.toFixed(3)}ms solids=${profile.solidsMs.toFixed(3)}ms tongues=${profile.tonguesMs.toFixed(3)}ms shade=${profile.shadeMs.toFixed(3)}ms embers=${profile.embersMs.toFixed(3)}ms proj=${profile.projectionMs.toFixed(3)}ms puffs=${profile.activePuffs.toFixed(0)} niveau=${profile.fieldLevel} dom=${dom}`);
   return shot;
 }
 

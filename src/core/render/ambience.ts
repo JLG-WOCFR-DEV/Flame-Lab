@@ -1,6 +1,6 @@
 /**
- * Ambiences around the fire (visual only): five « écrins » (studio, night
- * clearing, misty moonlight, dark forge, wet ground) and weather (rain, snow) animated on the
+ * Ambiences around the fire (visual only): seven « écrins » (studio, night
+ * clearing, storm plain, quarry, misty moonlight, dark forge, wet ground) and weather (rain, snow) animated on the
  * GPU from a per-drop id and the time uniform: no CPU work per frame beyond
  * a few uniforms. Drops lean with the solver wind (CPU value, no readback),
  * take the fire's colour near it and vanish in the hot column above it. The
@@ -13,16 +13,19 @@ import {
   positionGeometry, positionWorld, sin, smoothstep, uniform, vec2, vec3,
 } from 'three/tsl';
 import { buildClearing, NIGHT_HAZE } from './nightClearing.ts';
+import { DUSK_HAZE, STORM_HAZE, buildPlain, buildQuarry } from './openGrounds.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TSL node typing, as in the other render files.
 type Node = any;
 
-export type AmbienceId = 'studio' | 'clairiere' | 'lune' | 'forge' | 'mouille';
+export type AmbienceId = 'studio' | 'clairiere' | 'plaine' | 'carriere' | 'lune' | 'forge' | 'mouille';
 export type WeatherId = 'aucune' | 'pluie' | 'neige';
 
 export const AMBIENCES: readonly { id: AmbienceId; label: string; hint: string }[] = [
   { id: 'studio', label: 'Studio', hint: 'Fond neutre du studio.' },
   { id: 'clairiere', label: 'Clairière', hint: 'Herbe, sapins et étoiles, éclairés par le feu.' },
+  { id: 'plaine', label: 'Plaine', hint: 'Terre craquelée sous un ciel d’orage qui tourne.' },
+  { id: 'carriere', label: 'Carrière', hint: 'Gravier et gradins de pierre qui renvoient les éclairs.' },
   { id: 'lune', label: 'Pleine lune', hint: 'Nuit bleutée, brume et lune froide.' },
   { id: 'forge', label: 'Forge', hint: 'Dalles et murs de pierre qui captent le feu.' },
   { id: 'mouille', label: 'Sol mouillé', hint: 'Sol brillant qui renvoie la lueur.' },
@@ -35,13 +38,22 @@ export const WEATHERS: readonly { id: WeatherId; label: string }[] = [
 interface FloorLook { color: number; roughness: number; metalness: number }
 const FLOORS: Record<AmbienceId, FloorLook> = {
   studio: { color: 0x1d1a18, roughness: 0.92, metalness: 0 },
-  // The clearing has its own ground (nightClearing.ts); the studio floor is hidden.
+  // These have their own ground (PLACES); the studio floor is hidden.
   clairiere: { color: 0x1d1a18, roughness: 0.92, metalness: 0 },
+  plaine: { color: 0x1d1a18, roughness: 0.92, metalness: 0 },
+  carriere: { color: 0x1d1a18, roughness: 0.92, metalness: 0 },
   lune: { color: 0x1a1e25, roughness: 0.85, metalness: 0 },
   forge: { color: 0x231c18, roughness: 0.78, metalness: 0.05 },
   mouille: { color: 0x0b0d10, roughness: 0.1, metalness: 0.35 },
 };
-const BACKGROUNDS: Record<AmbienceId, number> = { studio: 0x0b0b0e, clairiere: 0x0b0b0e, lune: 0x0b1322, forge: 0x110b09, mouille: 0x07080a };
+const BACKGROUNDS: Record<AmbienceId, number> = { studio: 0x0b0b0e, clairiere: 0x0b0b0e, plaine: 0x0b0b0e, carriere: 0x0b0b0e, lune: 0x0b1322, forge: 0x110b09, mouille: 0x07080a };
+
+/** Places drawn whole, ground and sky: their haze, where it starts and ends (heights of the recipe), and who draws them. */
+const PLACES: Partial<Record<AmbienceId, { haze: THREE.Color; near: number; far: number; build: typeof buildClearing }>> = {
+  clairiere: { haze: NIGHT_HAZE, near: 5, far: 34, build: buildClearing },
+  plaine: { haze: STORM_HAZE, near: 6, far: 40, build: buildPlain },
+  carriere: { haze: DUSK_HAZE, near: 6, far: 44, build: buildQuarry },
+};
 
 /** Builds and swaps the décor of an ambience; owns its meshes and lights. */
 export class Ambience {
@@ -105,11 +117,12 @@ export class Ambience {
     this.puddleScale.value = h * 0.55;
     (this.scene.background as THREE.Color).setHex(BACKGROUNDS[id]);
     this.scene.fog = null;
-    this.floor.visible = id !== 'clairiere';
-    if (id === 'clairiere') {
-      (this.scene.background as THREE.Color).copy(NIGHT_HAZE);
-      this.scene.fog = new THREE.Fog(NIGHT_HAZE, h * 5, h * 34);
-      this.owned.push(...buildClearing(this.group, h, { time: this.weather.time, slant: this.weather.slant, shadow: this.floorShadow }));
+    const place = PLACES[id];
+    this.floor.visible = !place;
+    if (place) {
+      (this.scene.background as THREE.Color).copy(place.haze);
+      this.scene.fog = new THREE.Fog(place.haze, h * place.near, h * place.far);
+      this.owned.push(...place.build(this.group, h, { time: this.weather.time, slant: this.weather.slant, shadow: this.floorShadow }));
     } else if (id === 'lune') {
       this.scene.fog = new THREE.Fog(BACKGROUNDS.lune, h * 3, h * 16);
       const moon = this.mesh(new THREE.SphereGeometry(h * 0.7, 32, 16), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(1.6, 1.7, 1.9), fog: false, toneMapped: false }));

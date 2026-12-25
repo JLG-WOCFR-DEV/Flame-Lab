@@ -16,6 +16,7 @@ await mkdir(out, { recursive: true });
 const SCENES = {
   buches: { query: 'preset=bois&foyer=buches', at: 45, poses: { pres: { position: [1.21, 0.72, 1.52], target: [0, 0.45, 0], fov: 40 }, large: { position: [2.6, 0.95, 3.1], target: [0, 0.95, 0], fov: 46 } } },
   bois: { query: 'preset=bois', at: 6 }, brasier: { query: 'preset=brasier', at: 8 }, torche: { query: 'preset=torche', at: 6 }, bougie: { query: 'preset=bougie', at: 4 },
+  tornade: { query: 'preset=tornade', at: 5 }, explosion: { query: 'preset=explosion', at: 1 }, // C217: --decors clairiere,plaine,carriere
 };
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-webgpu-developer-features'] });
 const errors = [], report = { lot: 'C201', args, browser: browser.version(), scenes: {} };

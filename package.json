@@ -47,6 +47,7 @@
     "c216:ecoute:browser": "node scripts/refonte/c216-ecoute.mjs",
     "c216:gestes:browser": "node scripts/refonte/c216-gestes.mjs",
     "c177:vivre:browser": "node scripts/refonte/c177-laisser-vivre.mjs",
+    "c217:lieux:browser": "node scripts/refonte/c217-lieux.mjs",
     "c177:bois:browser": "node scripts/refonte/c177-bois.mjs",
     "c203:cabane:browser": "node scripts/refonte/c203-cabane.mjs",
     "c208:table:browser": "node scripts/refonte/c208-table.mjs",

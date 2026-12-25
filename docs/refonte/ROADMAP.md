@@ -20,6 +20,7 @@ Livrés et vérifiés sur le Mac M4, sans avis de l'utilisateur pour l'instant. 
 
 | Lot | À regarder |
 |---|---|
+| [C217](journal/C217.md) | La plaine de la Tornade, la carrière de l'Explosion |
 | [C177](journal/C177.md) | Le mode cheminée, dix minutes ; la sève qui éclate ; le bois accéléré |
 | [C213](journal/C213.md) | L'allumette et la prise du feu ; **le son** |
 | [C212](journal/C212.md) | Tornade et Explosion ; **le son** |
@@ -32,12 +33,7 @@ Livrés et vérifiés sur le Mac M4, sans avis de l'utilisateur pour l'instant. 
 
 ## Prochains lots, dans l'ordre
 
-### 1. C217 · Un lieu par grande scène
-
-Bûches, Tornade et Explosion partagent la même clairière. Donner aux deux dernières un sol dégagé et
-sombre, à elles. **Fini quand** on reconnaît la scène sans lire son nom.
-
-### 2. C218 · Les deux bouts : petite et grosse machine
+### 1. C218 · Les deux bouts : petite et grosse machine
 
 - **Basique** : des langues de feu étirées et des bûches reconnaissables au lieu de halos ronds
   (C186b–c du [plan du 20 décembre](ROADMAP_FLAME_LAB_2026_12_20.md#perf)).

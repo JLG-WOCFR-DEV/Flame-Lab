@@ -20,6 +20,7 @@ import { OPENNESS_PATHS, OPENNESS_SAMPLES, SHOULDER_KNEE, SMOKE_LOOK, TEAR_FREQU
 import { foyerPreset } from '../src/core/foyer.ts';
 import { FILM_GAIN, FLAME_SHEETS, filmFire, recipeSheets, sheetEmission, sheetMean, sheetsSuit } from '../src/core/render/flameSheets.ts';
 import { Ambience, AMBIENCES, Weather } from '../src/core/render/ambience.ts';
+import { QUARRY, blockPlaces, plainHeight, quarryGeometry } from '../src/core/render/openGrounds.ts';
 import { bladePlaces, CLEARING, firGeometry, groundHeight, treePlaces, trunkGeometry } from '../src/core/render/nightClearing.ts';
 import { DETAIL_FLOW_MAX_SPEED, DETAIL_FLOW_PERIOD, blendFlowDetail, flowDetailWithFineOctave, clampFlowVelocity, detailFlowCoordinate, detailFlowOffset, detailFlowPhases } from '../src/core/render/detailFlow.ts';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
@@ -2329,10 +2330,28 @@ test('C201: the clearing keeps the hearth flat and bare, and its trees away from
   }
 });
 
+test('C217: the plain and the quarry leave the scene and the camera free', () => {
+  for (let k = 0; k < 400; k += 1) { const a = k * 2.4, r = 2 * (k / 400); assert.ok(plainHeight(Math.cos(a) * r, Math.sin(a) * r) === 0); }
+  for (let k = 0; k < 400; k += 1) assert.ok(Math.abs(plainHeight(Math.cos(k) * k * 0.1, Math.sin(k) * k * 0.1)) < 0.2, 'no hill hides the horizon');
+  const p = quarryGeometry().getAttribute('position'), again = quarryGeometry().getAttribute('position'); assert.deepEqual(p.array, again.array); assert.ok(p.array.every(Number.isFinite));
+  let top = 0; for (let i = 0; i < p.count; i += 1) { const r = Math.hypot(p.getX(i), p.getZ(i)); if (r < 2.9) assert.equal(p.getY(i), 0, 'the floor is flat where the boards land'); if (r < 7) top = Math.max(top, p.getY(i)); if (r < 3) assert.ok(p.getY(i) < 0.15, 'no wall inside the turn of the camera'); }
+  assert.ok(top > 1.4 && top < 2.6, `${top}`);
+  // Every face of the ground looks up or inwards: none is seen from behind from the middle of the pit.
+  const n = quarryGeometry().getAttribute('normal'); let back = 0; for (let i = 0; i < p.count; i += 3) if (n.getX(i) * -p.getX(i) + n.getY(i) * (0.4 - p.getY(i)) + n.getZ(i) * -p.getZ(i) < -0.2 * Math.hypot(p.getX(i), p.getZ(i)) && Math.hypot(p.getX(i), p.getZ(i)) < 4) back += 1;
+  assert.ok(back < p.count / 3 * 0.02, `${back}`);
+  assert.equal(blockPlaces().length, QUARRY.blocks); for (const b of blockPlaces()) { const r = Math.hypot(b.x, b.z); assert.ok(Number.isFinite(b.turn) && r > 1.8 && r < QUARRY.floor - 0.4 && b.x + b.z < 1, 'behind the crate, clear of it'); }
+});
+
 test('C201: the clearing replaces the studio floor, then gives everything back', () => {
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b0b0e);
   const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 8), new THREE.MeshStandardNodeMaterial()), weather = new Weather(), ambience = new Ambience(scene, floor, weather);
   assert.ok(AMBIENCES.some((entry) => entry.id === 'clairiere')); assert.equal(AMBIENCES[0].id, 'studio', 'le fond noir reste le premier choix');
+  assert.deepEqual(AMBIENCES.map((entry) => entry.id), ['studio', 'clairiere', 'plaine', 'carriere', 'lune', 'forge', 'mouille']);
+  for (const [id, least] of [['plaine', 6], ['carriere', 8]]) { // C217: the same contract for the two open places.
+    ambience.apply(id, 4); assert.equal(floor.visible, false); assert.ok(scene.fog && scene.background.equals(scene.fog.color));
+    const kept = new Set(); let gone = 0; ambience.group.traverse((o) => { if (o.geometry) { kept.add(o.geometry); kept.add(o.material); } }); assert.ok(kept.size >= least, `${id} ${kept.size}`);
+    for (const item of kept) item.addEventListener('dispose', () => { gone += 1; }); ambience.apply('studio', 4); assert.equal(gone, kept.size, id); assert.equal(floor.visible, true);
+  }
   ambience.apply('clairiere', 1.8);
   assert.equal(floor.visible, false); assert.ok(scene.fog);
   const owned = new Set(); let released = 0;

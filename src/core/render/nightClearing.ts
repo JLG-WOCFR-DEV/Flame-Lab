@@ -25,8 +25,9 @@ export const CLEARING = {
   trees: 3.5, forest: 15, sky: 46,
 } as const;
 
-const hash = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
-const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** Fixed draw 0…1 and smooth step, shared by the drawn places (openGrounds.ts). */
+export const hash = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+export const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** Height of the ground at (x, z), all in units of h: flat around the fire, then gentle waves. */
 export function groundHeight(x: number, z: number): number {
@@ -100,6 +101,21 @@ export function trunkGeometry(seed: number): THREE.BufferGeometry {
   return geometry;
 }
 
+/** Round ground of a place, its rings closer together near the fire; `heightOf` in units of h. */
+export function ringGround(h: number, heightOf: (x: number, z: number) => number): THREE.BufferGeometry {
+  const rings = 56, sides = 72, ground = new THREE.BufferGeometry(), points: number[] = [0, 0, 0], index: number[] = [];
+  for (let i = 1; i <= rings; i += 1) for (let k = 0; k < sides; k += 1) {
+    const r = CLEARING.sky * 0.9 * (i / rings) ** 2.6, a = k / sides * 2 * Math.PI, x = Math.cos(a) * r, z = Math.sin(a) * r;
+    points.push(x * h, heightOf(x, z) * h, z * h);
+    const here = 1 + (i - 1) * sides + k, next = 1 + (i - 1) * sides + (k + 1) % sides;
+    if (i === 1) index.push(0, next, here);
+    else index.push(here - sides, next, here, here - sides, next - sides, next);
+  }
+  ground.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  ground.setIndex(index); ground.computeVertexNormals();
+  return ground;
+}
+
 export interface ClearingInputs {
   /** Seconds of the scene, and the lean of the wind (Weather). */
   readonly time: Node;
@@ -119,17 +135,7 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
   const add = <T extends THREE.Object3D>(object: T, name: string): T => { object.name = `core/clearing-${name}`; group.add(object); return object; };
   const place = positionWorld.xz.div(h) as Node;
 
-  // Ground: rings closer together near the fire.
-  const rings = 56, sides = 72, ground = own(new THREE.BufferGeometry()), points: number[] = [0, 0, 0], index: number[] = [];
-  for (let i = 1; i <= rings; i += 1) for (let k = 0; k < sides; k += 1) {
-    const r = CLEARING.sky * 0.9 * (i / rings) ** 2.6, a = k / sides * 2 * Math.PI, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    points.push(x * h, groundHeight(x, z) * h, z * h);
-    const here = 1 + (i - 1) * sides + k, next = 1 + (i - 1) * sides + (k + 1) % sides;
-    if (i === 1) index.push(0, next, here);
-    else index.push(here - sides, next, here, here - sides, next - sides, next);
-  }
-  ground.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  ground.setIndex(index); ground.computeVertexNormals();
+  const ground = own(ringGround(h, groundHeight));
   const soil = own(new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 }));
   const broad = (mx_noise_float(place.mul(1.7)) as Node).toVar(), grain = (mx_noise_float(place.mul(23)) as Node).toVar(), fine = (mx_noise_float(place.mul(71)) as Node).toVar();
   const r: Node = length(place);

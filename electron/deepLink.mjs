@@ -8,7 +8,7 @@ export const DEEP_LINK_QUERY_VALUES = Object.freeze({
   preset: Object.freeze(['bougie', 'bois', 'torche', 'brasier', 'lance', 'fumee', 'cabane', 'festival', 'couloir', 'arene', 'tornade', 'chalumeau', 'explosion']),
   tier: Object.freeze(['S', 'M', 'L', 'XL']),
   foyer: Object.freeze(['buches', 'buches-froid']),
-  decor: Object.freeze(['studio', 'clairiere', 'lune', 'forge', 'mouille']),
+  decor: Object.freeze(['studio', 'clairiere', 'plaine', 'carriere', 'lune', 'forge', 'mouille']),
   meteo: Object.freeze(['pluie', 'neige']),
   cinema: Object.freeze(['on']),
   fumee: Object.freeze(['on', 'off']),

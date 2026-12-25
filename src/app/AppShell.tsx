@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { LIGHTING } from '../core/lighting.ts';
 import { DomainGrid } from './DomainGrid.tsx';
 import { KeyboardHelp } from './KeyboardHelp.tsx';
 import { GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
@@ -78,8 +79,20 @@ export function AppShell() {
   // C176.2: a log on the burning hearth; the core ignores it while another one is falling. On a hearth
   // too cold to light it, the same button starts the fire again.
   const canAddLog = ready && Boolean(core?.logFeed) && capabilities.buches.state === 'available';
-  const relight = core?.logFeed?.lit === false;
-  const addLog = () => { if (!canAddLog) return; if (coreRef.current?.logFeed?.lit === false) coreRef.current.resetSimulation(); else coreRef.current?.addLog?.(); };
+  // C213: a hearth laid cold waits for a match; a dead one gets fresh wood, then its match.
+  const lighting = core?.hearthLighting ?? null;
+  const catching = lighting?.phase === 'allumette' || lighting?.phase === 'prend';
+  const relight = !catching && core?.logFeed?.lit === false;
+  const addLog = () => {
+    const engine = coreRef.current;
+    if (!canAddLog || !engine) return;
+    const phase = engine.hearthLighting?.phase ?? 'feu';
+    if (phase === 'froid') engine.lightHearth?.();
+    else if (phase !== 'feu') return;
+    else if (engine.logFeed?.lit !== false) engine.addLog?.();
+    else if (engine.layHearth?.()) engine.lightHearth?.(LIGHTING.look);
+    else engine.resetSimulation();
+  };
   useActionKey('b', canAddLog && shortcutsEnabled, addLog);
   // C202: the same button blows the candle out, then lights it again.
   const candle = ready ? core?.candle : null;
@@ -120,7 +133,7 @@ export function AppShell() {
   const [steps, setSteps] = useState<'attente' | 'ouvert' | 'ferme'>(() => (firstStepsSeen() ? 'ferme' : 'attente'));
   const [step, setStep] = useState<string | null>(null);
   const hearth = ready && Boolean(core?.logFeed) && core?.toolInUse !== undefined;
-  const guided = hearth && steps === 'ouvert' && !cinema && !spectacleCue && !grimoireOpen;
+  const guided = hearth && steps === 'ouvert' && (lighting?.phase ?? 'feu') === 'feu' && !cinema && !spectacleCue && !grimoireOpen;
   useEffect(() => {
     if (!hearth || steps !== 'attente') return;
     const timer = setTimeout(() => setSteps('ouvert'), FIRST_STEPS_DELAY * 1000);
@@ -221,7 +234,9 @@ export function AppShell() {
       <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} exportMount={exportMount}
         history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} capabilities={capabilities} onExportingChange={setExporting} ambienceLink={ambienceLink} />
       {presetId === 'explosion' && ready && <button type="button" className="detonate-cta" aria-keyshortcuts="X" disabled={capabilities.pyro.state === 'unavailable'} title={capabilities.pyro.reason} onClick={detonate}>Détoner <kbd>X</kbd></button>}
-      {ready && core?.logFeed && <button type="button" className="detonate-cta" data-guided={(guided && step === 'buche') || undefined} aria-keyshortcuts="B" disabled={!canAddLog} title={capabilities.buches.reason} onClick={addLog}>{relight ? 'Rallumer le feu' : 'Ajouter une bûche'} <kbd>B</kbd></button>}
+      {ready && core?.logFeed && <div className="hearth-actions"><button type="button" className="detonate-cta" data-guided={(guided && step === 'buche') || undefined} aria-keyshortcuts="B" disabled={!canAddLog} aria-disabled={catching || undefined} data-catching={catching || undefined} style={catching ? { '--caught': `${Math.round(100 * lighting!.growth)}%` } as CSSProperties : undefined} title={capabilities.buches.reason} onClick={addLog}>{catching ? 'Le feu prend…' : lighting?.phase === 'froid' ? (lighting.damp ? 'Bois mouillé, essayer' : 'Allumer le feu') : relight ? 'Rallumer le feu' : 'Ajouter une bûche'} {!catching && <kbd>B</kbd>}</button>
+        {lighting?.phase === 'feu' && !relight && <button type="button" className="lay-hearth surface" disabled={!canAddLog} aria-label="Préparer un feu à allumer" title="Préparer un feu à allumer" onClick={() => { coreRef.current?.layHearth?.(); }}><Icon name="match" size={22} /></button>}
+      </div>}
       {candle && <button type="button" className="detonate-cta" aria-keyshortcuts="B" onClick={toggleCandle}>{candle.lit ? 'Souffler la bougie' : candle.spent ? 'Nouvelle bougie' : 'Rallumer la bougie'} <kbd>B</kbd></button>}
       {ready && core?.canRescue && <RescuePanel key={`${presetId}-${tier}`} coreRef={coreRef} shortcutsEnabled={shortcutsEnabled} onStart={() => { selectTool('eau'); }} />}
       {ready && typeof core?.paperSheets === 'number' && <button type="button" className="detonate-cta" disabled={capabilities.papier.state === 'unavailable'} title={capabilities.papier.reason} onClick={() => { if (capabilities.papier.state === 'unavailable') { if (capabilities.papier.reason) setToolNotice(capabilities.papier.reason); return; } coreRef.current?.throwPaper?.(); }}>Jeter une feuille</button>}

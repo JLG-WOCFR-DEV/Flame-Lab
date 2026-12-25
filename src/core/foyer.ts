@@ -10,6 +10,7 @@
  *
  * `buches` (C171.5): the three logs of Bois, lit under their crossing, burning on
  * their own wood for about four minutes, then down to embers. `buches-chaud`: the same, preheated.
+ * `buches-froid` (C213): the same, waiting for a match (lighting.ts).
  *
  * Visual effects only: neither the burn speed nor the flame height claim a
  * physical behaviour.
@@ -18,9 +19,9 @@ import type { FlamePreset } from './presets.ts';
 import { createBrush, type Vec3 } from './sim/emitters.ts';
 import type { SolidShape } from './sim/solids.ts';
 
-export type FoyerMode = 'temoin' | 'temoin-chaud' | 'temoin-froid' | 'buches' | 'buches-chaud';
+export type FoyerMode = 'temoin' | 'temoin-chaud' | 'temoin-froid' | 'buches' | 'buches-chaud' | 'buches-froid';
 
-export const FOYER_MODES: readonly FoyerMode[] = ['temoin', 'temoin-chaud', 'temoin-froid', 'buches', 'buches-chaud'];
+export const FOYER_MODES: readonly FoyerMode[] = ['temoin', 'temoin-chaud', 'temoin-froid', 'buches', 'buches-chaud', 'buches-froid'];
 
 /**
  * C171.4: `temoin-chaud` opens on a log already burning alone: the same
@@ -87,7 +88,7 @@ const FOYER_COOLING = { linearCooling: 4, radiativeCooling: 1.4 } as const;
 /** The variant of `bois` for `mode`; any other recipe is returned unchanged. */
 export function foyerPreset(recipe: FlamePreset, mode: FoyerMode): FlamePreset {
   if (recipe.id !== 'bois' || recipe.priming || recipe.solidFuel) return recipe;
-  if (mode === 'buches' || mode === 'buches-chaud') return threeLogs(recipe, mode === 'buches-chaud');
+  if (mode === 'buches' || mode === 'buches-chaud' || mode === 'buches-froid') return threeLogs(recipe, mode === 'buches-chaud');
   const base: FlamePreset = { ...recipe, combustion: { ...recipe.combustion, ...FOYER_COOLING } };
   const drawn: SolidShape = { shape: 'capsule', ...LOG, combustible: true };
   const primed = mode !== 'temoin-froid';

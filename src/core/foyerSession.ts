@@ -6,6 +6,7 @@
 import type * as THREE from 'three';
 import { FOYER_WATER, burnLevel, foyerPreset, primingLevel, type FoyerMode } from './foyer.ts';
 import { ADDED_LOG_CURVE, LOG_LIGHTS_ABOVE, LogFeed } from './logFeed.ts';
+import { HearthLighting, kindlingBrush, kindlingTouch } from './lighting.ts';
 import type { FlamePreset } from './presets.ts';
 import { createWetnessTexture } from './render/woodWetnessNode.ts';
 import type { FlameBrush } from './sim/emitters.ts';
@@ -32,6 +33,8 @@ export class FoyerSession {
   private bellowsActivity = 0;
   /** C176.2: places of the logs added while the fire burns (none outside the three-log variants). */
   private _feed = new LogFeed(0);
+  /** C213: the match and the kindling; « feu » from the start unless the hearth was laid cold. */
+  readonly lighting = new HearthLighting();
   private readonly dt: number;
   private readonly createMap: (wetness: WoodWetness) => THREE.DataTexture;
 
@@ -79,9 +82,8 @@ export class FoyerSession {
   }
 
   configureForBuild(preset: FlamePreset, hasWoodBox: boolean): WetnessState | undefined {
-    this.primedBrushes = undefined;
-    this.lastPrimingLevel = Number.NaN;
     this.bellowsActivity = 0;
+    this.startLighting(preset, this._mode === 'buches-froid');
     this.armPreheat(preset);
     this.dispose();
     const reserve = hasWoodBox ? preset.reserveLogs ?? [] : [];
@@ -117,7 +119,13 @@ export class FoyerSession {
   updatePriming(preset: FlamePreset, simulationTime: number): boolean {
     const priming = preset.priming;
     if (!priming) return false;
-    const level = primingLevel(priming, simulationTime);
+    const { phase, growth } = this.lighting;
+    if (phase === 'prend') {
+      this.lastPrimingLevel = Number.NaN;
+      this.primedBrushes = preset.brushes.map((b) => (b.id === priming.id ? kindlingBrush(b, growth) : b));
+      return true;
+    }
+    const level = phase === 'feu' ? primingLevel(priming, this.lighting.fireTime(simulationTime)) : 0;
     if (level === this.lastPrimingLevel) return false;
     this.lastPrimingLevel = level;
     this.primedBrushes = preset.brushes.map((b) => (b.id !== priming.id
@@ -180,7 +188,7 @@ export class FoyerSession {
     rest: number,
   ): number {
     const curve = preset.burnCurve;
-    if (curve) return Math.min(2, burnLevel(curve, simulationTime) + this.addedActivity(simulationTime) + this.bellowsActivity * 0.5 + (tools > 0 ? 1 : 0));
+    if (curve) return Math.min(2, this.hearthLevel(preset, simulationTime) + this.bellowsActivity * 0.5 + (tools > 0 ? 1 : 0));
     if (rest > 0) return Math.min(2, (burning + tools) / rest);
     return Math.min(2, tools > 0 ? 1 : 0);
   }
@@ -192,7 +200,7 @@ export class FoyerSession {
 
   /** Estimated strength of the hearth, its added logs included (no readback); 0 without a burn curve. */
   hearthLevel(preset: FlamePreset, simulationTime: number): number {
-    return preset.burnCurve ? burnLevel(preset.burnCurve, simulationTime) + this.addedActivity(simulationTime) : 0;
+    return preset.burnCurve ? this.lighting.early ?? burnLevel(preset.burnCurve, this.lighting.fireTime(simulationTime)) + this.addedActivity(simulationTime) : 0;
   }
 
   /** C176.2: estimated share of the added logs, each after its own landing. */
@@ -202,15 +210,28 @@ export class FoyerSession {
     return sum;
   }
 
-  reset(preset: FlamePreset): void {
+  /** C213: one step of the match and the kindling, with what the tools did on the step before. */
+  stepLighting(preset: FlamePreset, dt: number, simulationTime: number, tools: readonly FlameBrush[]): void {
+    if (preset.burnCurve && this.lighting.phase !== 'feu') this.lighting.step(dt, simulationTime, kindlingTouch(tools));
+  }
+
+  /** C213: burning at once, or cold under its kindling; only the hearths of logs can be laid cold. */
+  private startLighting(preset: FlamePreset, cold: boolean): void {
+    this.lighting.reset(cold && Boolean(preset.burnCurve));
+    this.primedBrushes = undefined;
+    this.lastPrimingLevel = Number.NaN;
+    if (this.lighting.phase !== 'feu') this.updatePriming(preset, 0);
+  }
+
+  /** `cold` (C213): waits for a match; by default the hearth starts as its mode says. */
+  reset(preset: FlamePreset, cold = this._mode === 'buches-froid'): void {
     this._feed.reset();
     if (this.wetnessState) {
       this.wetnessState.wetness.clear();
       this.wetnessState.map.needsUpdate = true;
     }
-    this.primedBrushes = undefined;
-    this.lastPrimingLevel = Number.NaN;
     this.bellowsActivity = 0;
+    this.startLighting(preset, cold);
     this.armPreheat(preset);
   }
 

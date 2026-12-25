@@ -661,6 +661,11 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 .pyro-powders button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 12px; background: rgb(255 255 255 / 5%); font-size: 12px; text-align: left; }
 .pyro-swatch { width: 14px; height: 14px; border-radius: 50%; flex: none; }
 .detonate-cta { width: auto; padding: 0 22px; pointer-events: auto; }
+/* C213: the main action of the hearth, and the match that starts it over from cold wood. */
+.hearth-actions { display: flex; align-items: center; justify-content: center; gap: 8px; pointer-events: none; }
+.lay-hearth { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border-radius: 14px; color: #ffd9a0; pointer-events: auto; cursor: pointer; }
+.lay-hearth:disabled { opacity: .45; cursor: default; }
+.detonate-cta[data-catching] { min-width: 168px; color: #ffe9cf; background: linear-gradient(90deg, #c8501a var(--caught, 0%), #4a2a1a var(--caught, 0%)); box-shadow: none; cursor: default; }
 @media (max-width: 640px) {
   .pyro-panel { left: 16px; top: auto; bottom: 170px; transform: none; }
 }

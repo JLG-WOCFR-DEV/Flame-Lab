@@ -3,17 +3,17 @@
  * one-shots for a detonation (sub thump + crack + rumble), a backdraft (rising
  * whoosh then thump), a trail catching fire (fwoomp) and a chemical powder
  * (crackle), a log landing on the others (dull knock, bark rustle), a part of the cabin
- * coming down (sub thump, a dozen knocks of wood, a breath of ash); loops for burning gasoline (crackle bed) and steam (sizzle).
+ * coming down (sub thump, a dozen knocks of wood, a breath of ash), a match (rasp, then the flare); loops for burning gasoline (crackle bed) and steam (sizzle).
  * Every sample is finite and within [-1, 1].
  */
 
-export type FxSound = 'blast' | 'backdraft' | 'ignite' | 'powder' | 'log' | 'crash';
+export type FxSound = 'blast' | 'backdraft' | 'ignite' | 'powder' | 'log' | 'crash' | 'match';
 export type FxLoop = 'trail' | 'steam';
 
-export const FX_SECONDS: Readonly<Record<FxSound, number>> = { blast: 1.6, backdraft: 1.3, ignite: 0.7, powder: 0.55, log: 0.45, crash: 1.5 };
+export const FX_SECONDS: Readonly<Record<FxSound, number>> = { blast: 1.6, backdraft: 1.3, ignite: 0.7, powder: 0.55, log: 0.45, crash: 1.5, match: 0.95 };
 export const LOOP_SECONDS = 2;
 /** Relative loudness of each sound before the user volume. */
-export const FX_GAIN: Readonly<Record<FxSound | FxLoop, number>> = { blast: 0.5, backdraft: 0.45, ignite: 0.32, powder: 0.28, log: 0.34, crash: 0.5, trail: 0.22, steam: 0.12 };
+export const FX_GAIN: Readonly<Record<FxSound | FxLoop, number>> = { blast: 0.5, backdraft: 0.45, ignite: 0.32, powder: 0.28, log: 0.34, crash: 0.5, match: 0.26, trail: 0.22, steam: 0.12 };
 
 function random(seed: number) {
   let state = seed >>> 0;
@@ -43,7 +43,7 @@ const KNOCKS = Array.from({ length: 13 }, (_, i): [number, number, number] => {
 export function synthFx(kind: FxSound, rate: number): Float32Array {
   const n = Math.ceil(rate * FX_SECONDS[kind]);
   const out = new Float32Array(n);
-  const noise = random(kind === 'blast' ? 0xb1a57 : kind === 'backdraft' ? 0xbac7d : kind === 'ignite' ? 0x16417e : kind === 'log' ? 0x10611 : kind === 'crash' ? 0xc4a54 : 0x90d3e);
+  const noise = random(kind === 'blast' ? 0xb1a57 : kind === 'backdraft' ? 0xbac7d : kind === 'ignite' ? 0x16417e : kind === 'log' ? 0x10611 : kind === 'crash' ? 0xc4a54 : kind === 'match' ? 0x3a7c4 : 0x90d3e);
   const low = lowPass(rate), low2 = lowPass(rate);
   let phase = 0;
   for (let i = 0; i < n; i += 1) {
@@ -80,6 +80,11 @@ export function synthFx(kind: FxSound, rate: number): Float32Array {
         const u = t - at;
         if (u >= 0 && u < 0.3) v += gain * Math.min(1, u / 0.0015) * (Math.sin(2 * Math.PI * tone * u) * Math.exp(-u / 0.035) + 0.5 * Math.sin(2 * Math.PI * tone * 2.31 * u) * Math.exp(-u / 0.014));
       }
+    } else if (kind === 'match') {
+      // The head rasps on the box for a fifth of a second, in fast grains, then flares: a bright hiss that softens.
+      const rasp = t < 0.2 ? (0.45 + 0.55 * Math.abs(Math.sin(2 * Math.PI * 46 * t))) * Math.min(1, t / 0.02) * (0.5 + 2.5 * t) : 0;
+      const u = t - 0.17, flare = u > 0 ? Math.min(1, u / 0.03) * Math.exp(-u / 0.17) : 0;
+      v = (w - low(w, 1900)) * rasp * 0.8 + low2(w, 5200 * Math.exp(-Math.max(0, u) / 0.3) + 500) * flare * 1.9;
     } else {
       // Powder: sparse bright crackles over a soft hiss.
       const crackle = Math.abs(w) > 0.985 ? w * 3 : 0;

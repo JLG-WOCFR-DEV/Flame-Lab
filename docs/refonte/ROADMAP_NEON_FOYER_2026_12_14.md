@@ -238,7 +238,7 @@ Ne pas déduire les performances du bureau d’un test navigateur. Préserver le
 
 **Intention.** Le feu est aujourd’hui déjà installé et l’on ne fait que le perturber. Donner un début, un milieu et une fin : allumer, voir prendre, nourrir, laisser tomber, raviver.
 
-**C176.1 — Démarrer à froid.** Proposer un foyer froid avec petit bois, à côté du départ déjà animé qui reste le choix par défaut. Une allumette approche, le petit bois prend, puis les bûches. Réutiliser l’amorçage borné de C171.1. Si le feu ne prend pas, la scène doit le montrer et permettre de réessayer.
+**C176.1 — Démarrer à froid.** Proposer un foyer froid avec petit bois, à côté du départ déjà animé qui reste le choix par défaut. Une allumette approche, le petit bois prend, puis les bûches. Réutiliser l’amorçage borné de C171.1. Si le feu ne prend pas, la scène doit le montrer et permettre de réessayer. **Livré le 25 décembre 2026** ([C213](journal/C213.md)), image et son à juger.
 
 **C176.2 — Ajouter.** Trois objets au départ : feuille, pomme de pin, bûchette. Chacun tombe par une trajectoire préparée vers un emplacement libre et reste froid jusqu’à son inflammation. Cette chute évite de déplacer du bois déjà en feu, ce que C174 interdit. Prévoir des emplacements prédéfinis et un plafond par scène. Quand tout est occupé, remplacer l’objet le plus consommé au lieu de refuser le geste.
 

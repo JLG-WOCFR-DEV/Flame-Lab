@@ -100,6 +100,10 @@ Depuis C209, elle se casse en morceaux qui tombent, avec braises, cendre et choc
 
 **Livré le 24 décembre 2026, image à juger par l’utilisateur** ([journal](journal/C212.md)). Dernier point faible relevé pendant le tournage.
 
+### Lot ajouté · C213, allumer le feu soi-même
+
+**Livré le 25 décembre 2026, image et son à juger par l’utilisateur** ([journal](journal/C213.md)). C’est l’étape C176.1 : on peut maintenant allumer, nourrir, raviver et éteindre le feu.
+
 ## Ce que je ne propose pas
 
 - **Fusées, soudure, lave, coulée de métal.** Ce serait courir après son catalogue. Le brûleur à gaz est la seule exception envisageable plus tard : simple, bleu et beau.

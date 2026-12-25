@@ -8,6 +8,7 @@ import type { DomainSteps, GridSpec, GridTier } from '../sim/gridSpec.ts';
 import type { FlameBrush, Vec3 } from '../sim/emitters.ts';
 import type { FlamePreset, PresetId } from '../presets.ts';
 import type { FoyerMode } from '../foyer.ts';
+import type { LightingPhase } from '../lighting.ts';
 import type { RescueView } from '../rescue.ts';
 import type { ShowPosition } from '../show/session.ts';
 import type { FlameRenderParams } from '../render/flameShading.ts';
@@ -141,7 +142,7 @@ export interface FlameCoreMetrics {
    * (detonations, backdrafts, trail ignitions, powders) and two levels (puddles
    * burning, steam 0–1 from rain or snow on the fire).
    */
-  readonly fx?: Readonly<{ blasts: number; backdrafts: number; ignitions: number; powders: number; logs?: number; falls?: number; trail: number; steam: number }>;
+  readonly fx?: Readonly<{ blasts: number; backdrafts: number; ignitions: number; powders: number; logs?: number; falls?: number; matches?: number; trail: number; steam: number }>;
   /** C62 score position; null without a score, absent on the wasm engine. */
   readonly show?: Readonly<ShowPosition> | null;
   /** C66 carried flamethrower (live, borrowed); null outside first-person recipes, absent on wasm. */
@@ -310,6 +311,10 @@ export interface FlameEngine {
   /** C176.2 (TSL engine): places for logs added to the fire on screen (null: none), and the drop of one log. */
   readonly logFeed?: { readonly count: number; readonly capacity: number; readonly falling: boolean; readonly lit: boolean } | null;
   addLog?(): boolean;
+  /** C213 (TSL engine): where the lighting of the logs stands (null: nothing to light by hand), fresh logs laid cold, and a match to them. */
+  readonly hearthLighting?: { readonly phase: LightingPhase; readonly growth: number; readonly damp: boolean } | null;
+  layHearth?(): boolean;
+  lightHearth?(wait?: number): boolean;
   /** C202 (TSL engine): whether the candle on screen burns (null: no candle), a breath on its wick, and a match. */
   /** C207: `spent` when no wax is left, `left` its share. */
   readonly candle?: { readonly lit: boolean; readonly spent?: boolean; readonly left?: number } | null;

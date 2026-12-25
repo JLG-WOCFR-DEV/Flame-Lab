@@ -50,6 +50,8 @@ import { wetAt } from './render/woodWetnessNode.ts';
 import { buildCollapseLayout, collapsePuffs, type CollapseLayout } from './sim/collapse.ts';
 import { aftermath, spinBrushes } from './fx/stage.ts';
 import { CrateLook } from './render/crateLook.ts';
+import { KindlingLook } from './render/kindlingLook.ts';
+import { LIGHTING, ease, type LightingPhase } from './lighting.ts';
 import { buildRubble, type Rubble } from './sim/rubble.ts';
 import { applyFall, type LogFall } from './render/collapseMotion.ts';
 import { DEFAULT_DECOR_LIGHT, DEFAULT_HEAT_HAZE, getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
@@ -97,7 +99,7 @@ function propModel(id: PropModelId | undefined): PropModel | undefined {
 
 type MutableMetrics = { -readonly [K in keyof FlameCoreMetrics]: FlameCoreMetrics[K] } & {
   activity: { fire: number; jet: number; soaked: number };
-  fx?: { blasts: number; backdrafts: number; ignitions: number; powders: number; logs: number; falls: number; trail: number; steam: number };
+  fx?: { blasts: number; backdrafts: number; ignitions: number; powders: number; logs: number; falls: number; matches: number; trail: number; steam: number };
   show?: ShowPosition | null;
   spells?: Readonly<SpellBookState> | null;
 };
@@ -121,6 +123,11 @@ const IDLE_FORWARD: Vec3 = [0, 0, -1];
 const NO_BRUSHES: readonly FlameBrush[] = [];
 /** C66: light power of a lit pilot, in the units of estimateBrushPower (a small fuel flame). */
 const PILOT_LIGHT_POWER = 0.004;
+/** C213: point light of the match (candela). */
+const MATCH_LIGHT_POWER = 0.9;
+/** C213: what the moon adds to the two lights of the scene over cold logs. */
+const MOON = { sky: 1.1, key: 1.5 } as const;
+const MOON_COLOR = new THREE.Color(0x9db4ff);
 /** C210: light power of the logs burning on their own at their peak: that of the three brushes of Bois. */
 const HEARTH_LIGHT_POWER = 0.313;
 /** C125: which light the fire casts on the scene. */
@@ -212,6 +219,9 @@ export class FlameCore implements FlameEngine {
   private blownAt: number | null = null;
   private blows = 0;
   private crate: CrateLook | null = null;
+  /** C213: kindling and match of the hearth that can be laid cold. */
+  private kindling: KindlingLook | null = null;
+  private moon = 0;
   private readonly staged: { time: number; of: FlamePreset | null; blown: number | null; brushes: readonly FlameBrush[] } = { time: Number.NaN, of: null, blown: null, brushes: NO_BRUSHES };
   private pyro = new PyroSession();
   private trail = new FuelTrail();
@@ -443,7 +453,7 @@ export class FlameCore implements FlameEngine {
     this.metrics = {
       fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0,
       dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois', quality: this.qualityState, activity: { fire: 0, jet: 0, soaked: 0 },
-      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, falls: 0, trail: 0, steam: 0 },
+      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, falls: 0, matches: 0, trail: 0, steam: 0 },
     };
     this.build(options.preparedRecipe?.preset ?? getPreset(options.preset ?? 'bois'), true, false, undefined, options.preparedRecipe);
 
@@ -479,7 +489,7 @@ export class FlameCore implements FlameEngine {
 
   private async preparePipelines(): Promise<void> {
     const preparationStart = performance.now();
-    this.updateFireLight();
+    this.updateLights();
     // C206: every kernel is compiled in parallel and none is run, so a first visit no longer
     // waits for them one after the other. Render passes are compiled for the target they
     // draw to: the first image finds them ready instead of compiling them again.
@@ -589,6 +599,7 @@ export class FlameCore implements FlameEngine {
     this.waterSpray?.mesh.dispose();
     this.dropFlowArrows();
     this.ambience?.dispose();
+    this.kindling?.dispose(); this.kindling = null;
     this.crate?.dispose(); this.crate = null;
     this.weather?.dispose();
     this.trailMesh?.dispose();
@@ -815,7 +826,8 @@ export class FlameCore implements FlameEngine {
     if (this.candleLook) this.candleLook.gain.value = gain;
     field.visible = on;
     field.intensity = gain;
-    this.fireLight.visible = !on || Boolean(this.preset.firstPerson);
+    // C213: it is also the light of the match, on the hearth that can be laid cold.
+    this.fireLight.visible = !on || Boolean(this.preset.firstPerson || this.preset.burnCurve);
     this.volume.setDecorLight(on, spec.decorLightStride, SIMULATION_DT);
   }
 
@@ -955,8 +967,30 @@ export class FlameCore implements FlameEngine {
 
   /** C176.2: drop a log on the fire; it lands a third of a second later in simulated time. False when one is already falling. */
   addLog(): boolean {
-    if (this.disposed || this.warming || this.exportRun) return false;
+    if (this.disposed || this.warming || this.exportRun || (this.hearthLighting?.phase ?? 'feu') !== 'feu') return false;
     return this.foyerSession?.feed.request() ?? false;
+  }
+
+  /** C213: where the fire of the logs stands, from the cold hearth to the kindling that catches; null on a recipe that cannot be laid cold. */
+  get hearthLighting(): { readonly phase: LightingPhase; readonly growth: number; readonly damp: boolean } | null {
+    const lighting = this.preset.burnCurve ? this.foyerSession?.lighting : undefined;
+    return lighting ? { phase: lighting.phase, growth: lighting.growth, damp: lighting.damp >= LIGHTING.refuses } : null;
+  }
+
+  /** C213: fresh logs over dry kindling, waiting for a match. The scene starts again, its settings are kept. */
+  layHearth(): boolean {
+    if (this.disposed || this.warming || this.exportRun || !this.hearthLighting) return false;
+    this.resetSimulation();
+    this.foyerSession.reset(this.preset, true);
+    this.syncBrushes();
+    if (this.paused || !this.running) this.renderFrame();
+    return true;
+  }
+
+  /** C213: a match to the kindling, after `wait` seconds; false unless the hearth is cold. */
+  lightHearth(wait = 0): boolean {
+    if (this.disposed || this.warming || this.exportRun) return false;
+    return this.foyerSession?.lighting.strike(wait) ?? false;
   }
 
   /** C171.5: variant of Bois used from the next build on (setPreset, configurePaddle); nothing changes before. */
@@ -1477,7 +1511,7 @@ export class FlameCore implements FlameEngine {
     if (this.exportRun) throw new Error('Rendu ponctuel indisponible pendant une planche.');
     if (this.view) this.placeView();
     else if (!this.scenePaddle || this.controls.enabled) this.controls.update();
-    this.updateFireLight();
+    this.updateLights();
     this.renderVolume();
   }
 
@@ -2000,6 +2034,7 @@ export class FlameCore implements FlameEngine {
     this.buildProps(preset);
     this.updateKeyLight();
     // C66 scene lights per recipe (guarded: CPU harnesses build a core without the constructor).
+    this.moon = 0;
     if (this.hemisphereLight) this.hemisphereLight.intensity = preset.sceneLight?.hemisphere ?? 0.25;
     this.keyLight.intensity = preset.sceneLight?.key ?? 0.35;
     this.keyLight.color.setHex(preset.sceneLight?.keyColor ?? KEY_LIGHT);
@@ -2083,6 +2118,17 @@ export class FlameCore implements FlameEngine {
     if (this.punch) this.punch.shake = Math.max(this.punch.shake, 0.12);
   }
 
+  /** C213: the match and the kindling, with what the tools did on the step before. */
+  private advanceLighting(dt: number): void {
+    const session = this.foyerSession, lighting = session?.lighting;
+    if (!lighting || lighting.phase === 'feu') return;
+    const { strikes, phase } = lighting;
+    session.stepLighting(this.preset, dt, this.solver.simulationTime, this.sessionBrushes ?? NO_BRUSHES);
+    if (this.metrics.fx) this.metrics.fx.matches += lighting.strikes - strikes;
+    // The kindling that catches is dry again, whatever water the hearth got before.
+    if (lighting.phase === 'prend' && phase !== 'prend') this.wetFuel?.dry();
+  }
+
   /** C176.2: once per image, the added logs where they are (the falling one above its place). */
   private placeAddedLogs(): void {
     const feed = this.foyerSession?.feed;
@@ -2096,6 +2142,7 @@ export class FlameCore implements FlameEngine {
 
   private advanceTools(dt: number): void {
     this.advanceLogFeed(dt);
+    this.advanceLighting(dt);
     const primed = this.foyerSession?.updatePriming(this.preset, this.solver.simulationTime) ?? false;
     this.foyerSession?.dry(dt);
     const scriptedAim = this.playback?.sample(dt);
@@ -2311,6 +2358,8 @@ export class FlameCore implements FlameEngine {
 
   private buildProps(preset: FlamePreset): void {
     this.clearProps();
+    this.kindling?.dispose(); this.kindling = null;
+    if (preset.burnCurve) { this.kindling = new KindlingLook(); this.scene.add(this.kindling.group); }
     this.crate?.dispose(); this.crate = null;
     if (preset.crate) { this.crate = new CrateLook(preset.crate); this.scene.add(this.crate.mesh); }
     // C52: one shared material reads the wood field for every combustible log;
@@ -2423,7 +2472,7 @@ export class FlameCore implements FlameEngine {
       this.accumulator = 0;
       this.qualityState = resetQualityTiming(this.qualityState);
       this.metrics.simulationTime = this.solver.simulationTime;
-      this.updateFireLight();
+      this.updateLights();
       this.renderVolume();
       return;
     }
@@ -2462,7 +2511,7 @@ export class FlameCore implements FlameEngine {
       this.accumulator %= SIMULATION_DT;
     }
     if (!this.view && (!this.scenePaddle || this.controls.enabled)) this.controls.update(this.controls.autoRotate ? interval : undefined);
-    this.updateFireLight();
+    this.updateLights();
     this.exposeCinema(interval);
     this.renderVolume();
 
@@ -2589,6 +2638,7 @@ export class FlameCore implements FlameEngine {
     const dt = Math.max(0, Math.min(0.1, now - this.propClock));
     this.propClock = now;
     this.applyPunch(dt);
+    this.kindling?.update(this.foyerSession.lighting, now, this.camera);
     this.crate?.update(this.blownAt === null ? -1 : now - this.blownAt, 0);
     this.advanceWeather(dt);
     if (this.trailMesh && this.trail) this.trailMesh.update(this.trail, this.preset.worldHeight, now);
@@ -2641,6 +2691,37 @@ export class FlameCore implements FlameEngine {
       const rotor = fan.getObjectByName('core/fan-rotor');
       if (rotor) rotor.rotation.z += dt * Math.min(40, 4 + speed * 12);
     }
+  }
+
+  /** C213: the eye gets used to the night when the logs are cold: moonlight on the wood, gone once the fire is up. */
+  private updateMoon(): void {
+    if (!this.preset.burnCurve || !this.foyerSession || !this.hemisphereLight) return;
+    const { early, laid } = this.foyerSession.lighting, time = this.solver.simulationTime, level = this.foyerSession.hearthLevel(this.preset, time);
+    // It leaves with the first real flames: half of it while the kindling catches, the rest over the priming.
+    const moon = early === null ? Math.max(1 - ease(0, 0.2, level), laid ? 0.5 * (1 - ease(0, 5, this.foyerSession.lighting.fireTime(time))) : 0) : 1 - 0.5 * ease(0.05, LIGHTING.full, level);
+    if (moon === this.moon) return;
+    this.moon = moon;
+    const own = this.preset.sceneLight;
+    this.hemisphereLight.intensity = (own?.hemisphere ?? 0.25) + MOON.sky * moon;
+    this.keyLight.intensity = (own?.key ?? 0.35) + MOON.key * moon;
+    this.keyLight.color.setHex(own?.keyColor ?? KEY_LIGHT).lerp(MOON_COLOR, moon);
+  }
+
+  /** The Rust export runs `updateFireLight` alone: what C213 adds stays around it. */
+  private updateLights(): void {
+    this.updateMoon();
+    this.updateFireLight();
+    this.lightMatch();
+  }
+
+  /** C213: before there is a fire, the only light is the match. */
+  private lightMatch(): void {
+    const look = this.kindling;
+    if (!look || look.light <= 0 || this.fireLight.intensity > 0) return;
+    const t = this.solver.simulationTime;
+    this.fireLight.position.copy(look.at);
+    this.fireLight.position.y += 0.035;
+    this.fireLight.intensity = MATCH_LIGHT_POWER * look.light * (0.88 + 0.08 * Math.sin(t * 13.1) + 0.04 * Math.sin(t * 29.3 + 1));
   }
 
   /**

@@ -76,7 +76,7 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .sound-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 8px; font-size: 12px; white-space: nowrap; }
 .sound-volume { width: 64px; min-height: 44px; margin: 0; accent-color: var(--accent); }
 @media (min-width: 641px) and (max-width: 900px) {
-  .studio-audio { position: absolute; right: 0; top: 170px; }
+  .studio-audio { position: absolute; right: 0; top: 60px; }
 }
 @media (max-width: 640px) {
   .studio-audio { position: absolute; right: 0; top: 104px; }
@@ -131,17 +131,9 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .paddle-panel { display: flex; flex-wrap: wrap; gap: 0 12px; width: min(460px, 100%); min-inline-size: 0; margin: 0; padding: 0 12px; border-radius: 10px; pointer-events: auto; }
 .paddle-panel label { display: flex; flex: 1 1 150px; align-items: center; gap: 8px; font-size: 11px; }
 .paddle-panel input { flex: 1; min-width: 0; min-height: 44px; margin: 0; accent-color: var(--accent); }
-.dock-divider { width: 1px; height: 28px; background: var(--border); margin: 0 3px; }
 .extra-tools { position: absolute; bottom: calc(100% + 10px); right: 0; padding: 6px; width: 210px; border-radius: 10px; }
 .extra-tools button { width: 100%; min-height: 46px; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 6px; text-align: left; }
 .extra-tools kbd { margin-left: auto; color: var(--muted); font: 10px ui-monospace, monospace; }
-.tool-dock-wrap[data-paddle-in-dock] .extra-tools [data-paddle-toggle] { display: none; }
-.tool-dock-wrap:not([data-paddle-in-dock]) .tool-dock [data-paddle-toggle] {
-  position: absolute;
-  inset: 0 auto auto 0;
-  inline-size: max-content;
-  visibility: hidden;
-}
 .recipes { width: 100%; }
 .recipe-caption { display: flex; justify-content: space-between; gap: 16px; min-height: 23px; padding: 0 4px 8px; font-size: 10px; color: var(--muted); }
 .recipe-caption span:first-child { color: var(--text); }
@@ -327,11 +319,8 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
 }
 
 .domain-grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: rgb(156 202 217 / 60%); }
-@media (min-width: 1050px) { .tool-dock .extra-inline { display: flex; } }
-@media (max-width: 1049px) { .tool-dock .extra-inline { display: none; } }
 @media (min-width: 1050px) {
   .studio-bottom { width: min(960px, calc(100% - 48px)); }
-  .tool-dock-wrap[data-paddle-in-dock] .dock-divider { margin-inline: 1px; }
 }
 
 .wind-settings fieldset { display: grid; gap: 6px; }
@@ -368,16 +357,10 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
 .studio-bottom .scene-actions { position: relative; inset: auto; width: auto; pointer-events: auto; }
 .studio-bottom .action-bar { align-items: center; gap: 4px; }
 .studio-bottom .action-bar > button { flex: none; font-size: 13px; padding-inline: 14px; }
-.studio-bottom .playback-toggle { background: var(--accent); color: #18120d; font-weight: 650; }
 .studio-bottom .export-items { top: auto; bottom: 100%; }
 .studio-bottom .action-notice { text-align: center; }
 .studio-bottom .scene-actions .share-fallback { position: absolute; bottom: 100%; right: 0; width: min(300px, 80vw); }
 .action-spectacle { position: absolute; top: 3px; left: calc(100% + 6px); padding: 0 12px; border-radius: 8px; }
-@media (min-width: 641px) { .extra-tools .extra-spectacle { display: none; } }
-@media (max-width: 640px) {
-  .action-spectacle { display: none; }
-  .extra-tools:has(.extra-spectacle) { z-index: 3; }
-}
 @media (max-width: 540px) {
   .inspector-launchers { gap: 2px; }
   .header-controls { gap: 2px; }
@@ -483,7 +466,6 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
   .bottom-row { position: fixed; z-index: 3; left: max(16px, env(safe-area-inset-left)); top: 150px; bottom: 24px; align-items: center; width: auto; }
   .bottom-row .tool-dock { flex-direction: column; max-height: calc(100dvh - 174px); overflow-y: auto; scrollbar-width: none; }
   .bottom-row .tool-dock button { min-width: 72px; min-height: 52px; }
-  .bottom-row .dock-divider { width: 28px; height: 1px; margin: 3px 0; }
   .bottom-row .extra-tools { bottom: auto; top: 0; right: auto; left: calc(100% + 10px); }
 }
 @media (min-width: 641px) and (max-height: 760px) {
@@ -536,15 +518,13 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 .studio-bottom .scene-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .studio-bottom .action-notice { order: -2; margin: 0; }
 .studio-bottom .action-bar { display: flex; align-items: center; gap: 8px; padding: 0; background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-.studio-bottom .action-bar > button, .studio-bottom .action-bar > .history-button {
+.studio-bottom .action-bar > button, .studio-bottom .action-bar > .history-button, .studio-bottom .speed-key {
   flex: none; min-width: 46px; min-height: 46px; padding: 0 12px; border-radius: 14px; font-size: 13px; font-weight: 600;
   background: var(--glass); border: 1px solid var(--glass-edge); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
 }
 .studio-bottom .action-bar > .icon-action, .studio-bottom .action-bar > .history-button { width: 46px; padding: 0; }
 .studio-bottom .action-bar > .icon-action[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: #18120d; }
 .studio-bottom .action-bar > .icon-action[aria-pressed="false"] { color: var(--text); }
-.studio-bottom .playback-toggle { background: none; }
-.action-gap { width: 6px; }
 .studio-bottom .action-spectacle { position: static; padding: 0 16px; }
 .speed-strip { display: flex; align-items: center; gap: 12px; min-height: 38px; padding: 0 14px; border-radius: 14px; color: var(--muted); }
 .speed-strip input { width: 150px; min-height: 24px; margin: 0; accent-color: #f4f1ec; }
@@ -559,7 +539,6 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 @media (max-width: 640px) {
   .studio-bottom .action-bar { flex-wrap: wrap; justify-content: center; gap: 6px; }
   .studio-bottom .action-bar > button, .studio-bottom .action-bar > .history-button { min-width: 44px; min-height: 44px; }
-  .action-gap { display: none; }
   .speed-strip input { width: 110px; }
 }
 
@@ -576,7 +555,6 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 @media (max-width: 640px) {
   .header-start > * { flex-shrink: 0; }
   .wordmark { padding: 0; width: 44px; justify-content: center; }
-  .graphics-trigger > svg { display: none; }
 }
 /* Petits téléphones : le logo et l'aide clavier cèdent leur place aux commandes. */
 @media (max-width: 400px) {
@@ -629,20 +607,11 @@ button:hover:not(:disabled) { background-color: var(--glass-hover); }
 .cinema-toggle { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; }
 /* Un panneau ouvert de l'en-tête passe devant la ligne des recettes. */
 .studio-header:has([aria-expanded="true"], details[open]) { z-index: 6; }
-.speed-area { position: relative; display: contents; }
-.studio-bottom .action-bar > .speed-key { display: none; }
 @media (max-width: 640px) {
   /* Téléphone : bas d'écran en deux rangées au lieu de cinq. */
-  .studio-bottom .action-bar > :is(.play-action, .pause-action)[aria-pressed="true"] { display: none; }
   /* Une seule rangée : le pas à pas (outil de mise au point) reste sur grand écran. */
   .studio-bottom .action-bar > .step-action { display: none; }
   .studio-bottom .action-bar { flex-wrap: nowrap; }
-  .studio-bottom .action-bar > .speed-key { display: grid; place-items: center; width: 46px; padding: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
-  .speed-key[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
-  .speed-area { display: block; position: relative; width: 100%; height: 0; }
-  .speed-area .speed-strip { display: none; }
-  .studio-bottom .action-bar > .action-spectacle { display: grid; place-items: center; }
-  .speed-area .speed-strip.is-open { display: flex; position: absolute; z-index: 3; bottom: 4px; left: 50%; transform: translateX(-50%); background: var(--glass-strong); }
 }
 /* Icônes explicites sans libellé : le nom reste dans aria-label et l'infobulle. */
 .sound-toggle, .settings-trigger, .field-trigger, .header-controls .export-menu summary { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
@@ -731,3 +700,33 @@ canvas.is-pouring { cursor: crosshair; }
 @keyframes guided-cta { 50% { box-shadow: 0 0 0 6px rgb(255 179 71 / 45%), 0 0 30px rgb(255 110 40 / 70%); } }
 @media (max-width: 640px) { .first-steps { gap: 8px; padding-left: 14px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { .detonate-cta[data-guided] { animation: none; outline: 3px solid #ffd9a0; outline-offset: 3px; } }
+
+/* C214 : au repos, une seule ligne en bas sur grand écran. La vitesse s'ouvre depuis sa touche. */
+.main-line { position: relative; display: flex; flex-wrap: wrap; align-items: end; justify-content: center; gap: 10px 14px; max-width: 100%; }
+.main-line:has(.rescue) { flex-direction: column; align-items: center; }
+.speed-area { position: relative; flex: none; }
+.studio-bottom .speed-key { display: grid; place-items: center; width: 46px; padding: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.studio-bottom .speed-key:is([aria-expanded="true"], [data-changed]) { color: var(--accent); border-color: var(--accent); }
+.studio-bottom .play-action[data-paused] { background: var(--accent); border-color: transparent; color: #18120d; }
+.speed-strip { display: none; }
+.speed-strip.is-open { display: flex; position: absolute; z-index: 3; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); background: var(--glass-strong); }
+.studio-bottom .scene-actions { width: auto; }
+/* Le menu « Plus » : deux colonnes, jamais plus haut que l'écran. */
+.extra-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; width: min(330px, calc(100vw - 32px)); max-height: calc(100dvh - 200px); overflow-y: auto; }
+.extra-tools[hidden] { display: none; }
+.extra-tools, .main-line .share-fallback { background: var(--glass-strong); }
+.extra-tools button { position: relative; font-size: 13px; }
+.graphics-trigger { width: auto; }
+@media (max-width: 640px) {
+  .main-line { flex-direction: column; align-items: center; gap: 12px; }
+  .detonate-cta kbd, .extra-tools kbd { display: none; }
+  .tool-dock button { min-width: clamp(50px, 16.4vw, 72px); }
+  .extra-tools { left: 50%; right: auto; transform: translateX(-50%); }
+  /* The open menu covers the playback keys. */
+  .bottom-row:has(.extra-tools:not([hidden])) { position: relative; z-index: 4; }
+}
+@media (max-width: 340px) {
+  .studio-header, .header-start, .header-controls { gap: 3px; }
+  .recipes-trigger .recipe-art { width: 24px; height: 36px; }
+  .recipes-current small { display: none; }
+}

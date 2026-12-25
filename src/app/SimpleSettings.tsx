@@ -216,7 +216,7 @@ export function GraphicsSettings({ fps, showHud, onShowHud, profile, onProfile, 
   }}>
     <button ref={trigger} type="button" className="graphics-trigger surface" title="Rendu, qualité et diagnostic"
       aria-label="FPS, rendu, qualité et diagnostic" aria-expanded={open} aria-controls="graphics-settings" onClick={() => setOpen(!open)}>
-      <Icon name="sliders" size={16} />{showHud ? <span className="graphics-fps">{fps > 0 ? fps : '—'} fps</span> : <span>Graphismes</span>}
+      <Icon name="gauge" size={18} />{showHud && <span className="graphics-fps">{fps > 0 ? fps : '—'} fps</span>}
     </button>
     <section id="graphics-settings" className="simple-settings graphics-settings surface" aria-label="Graphismes" hidden={!open}>
       <div className="inspector-heading"><strong>Graphismes</strong>

@@ -13,7 +13,7 @@ await mkdir(out, { recursive: true });
 const document = createSceneDocument('bois', 'S');
 const height = getPreset(document.preset).worldHeight;
 document.camera = { position: [0, height * 0.6, height * 2.4], target: [0, height * 0.5, 0], fov: 40 };
-const browser = await chromium.launch({ channel: 'chrome', headless: false,
+const browser = await chromium.launch({ channel: 'chrome', headless: true,
   args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
 const page = await context.newPage();
@@ -56,7 +56,7 @@ try {
   for (const phase of phases) baseline.push(await captureAt(phase));
 
   await page.locator('canvas').focus(); await page.keyboard.press('6');
-  await page.getByRole('button', { name: 'Autres outils : Explosion sélectionné' }).waitFor();
+  await page.locator('.tool-dock [aria-pressed="true"]').filter({ hasText: 'Explosion' }).waitFor();
   await page.evaluate(() => window.__FLAME_CORE__.resetSimulation());
   await page.evaluate(() => {
     const core = window.__FLAME_CORE__;

@@ -71,7 +71,7 @@ export function useStudioFraming(bottomRef: RefObject<HTMLDivElement | null>, ca
       if (!cameraPosesEqual(current, getPreset(entryPreset).camera) && !(applied && cameraPosesEqual(current, applied))) return;
       const top = headerBottom(viewport) - viewport.top;
       const bottomEdge = Number.isFinite(barTop) ? Math.min(viewport.height, barTop) : viewport.height;
-      const pose = entryCamera(entryPreset, current, { width: viewport.width, height: viewport.height, top, bottom: bottomEdge, offset }, Boolean(core.foyerMode));
+      const pose = entryCamera(entryPreset, current, { width: viewport.width, height: viewport.height, top, bottom: bottomEdge, offset });
       if (!pose) return;
       core.setCameraPose(pose);
       appliedRef.current = core.getCameraPose();

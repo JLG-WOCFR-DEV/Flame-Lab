@@ -202,8 +202,9 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const more = page.getByRole('button', { name: 'Autres outils', exact: true });
   await more.click();
-  await page.getByRole('button', { name: 'Gaz 7', exact: true }).click();
-  assert.equal(await page.getByRole('button', { name: 'Autres outils : Gaz sélectionné' }).getAttribute('aria-expanded'), 'false');
+  await page.locator('#extra-tools').getByRole('button', { name: /^Gaz/ }).click(); // the digit is hidden on a phone
+  assert.equal(await more.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('.tool-dock [aria-pressed="true"]').innerText().then((text) => text.includes('Gaz')), true);
   await selectRecipe('Fumée');
   await selectRecipe('Feu de bois');
   await page.keyboard.press('1');

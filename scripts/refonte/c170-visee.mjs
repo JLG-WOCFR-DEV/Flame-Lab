@@ -76,7 +76,7 @@ async function probe(page, x, y, press = true) {
       onCanvas: document.elementFromPoint(x, y) === core.renderer.domElement,
       state: svg && svg.style.display !== 'none' ? svg.dataset.state ?? null : null, surface: svg?.dataset.surface ?? null,
       dot: dot && dot.style.display !== 'none' ? [Number(dot.getAttribute('cx')) + rect.left, Number(dot.getAttribute('cy')) + rect.top] : null,
-      water: water && { id: water.impact.id, aim: water.aim.id, blocked: water.blocked, point: water.impact.point, aimPoint: water.aim.point,
+      water: water && { id: water.impact.id, aim: water.aim.id, blocked: water.blocked, flames: water.throughFlames === true, point: water.impact.point, aimPoint: water.aim.point,
         screen: window.__C170_SCREEN__(water.impact.point), aimScreen: window.__C170_SCREEN__(water.aim.point), revision: water.impact.revision },
       revision: core.surfaceRevision,
     };
@@ -95,12 +95,13 @@ function verdict(all, label) {
   // Only positions where the canvas receives the pointer; the interface covers the others.
   const rows = all.filter((r) => r.onCanvas);
   const contact = rows.filter((r) => r.water);
-  const direct = contact.filter((r) => !r.water.blocked);
+  // C214: on the flames the wood right under them is aimed at, away from the pointer on purpose.
+  const direct = contact.filter((r) => !r.water.blocked && !r.water.flames);
   const pointerGap = direct.map((r) => Math.hypot(r.water.aimScreen[0] - r.x, r.water.aimScreen[1] - r.y));
   const dotGap = contact.filter((r) => r.dot).map((r) => Math.hypot(r.dot[0] - r.water.screen[0], r.dot[1] - r.water.screen[1]));
   const sentGap = contact.filter((r) => r.sent).map((r) => Math.hypot(...r.sent.map((v, i) => v - r.water.point[i])));
   const summary = {
-    label, probes: rows.length, coveredByInterface: all.length - rows.length, contact: contact.length, blocked: contact.length - direct.length, none: rows.length - contact.length,
+    label, probes: rows.length, coveredByInterface: all.length - rows.length, contact: contact.length, blocked: contact.filter((r) => r.water.blocked).length, flames: contact.filter((r) => r.water.flames).length, none: rows.length - contact.length,
     surfaces: Object.fromEntries([...new Set(contact.map((r) => r.water.id))].map((id) => [id, contact.filter((r) => r.water.id === id).length])),
     maxPointerGapPx: +Math.max(0, ...pointerGap).toFixed(3), maxDotGapPx: +Math.max(0, ...dotGap).toFixed(3), maxSentGapM: +Math.max(0, ...sentGap).toExponential(2),
     noneShowsCross: rows.filter((r) => !r.water).every((r) => r.state === 'aucun'),

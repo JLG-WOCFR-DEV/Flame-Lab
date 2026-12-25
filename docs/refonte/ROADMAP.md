@@ -20,6 +20,7 @@ Livrés et vérifiés sur le Mac M4, sans avis de l'utilisateur pour l'instant.
 
 | Lot | À regarder |
 |---|---|
+| [C214](journal/C214.md) | L'écran dégagé : trois outils, un menu « Plus », une ligne en bas |
 | [C213](journal/C213.md) | L'allumette et la prise du feu ; **le son** |
 | [C212](journal/C212.md) | Tornade et Explosion ; **le son** |
 | [C211](journal/C211.md) | Eau sur les bûches, poudres, explosion, vapeur ; **le son** |
@@ -69,6 +70,7 @@ sombre, à elles. **Fini quand** on reconnaît la scène sans lire son nom.
 ### Au passage
 
 - `FlameCore.ts` dépasse 3 000 lignes : sortir ce qui touche au foyer dans le premier lot qui y travaille.
+- `npm run app:explosion` échoue depuis avant C214 : la gerbe de l'outil Explosion monte à 65 % du cadre,
   son seuil de 42 % date de C9. Choisir la hauteur voulue, puis remettre le test d'accord.
 - `npm run studio:palette:browser` s'arrête en route : ses réglages de palette ont rejoint l'inspecteur le
   10 décembre. Le remettre à jour au prochain lot qui touche la palette ; son cadrage (`--framing`) passe.

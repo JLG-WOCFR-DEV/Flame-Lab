@@ -300,9 +300,9 @@ async function studio(context) {
   assert.ok(Math.abs(parseFloat(report.studio.targetAfterClick.left) - 62) < 1.5 && Math.abs(parseFloat(report.studio.targetAfterClick.top) - 36) < 1.5);
   const cameraBefore = await page.evaluate(() => window.__FLAME_CORE__.camera.position.toArray());
   await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
-  await page.mouse.down();
+  await page.mouse.down({ button: 'right' });
   await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.34, { steps: 12 });
-  await page.mouse.up();
+  await page.mouse.up({ button: 'right' });
   await wait(300);
   const cameraAfter = await page.evaluate(() => window.__FLAME_CORE__.camera.position.toArray());
   report.studio.drag = { target: await target(page), moved: Math.hypot(...cameraAfter.map((v, i) => v - cameraBefore[i])) };
@@ -370,7 +370,7 @@ async function studio(context) {
 }
 
 try {
-  browser = await chromium.launch({ channel: 'chrome', headless: false,
+  browser = await chromium.launch({ channel: 'chrome', headless: true,
     args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
   report.browser = browser.version();
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });

@@ -10,7 +10,9 @@ import './scenes/scenes.css';
  * one; the catalogue opens above it and closes on a choice, Escape or a click
  * outside. (It used to sit open across the bottom of the studio.)
  */
-export function PresetBar({ selected, tier, disabled, onSelect }: {
+export function PresetBar({ selected, logs = false, tier, disabled, onSelect }: {
+  /** C214: the logs that burn out are on screen: named as such, not as the plain recipe. */
+  logs?: boolean;
   selected: PresetId; tier: GridTier; disabled: boolean; onSelect: (id: PresetId) => void;
 }) {
   const query = new URLSearchParams(location.search);
@@ -34,7 +36,7 @@ export function PresetBar({ selected, tier, disabled, onSelect }: {
     <button type="button" ref={trigger} className="recipes-trigger surface" disabled={disabled} aria-expanded={open} aria-controls="recipes-catalogue"
       title="Changer de recette ou de scène" onClick={() => setOpen(!open)}>
       <span className={`recipe-art recipe-art--${scene?.preset ?? current.id}`} aria-hidden="true" />
-      <span className="recipes-current"><small>{scene ? 'Scène' : 'Recette'}</small>{scene?.label ?? current.label}</span>
+      <span className="recipes-current"><small>{scene ? 'Scène' : logs ? current.label : 'Recette'}</small>{scene?.label ?? (logs ? 'Bûches' : current.label)}</span>
       <span className="recipes-caret" aria-hidden="true">{open ? '▾' : '▴'}</span>
     </button>
     <div id="recipes-catalogue" className="recipes-catalogue surface" hidden={!open}>

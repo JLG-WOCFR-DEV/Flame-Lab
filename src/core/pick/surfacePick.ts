@@ -41,6 +41,8 @@ export interface WaterAim {
   readonly impact: SurfacePick;
   /** The pour meets another object before the aimed one. */
   readonly blocked: boolean;
+  /** C214: the pointer was on the flames: the wood right under them is aimed at, not the point under the pointer. */
+  readonly throughFlames?: boolean;
   /** Brush radius at the impact (tools.ts, from the domain height). */
   readonly radius: number;
   /** C170.3: the arc from the spout to the impact; absent with the vertical pour of C170. */
@@ -73,6 +75,8 @@ export class SurfacePicker {
   private readonly localDirection = new THREE.Vector3();
   private readonly inverse3 = new THREE.Matrix3();
   private readonly floor: PickFloor | null;
+  /** C214: bounds of the wood, for a pointer on the flames above it. */
+  private readonly wood = new THREE.Box3();
   readonly revision: number;
 
   constructor(props: readonly PickProp[], floor: PickFloor | null, revision: number) {
@@ -106,6 +110,7 @@ export class SurfacePicker {
       this.trees.push(tree);
       this.inverses.push(matrixWorld.clone().invert());
       this.normals.push(new THREE.Matrix3().getNormalMatrix(matrixWorld));
+      if (child.userData.kind === 'bois') this.wood.expandByObject(child);
     }
   }
 
@@ -144,6 +149,26 @@ export class SurfacePicker {
       }
     }
     return best;
+  }
+
+  /**
+   * C214: the wood under the flames a ray goes through, for a ray that meets no surface: its point
+   * in the upright plane of the hearth, straight down, slid towards the middle of the wood when it
+   * falls in a gap. Null beside the wood or more than `height` above it.
+   */
+  underFlames(origin: Vec3, direction: Vec3, height: number): SurfacePick | null {
+    const { wood } = this, length = Math.hypot(direction[0], direction[2]);
+    if (wood.isEmpty() || length < 1e-6) return null;
+    const x = (wood.min.x + wood.max.x) / 2, z = (wood.min.z + wood.max.z) / 2;
+    const t = ((x - origin[0]) * direction[0] + (z - origin[2]) * direction[2]) / length ** 2;
+    const at = [origin[0] + direction[0] * t, origin[1] + direction[1] * t, origin[2] + direction[2] * t];
+    if (t <= 0 || at[1] < wood.min.y || at[1] > wood.max.y + height
+      || at[0] < wood.min.x || at[0] > wood.max.x || at[2] < wood.min.z || at[2] > wood.max.z) return null;
+    for (let step = 0; step <= 8; step += 1) {
+      const hit = this.pick([at[0] + (x - at[0]) * step / 8, wood.max.y + 0.01, at[2] + (z - at[2]) * step / 8], [0, -1, 0]);
+      if (hit?.kind === 'bois') return hit;
+    }
+    return null;
   }
 
   /**

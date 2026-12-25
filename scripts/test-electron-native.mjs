@@ -177,6 +177,10 @@ try {
     const state = await readyStudio(cold);
     // firstWindow can attach after the initial document's init-script point.
     await page.evaluate(() => { window.__C24_document ??= `${Date.now()}-${Math.random()}`; });
+    // C214: the frame rate is hidden until asked for.
+    await page.getByRole('button', { name: 'FPS, rendu, qualité et diagnostic' }).click();
+    await page.getByRole('checkbox', { name: 'Afficher les FPS' }).check();
+    await page.keyboard.press('Escape');
     await page.waitForFunction(() => /\d+ fps/.test(document.querySelector('.graphics-fps')?.textContent ?? ''));
     await page.screenshot({ path: resolve(artifacts, 'studio.png') });
     assert.ok((await menuLabels()).includes('Réinitialiser le studio…'));

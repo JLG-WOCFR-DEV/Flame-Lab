@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 import { transformWithOxc } from 'vite';
 import { parseAst } from 'rolldown/parseAst';
 import { Vector3 } from 'three';
-import { GROUND_SPELLS, SPELL_KEYS, floorHit, spellAim, toNdc } from '../src/app/spellAim.ts';
+import { GROUND_SPELLS, SPELL_KEYS, castWhereItFits, floorHit, spellAim, toNdc } from '../src/app/spellAim.ts';
 import { SPELLS, compileSpell, createSpellSpace, spellInfo } from '../src/core/spells/grimoire.ts';
 import { createSpellBook } from '../src/core/spells/book.ts';
 import { showDomain } from '../src/core/show/score.ts';
@@ -58,6 +58,16 @@ function arenaView() {
   const wall = compileSpell('mur', spellAim('mur', { x: 0, y: -0.4 }, view), space, DT).voices[0].brushes;
   const a = wall[0].a, b = wall.at(-1).b, length = Math.hypot(b[0] - a[0], b[2] - a[2]);
   assert.ok(Math.abs(Math.abs(b[0] - a[0]) / length - 1) < 1e-9 && Math.abs(length - 2.5) < 1e-9, 'wall of 2.5 m across the view');
+  // C214: against a wall or a pillar a ground spell slides towards the middle until it fits; elsewhere one cast is enough.
+  const middle = [0, domain.min[1], 0], tried = [];
+  const attempt = (id) => (aim) => { tried.push(aim.point); try { compileSpell(id, aim, space, DT); return { ok: true }; } catch { return { ok: false, reason: 'visee' }; } };
+  for (const id of GROUND_SPELLS) for (const corner of [[domain.max[0], domain.min[1], 0], [0, domain.min[1], domain.min[2]], [domain.min[0], domain.min[1], domain.max[2]]]) {
+    assert.equal(castWhereItFits(id, { origin: arena.camera.position, point: corner }, middle, attempt(id)).ok, true, `${id} contre un bord : ${corner}`);
+  }
+  assert.equal(castWhereItFits('cercle', { origin: arena.camera.position, point: [domain.max[0], domain.min[1], 0] }, middle, attempt('cercle')).ok, true);
+  assert.ok(tried.at(-1)[0] < domain.max[0] && tried.at(-1)[0] > 0.2, `au plus près de la cible : ${tried.at(-1)}`);
+  tried.length = 0; castWhereItFits('cercle', { origin: arena.camera.position, point: middle }, middle, attempt('cercle')); assert.equal(tried.length, 1);
+  let calls = 0; assert.equal(castWhereItFits('cercle', { origin: middle, point: middle }, middle, () => { calls++; return { ok: false, reason: 'recharge' }; }).ok, false); assert.equal(calls, 1, 'un sort qui recharge n’est pas retenté');
   // floorHit: a ray going up or leaving the box misses.
   assert.equal(floorHit([0, 1, 0], [0, 1, 0], 0, [-1, 0, -1], [1, 2, 1]), null);
   assert.equal(floorHit([0, 1, 0], [1, -0.1, 0], 0, [-1, 0, -1], [1, 2, 1]), null);
@@ -180,7 +190,7 @@ function setup({ active = true, firstPerson = null, castSpell = true, shortcutsE
     canvasRef: { current: canvas }, coreRef: { current: core }, active, ready: true, shortcutsEnabled, castRef,
     Vector3: TestVector3, window, document, Element: class {},
     acceptsStudioShortcut: (event) => runInNewContext(`(${acceptsStudioShortcut.toString()})`, { document, Element: class {} })(event),
-    floorHit, spellAim, toNdc, spellInfo, SPELL_KEYS,
+    castWhereItFits, floorHit, spellAim, toNdc, spellInfo, SPELL_KEYS,
     onFeedback: (message, refused) => feedback.push([message, refused]), onCast: (result) => results.push(result),
   };
   const cleanup = runInNewContext(`${constants}\n(${code.slice(effect.start, effect.end)})`, context)();

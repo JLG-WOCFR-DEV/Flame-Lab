@@ -26,6 +26,7 @@ import { WIDE_FLOOR_STEP, WorkshopPanel, workshopFloor } from './WorkshopPanel.t
 import { AmbiencePanel } from './AmbiencePanel.tsx';
 import type { AmbienceId, WeatherId } from '../core/render/ambience.ts';
 import type { FieldView } from '../core/engine/FlameEngine.ts';
+import { LOGS_PREVIEW } from './welcomeFire.ts';
 import { namesAmbience, readAmbience, urlWithAmbience } from './ambienceLink.ts';
 
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
@@ -101,7 +102,8 @@ export function AppShell() {
   useActionKey('x', ready && shortcutsEnabled && capabilities.pyro.state !== 'unavailable' && Boolean(core?.detonate), detonate);
   useEffect(() => { if (ready) core?.setDebugField?.(field, fieldScale); }, [core, ready, field, fieldScale]);
   const effectiveWind = core?.effectiveWind ?? core?.flow.wind;
-  const paddleAvailable = capabilities.palette.state !== 'unavailable' && Boolean(core?.configurePaddle);
+  // Nothing is available while a scene is prepared, except to give up the paddle being added or put away.
+  const paddleAvailable = (paddleChange !== null || capabilities.palette.state !== 'unavailable') && Boolean(core?.configurePaddle);
   const activeTool = tool === 'porte' ? CARRIED_TOOL : TOOLS.find((entry) => entry.id === tool)!;
   const movingPaddle = paddleActive && tool === 'none';
   const toolHelp = floorMode === 'pour' ? 'Essence · glissez au sol pour verser une traînée jusqu’au feu' : floorMode === 'bidon' ? 'Bidons · cliquez au sol pour en poser (trois au plus), près du feu ou au bout d’une traînée' : tool === 'eau' ? 'Maintenez pour arroser le foyer ou le métal chaud · relâchez pour remplir l’arrosoir'
@@ -153,7 +155,7 @@ export function AppShell() {
     <PreparationPreview {...preparationTarget} ready={ready} failed={phase === 'error'} />
     <div className="scene-heading">
       <h1 className="sr-only">{preset.label}</h1>
-      <div className="recipes-corner" hidden={cinema}><PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={selectPreset} /></div>
+      <div className="recipes-corner" hidden={cinema}><PresetBar selected={presetId} logs={ready ? Boolean(core?.logFeed) : preparationTarget.sceneId === LOGS_PREVIEW} tier={tier} disabled={!ready} onSelect={selectPreset} /></div>
       {ready && <button type="button" className="cinema-toggle" aria-pressed={cinema} aria-keyshortcuts="H"
         aria-label={cinema ? 'Afficher l’interface' : 'Masquer l’interface'}
         title={cinema ? 'Afficher l’interface (H)' : 'Masquer l’interface (H)'} onClick={toggleCinema}>
@@ -202,7 +204,6 @@ export function AppShell() {
           </label>}
           {tool === 'none' && !movingPaddle && !grimoireOpen && <label className="hud-setting"><input type="checkbox" checked={shortcutsEnabled} onChange={e => setShortcutsEnabled(e.target.checked)} />Raccourcis clavier du studio</label>}
           {firstPerson && tool === 'porte' && <CarriedGauge onEdit={lit => saveToolSettings({ carriedPilot: lit })} coreRef={coreRef} ready={ready} />}
-          {grimoireOpen && <GrimoirePanel coreRef={coreRef} ready={ready} message={grimoireNotice} onCast={castFromPanel} />}
           {ready && movingPaddle && core?.paddle && <PaddlePanel onEdit={() => {
             const paddle = core.paddle;
             if (paddle) saveToolSettings({ paddleSettings: { shape: paddle.pose.shape ?? 'palette', angle: paddle.targetAngle, target: [...paddle.target] } });
@@ -231,6 +232,10 @@ export function AppShell() {
       {guided && <FirstStepsGuide coreRef={coreRef} tool={tool} onTool={(next) => { void selectTool(next); }} onStep={setStep} onClose={closeSteps}
         onCabin={() => { closeSteps(); void selectPreset('cabane'); }} />}
       {!guided && !preset.show && candle?.lit !== false && <WetFireNotice soaked={hud.soaked} preset={presetId} tool={tool} disabled={!ready} onDry={() => coreRef.current?.resetSimulation()} />}
+      {/* C214: the six spells stand by the scene, not in the closed inspector. */}
+      {grimoireOpen && <GrimoirePanel coreRef={coreRef} ready={ready} message={grimoireNotice} onCast={castFromPanel} />}
+      {/* C214: the playback keys and the main action of the scene share one line on wide screens. */}
+      <div className="main-line">
       <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} exportMount={exportMount}
         history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} capabilities={capabilities} onExportingChange={setExporting} ambienceLink={ambienceLink} />
       {presetId === 'explosion' && ready && <button type="button" className="detonate-cta" aria-keyshortcuts="X" disabled={capabilities.pyro.state === 'unavailable'} title={capabilities.pyro.reason} onClick={detonate}>Détoner <kbd>X</kbd></button>}
@@ -240,8 +245,9 @@ export function AppShell() {
       {candle && <button type="button" className="detonate-cta" aria-keyshortcuts="B" onClick={toggleCandle}>{candle.lit ? 'Souffler la bougie' : candle.spent ? 'Nouvelle bougie' : 'Rallumer la bougie'} <kbd>B</kbd></button>}
       {ready && core?.canRescue && <RescuePanel key={`${presetId}-${tier}`} coreRef={coreRef} shortcutsEnabled={shortcutsEnabled} onStart={() => { selectTool('eau'); }} />}
       {ready && typeof core?.paperSheets === 'number' && <button type="button" className="detonate-cta" disabled={capabilities.papier.state === 'unavailable'} title={capabilities.papier.reason} onClick={() => { if (capabilities.papier.state === 'unavailable') { if (capabilities.papier.reason) setToolNotice(capabilities.papier.reason); return; } coreRef.current?.throwPaper?.(); }}>Jeter une feuille</button>}
+      </div>
       <div className="bottom-row" data-framing-anchor>
-        <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson} spectacle={spectacle}
+        <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson}
           pyro={core?.detonate && capabilities.pyro.state !== 'unavailable' ? { open: pyroOpen, onToggle: () => { setPyroOpen(!pyroOpen); if (!pyroOpen) closeWorkshop(); } } : null}
           workshop={core?.pourFuel && capabilities.workshop.state !== 'unavailable' ? { open: workshopOpen, onToggle: () => { if (workshopOpen) closeWorkshop(); else { setWorkshopOpen(true); setPyroOpen(false); } } } : null}
           grimoire={grimoireAvailable ? { open: grimoireOpen, onToggle: toggleGrimoire } : null}

@@ -1821,7 +1821,8 @@ export class FlameCore implements FlameEngine {
   /**
    * C170: water aim. The palette blade and the Brasier bed keep their own
    * surfaces; elsewhere the drawn surface under the pointer, then the first
-   * contact of a pour from the rose above it. Null: nothing to wet.
+   * contact of a pour from the rose above it. C214: on the flames, the wood
+   * right under them. Null: nothing to wet.
    */
   pickWater(ndcX: number, ndcY: number): WaterAim | null {
     const height = this.preset.worldHeight;
@@ -1845,9 +1846,11 @@ export class FlameCore implements FlameEngine {
       if (t >= 0 && Math.abs(point.x - bed.a[0]) <= bed.b[0] && Math.abs(point.z - bed.a[2]) <= bed.b[2]) return flat('nappe', 'bois', point, [0, 1, 0]);
     }
     const surfaces = this.surfaces();
-    const aim = surfaces.pick([origin.x, origin.y, origin.z], [direction.x, direction.y, direction.z]);
+    const from: Vec3 = [origin.x, origin.y, origin.z], along: Vec3 = [direction.x, direction.y, direction.z];
+    const drawn = surfaces.pick(from, along), aim = drawn ?? surfaces.underFlames(from, along, height * 0.6);
     if (!aim) return null;
-    return this.waterJet === 'arrosoir' ? surfaces.pour(aim, height * SPRAY_ROSE_HEIGHT, radius) : this.planned({ aim, impact: aim, blocked: false, radius });
+    const result = this.waterJet === 'arrosoir' ? surfaces.pour(aim, height * SPRAY_ROSE_HEIGHT, radius) : this.planned({ aim, impact: aim, blocked: false, radius });
+    return drawn ? result : { ...result, throughFlames: true };
   }
 
   /**

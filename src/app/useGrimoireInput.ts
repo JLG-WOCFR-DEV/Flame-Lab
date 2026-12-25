@@ -3,7 +3,7 @@ import { Vector3 } from 'three/webgpu';
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import type { SpellCastResult } from '../core/spells/book.ts';
 import { spellInfo, type SpellId } from '../core/spells/grimoire.ts';
-import { SPELL_KEYS, floorHit, spellAim, toNdc, type AimView } from './spellAim.ts';
+import { SPELL_KEYS, castWhereItFits, floorHit, spellAim, toNdc, type AimView } from './spellAim.ts';
 import { acceptsStudioShortcut } from './keyboardShortcuts.ts';
 
 /** A press that moves less than this (CSS px) and lasts less than CLICK_MS moves the target; a longer drag orbits. */
@@ -54,7 +54,8 @@ export function useGrimoireInput(canvasRef: RefObject<HTMLCanvasElement | null>,
       const label = spellInfo(id).label;
       const target = spellAim(id, aim, view());
       if (!target) { say(`${label} : la cible est hors de la scène.`, true); return; }
-      const result = core.castSpell!(id, target);
+      const { min, size } = core.solverForTools.bounds;
+      const result = castWhereItFits<SpellCastResult>(id, target, [min.x + size.x / 2, min.y, min.z + size.z / 2], (at) => core.castSpell!(id, at));
       if (typeof onCast === 'function') onCast(result);
       say(result.ok ? `${label} lancé.` : result.message, !result.ok);
     };

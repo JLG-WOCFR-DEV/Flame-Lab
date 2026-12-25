@@ -5,16 +5,16 @@ type Vec3 = readonly [number, number, number];
 
 /**
  * C169.4: hearths framed at entry from their envelope, the wood and its visible
- * flames. C210: the tongues of Bois reach 1 m (median), on its brushes as on its own logs
- * (`?foyer=buches`), which a wide screen shows closer (`foyerTop`): the tallest tongues may leave
- * the frame. C203: the house too, whole on a phone.
+ * flames. C210: the tongues of Bois reach 1 m (median), on its brushes as on its own logs.
+ * C203: the house too, whole on a phone. C214: on a wide screen (`wideTop`) the controls leave more
+ * height: it goes to the flames, the wood keeps the size it had.
  * C212: the whirl and the fireball, which stand on no wood: `foot` is the half width kept in view. Other recipes keep their camera.
  */
-const ENVELOPES: Partial<Record<PresetId, { flameTop: number; foyerTop?: number; foot?: number }>> = {
-  bois: { flameTop: 1.05, foyerTop: 0.975 },
-  cabane: { flameTop: 1.35 },
-  tornade: { flameTop: 3.75, foot: 0.6 },
-  explosion: { flameTop: 4, foot: 1 },
+const ENVELOPES: Partial<Record<PresetId, { flameTop: number; wideTop: number; foot?: number }>> = {
+  bois: { flameTop: 1.05, wideTop: 1.155 },
+  cabane: { flameTop: 1.35, wideTop: 1.47 },
+  tornade: { flameTop: 3.75, wideTop: 4.06, foot: 0.6 },
+  explosion: { flameTop: 4, wideTop: 4.82, foot: 1 },
 };
 
 /** Wood width aimed for, as a fraction of the canvas: 42–55 % on a wide screen, 70–88 % in portrait. */
@@ -67,7 +67,7 @@ export function hasEntryFraming(preset: PresetId): boolean {
  * and height chosen so the wood fills the aimed width unless the flames would
  * leave the free band, in which case the flames win. Null without an envelope.
  */
-export function entryCamera(preset: PresetId, camera: CameraPose, area: FramingArea, foyer = false): CameraPose | null {
+export function entryCamera(preset: PresetId, camera: CameraPose, area: FramingArea): CameraPose | null {
   const envelope = ENVELOPES[preset];
   if (!envelope || !hasEntryFraming(preset) || area.width <= 0 || area.height <= 0) return null;
   const wood = woodPoints(preset);
@@ -77,7 +77,7 @@ export function entryCamera(preset: PresetId, camera: CameraPose, area: FramingA
   const middle = [(min[0] + max[0]) / 2, (min[2] + max[2]) / 2];
   const half = [(max[0] - min[0]) / 4, (max[2] - min[2]) / 4];
   const aspect = area.width / area.height;
-  const flameTop = foyer && aspect >= 1 ? envelope.foyerTop ?? envelope.flameTop : envelope.flameTop;
+  const flameTop = aspect >= 1 ? envelope.wideTop : envelope.flameTop;
   const flames: Vec3[] = [];
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) flames.push([middle[0] + sx * half[0], flameTop, middle[1] + sz * half[1]]);
   const all = [...wood, ...flames];

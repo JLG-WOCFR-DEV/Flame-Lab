@@ -210,6 +210,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C211](refonte/journal/C211.md) — quatre gestes refaits : eau qui fait baisser le feu, poudres aux couleurs franches, explosion en boule sans sol blanc, vapeur en lambeaux.
 - [C212](refonte/journal/C212.md) — Tornade tressée par deux foyers qui tournent ; Explosion d'une caisse, boule de feu en champignon et planches qui volent.
 - [C213](refonte/journal/C213.md) — Allumer le feu soi-même : foyer froid, petit bois, allumette, bois mouillé qui refuse.
+- [C214](refonte/journal/C214.md) — L'écran dégagé : trois outils et un menu « Plus », une ligne en bas, sorts de nouveau visibles.
 - [C205](refonte/journal/C205.md) — flamme 2D : noms des curseurs lisibles de nouveau, calcul GPU réduit de plus d’un tiers à simulation égale.
 - [C176](refonte/journal/C176.md) — souffler sur les braises (C176.3, table corrigée) et ajouter une bûche sans réinitialiser (C176.2) sur le foyer expérimental, plus la lecture des bancs corrigée.
 - [C186a](refonte/journal/C186a.md) — Correctif `outil-souffle` (`brush.strength`) et profilage CPU opt-in zéro allocation de `ApproxFlameEngine` (`c186:profile`, 430–545 dégradés/image, verdict `indéterminé` sur M4).

@@ -217,5 +217,19 @@ const tall = new SurfacePicker(props, { y: 0, min: [-1.8, 0, -1.8], max: [1.8, 3
 assert.deepEqual(planPour(tall, lanePlan.aim, projectView).spout, lanePlan.spout);
 checks.push('gabarit découplé : même bec pour un domaine deux fois plus haut');
 
+// 17. C214: a pointer on the flames above the wood waters the wood right under it; beside the fire or far above, nothing.
+let onFlames = 0;
+for (const x of [-0.2, -0.1, 0, 0.1, 0.2]) for (const y of [0.5, 0.8, 1.1]) {
+  const ray = towards(eye, [x, y, 0]);
+  if (picker.pick(eye, ray)) continue;
+  const under = picker.underFlames(eye, ray, 1.08);
+  assert.ok(under && under.kind === 'bois' && Math.hypot(under.point[0] - x, under.point[2]) < 0.35, `flamme (${x}, ${y}) : ${JSON.stringify(under?.point)}`);
+  onFlames++;
+}
+assert.ok(onFlames >= 10, `visées dans la flamme : ${onFlames}`);
+for (const away of [[0, 1.75, 0], [1.2, 0.8, -1], [-1.2, 0.8, 1]]) assert.equal(picker.underFlames(eye, towards(eye, away), 1.08), null, `à côté du feu : ${away}`);
+assert.equal(new SurfacePicker([], floor, 11).underFlames(eye, towards(eye, [0, 0.8, 0]), 1.08), null);
+checks.push(`pointeur sur les flammes : ${onFlames} visées tombent sur le bois juste dessous, aucune à côté du feu`);
+
 picker.dispose(); placed.dispose(); covered.dispose(); tall.dispose();
 for (const check of checks) console.log(`[core:pick] ${check}`);

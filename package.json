@@ -36,6 +36,7 @@
     "c187:foyer:browser": "node scripts/refonte/c187-foyer.mjs",
     "c188:nappes:browser": "node scripts/refonte/c188-nappes.mjs",
     "c172:accueil:browser": "node scripts/refonte/c172-accueil.mjs",
+    "c214:studio:browser": "node scripts/refonte/c214-studio.mjs",
     "c206:premiers-pas:browser": "node scripts/refonte/c206-premiers-pas.mjs",
     "c204:bande-annonce": "node scripts/refonte/c204-bande-annonce.mjs",
     "c204:lien:browser": "node scripts/refonte/c204-lien.mjs",

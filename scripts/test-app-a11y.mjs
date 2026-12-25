@@ -205,10 +205,13 @@ try {
     }
     await page.screenshot({ path: resolve(out, 'visee-clavier.png') });
     check('1–7, orbite, flèches et Espace : sept outils, activation et relâchement');
-    await activate(button('Autres outils : Gaz sélectionné'));
+    // C214: the tool in use sits in the rail, and only there.
+    assert.equal(await page.locator('.tool-dock').getByRole('button', { name: 'Gaz 7', exact: true }).getAttribute('aria-pressed'), 'true');
+    await activate(button('Autres outils'));
     await audit('Outils supplémentaires');
     await tabTo(button('Étincelle 5'), true); await page.keyboard.press('Enter');
-    assert.equal(await button('Autres outils : Étincelle sélectionné').getAttribute('aria-expanded'), 'false');
+    assert.equal(await button('Autres outils').getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator('.tool-dock').getByRole('button', { name: 'Étincelle 5', exact: true }).getAttribute('aria-pressed'), 'true');
     await activate(button('Inspecteur'));
     await audit('Réglages simples');
     // C169: a chosen tool prepares the Outil tab; Home on the tab list returns to Flamme.

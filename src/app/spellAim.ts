@@ -39,6 +39,19 @@ export function spellAim(id: SpellId, ndc: { x: number; y: number }, view: AimVi
   return { origin: [view.origin[0], view.origin[1], view.origin[2]], point };
 }
 
+/** C214: `cast` at the aimed point; a spell without room there slides towards `middle` until it fits, by tenths. */
+export function castWhereItFits<R extends { readonly ok: boolean; readonly reason?: string }>(
+  id: SpellId, aim: { origin: Vec3; point: Vec3 }, middle: Vec3, cast: (aim: { origin: Vec3; point: Vec3 }) => R,
+): R {
+  const first = cast(aim);
+  let result = first;
+  for (let tenth = 1; tenth <= 10 && GROUND_SPELLS.has(id) && !result.ok && result.reason === 'visee'; tenth += 1) {
+    const [x, y, z] = aim.point, share = tenth / 10;
+    result = cast({ origin: aim.origin, point: [x + (middle[0] - x) * share, y, z + (middle[2] - z) * share] });
+  }
+  return result.ok ? result : first;
+}
+
 /** Floor point of a ray (camera position, direction) at height `floor`, inside the box; null when it misses. */
 export function floorHit(from: Vec3, direction: Vec3, floor: number, min: Vec3, max: Vec3): Vec3 | null {
   if (!(direction[1] < -1e-6)) return null;

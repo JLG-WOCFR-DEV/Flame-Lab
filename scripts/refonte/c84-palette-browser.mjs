@@ -72,7 +72,7 @@ try {
     for (const [preset, arms] of [['bois', [false, true]], ['brasier', [true, false]]]) for (const active of arms) {
       const { page, context } = await openStudio(preset, '&measure=1');
       try {
-        if (active) { await toggle(page).click(); await ready(page, preset, true); }
+        if (active) { await pressToggle(page); await ready(page, preset, true); }
         const conditions = await page.evaluate(() => {
           const core = window.__FLAME_CORE__;
           return { profile: core.renderProfile, tier: core.gridTier, dims: core.solverForTools.grid.dims,
@@ -109,7 +109,7 @@ try {
     });
 
     await holdWarmup(page);
-    await toggle(page).click();
+    await pressToggle(page);
     await page.getByRole('button', { name: 'Annuler l’ajout de la palette' }).click();
     await page.evaluate(() => window.releaseC84Warmup());
     await ready(page, 'bois', false);
@@ -118,9 +118,12 @@ try {
 
     const saved = () => page.evaluate(() => ({ url: location.href, storage: Object.entries(localStorage).sort() }));
     const before = await saved();
-    await toggle(page).click();
+    await pressToggle(page);
     await ready(page, 'bois', true);
-    assert.deepEqual(await saved(), before, 'palette activation leaves scene persistence unchanged');
+    // The palette is remembered as the tool in hand; no setting of the scene moves.
+    const held = await saved(), written = held.storage.filter(([key]) => !before.storage.some(([name]) => name === key));
+    assert.deepEqual({ ...held, storage: held.storage.filter((entry) => !written.includes(entry)) }, before);
+    assert.deepEqual(written.map(([key, value]) => [key, JSON.parse(value).document.selectedTool]), [['flame-studio:scene:v1:preset:bois', 'palette']]);
     const blade = () => page.evaluate(() => {
       const c = window.__FLAME_CORE__, p = c.paddle.mesh.position.clone().project(c.camera);
       return { xy: [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2], center: c.paddle.mesh.position.toArray(),
@@ -133,7 +136,8 @@ try {
     await page.mouse.move(start.xy[0] - 100, start.xy[1] + 20, { steps: 12 });
     await page.waitForFunction((p) => window.__FLAME_CORE__.paddle.mesh.position.distanceTo(
       window.__FLAME_CORE__.paddle.mesh.position.clone().fromArray(p)) > 0.07, start.center);
-    assert.deepEqual((await blade()).camera, start.camera);
+    // The orbit controls round the pose they hold at the last bit.
+    assert.ok((await blade()).camera.every((value, axis) => Math.abs(value - start.camera[axis]) < 1e-9), 'appareil immobile');
     await page.mouse.up();
     assert.ok(await page.evaluate(() => window.__FLAME_CORE__.controls.enabled));
     const again = await blade();
@@ -146,9 +150,9 @@ try {
     assert.ok(await page.evaluate(() => window.__FLAME_CORE__.controls.enabled));
     const orbitBefore = (await blade()).camera;
     await page.mouse.move(230, 390);
-    await page.mouse.down();
+    await page.mouse.down({ button: 'right' });
     await page.mouse.move(330, 395, { steps: 8 });
-    await page.mouse.up();
+    await page.mouse.up({ button: 'right' });
     assert.notDeepEqual((await blade()).camera, orbitBefore);
     report.checks.push('saisie native, glisser, appareil immobile, relâchement, Échap, orbite hors palette');
 
@@ -192,7 +196,7 @@ try {
     await page.setViewportSize({ width: 650, height: 900 });
     const more = page.getByRole('button', { name: 'Autres outils', exact: true });
     await more.click();
-    await toggle(page).click();
+    await pressToggle(page);
     await page.getByRole('button', { name: 'Annuler le retrait de la palette' }).click();
     await page.evaluate(() => window.releaseC84Warmup());
     await ready(page, 'bois', true);
@@ -231,7 +235,7 @@ try {
       await ready(page, id, false);
       if (id === 'cabane') assert.match(await page.locator('.action-notice').innerText(), /Palette rangée pour ouvrir Cabane/);
       assert.equal(await exposure(2.5), 2.5);
-      await toggle(page).click();
+      await pressToggle(page);
       await ready(page, 'brasier', true);
       assert.match(await page.locator('.action-notice').innerText(), new RegExp(`Brasier remplace ${label}.*réglages de ${label} sont gardés`));
       await choose(label);
@@ -240,7 +244,7 @@ try {
     }
     await choose('Feu de bois');
     await ready(page, 'bois', false);
-    await toggle(page).click();
+    await pressToggle(page);
     await ready(page, 'bois', true);
     assert.ok(await sameHardware());
     report.checks.push('réglages Expert de Cabane et Couloir restaurés après passage à Brasier');
@@ -249,7 +253,7 @@ try {
     // keep its mesh as an identical occlusion control, as in C74.
     let valuesBefore, position;
     for (const active of [true, false]) {
-      if (!active) { await toggle(page).click(); await ready(page, 'bois', false); }
+      if (!active) { await pressToggle(page); await ready(page, 'bois', false); }
       position ??= await page.evaluate(async () => {
         const c = window.__FLAME_CORE__;
         c.stop();
@@ -337,7 +341,7 @@ try {
     }
     report.checks.push('champ scalaire et vitesse, témoin avec mesh identique, vitesse de paroi mobile comparée au miroir CPU');
     assert.ok(await sameHardware());
-    await toggle(page).click();
+    await pressToggle(page);
     await ready(page, 'bois', true);
     await page.mouse.move(...(await blade()).xy);
     await page.mouse.down();
@@ -430,7 +434,7 @@ async function checkSharedSaves(browser, port, report, scenarios) {
       };
       const palette = async (page) => {
         await page.bringToFront();
-        await toggle(page).click();
+        await pressToggle(page);
         await ready(page, 'brasier', true);
       };
       const exposure = async (page, value) => {
@@ -585,46 +589,13 @@ async function checkParkedFraming(openStudio, report, reference) {
           continue;
         }
 
-        // The only parked layout addition to eb71060 is the in-flow Palette
-        // command. Plus and its absolutely positioned menu keep their sizes.
-        const command = page.locator('.tool-dock [data-paddle-toggle]');
-        const inDock = await command.isVisible();
-        await command.evaluate((button) => { button.style.display = 'none'; });
-        const baseline = await measure(page);
-        await command.evaluate((button) => { button.style.removeProperty('display'); });
-        await measure(page);
-        report.framing.push({ label, width, baseline, current, inDock });
-
+        // C214: a parked palette adds nothing to the rail, at any width: its command waits in the menu.
+        report.framing.push({ label, width, current });
         const name = `${label} à ${width} px`;
-        for (const property of ['offset', 'bottomTop', 'oneRow']) {
-          if (current[property] !== baseline[property]) {
-            errors.push(`${name} · ${property} : ${current[property]} au lieu de ${baseline[property]}`);
-          }
-        }
+        if (await page.locator('.tool-dock [data-paddle-toggle]').count()) errors.push(`${name} : Palette rangée dans le rail`);
         assert.ok(current.dock[0] >= 0 && current.dock[1] <= width, `${name} : ${current.dock}`);
         if (label === 'Feu de bois') {
-          assert.equal(inDock, width >= 721, `placement de Palette · ${name}`);
           const more = page.getByRole('button', { name: 'Autres outils', exact: true });
-          if (width === 1280) {
-            // Change the available space without crossing a viewport breakpoint.
-            await command.focus();
-            const row = page.locator('.bottom-row');
-            await row.evaluate((node) => {
-              const childrenWidth = [...node.children].reduce((sum, child) => sum + child.getBoundingClientRect().width, 0);
-              node.style.maxWidth = `${childrenWidth + parseFloat(getComputedStyle(node).columnGap) - 1}px`;
-            });
-            assert.equal((await measure(page)).offset, baseline.offset);
-            assert.equal(await command.isVisible(), false);
-            assert.equal(await more.evaluate((button) => document.activeElement === button), true);
-            await more.click();
-            await page.locator('.extra-tools [data-paddle-toggle]').focus();
-            await row.evaluate((node) => { node.style.removeProperty('max-width'); });
-            await measure(page);
-            assert.equal(await command.isVisible(), true);
-            assert.equal(await command.evaluate((button) => document.activeElement === button), true);
-            await page.keyboard.press('Escape');
-          }
-          if (inDock) continue;
           await more.click();
           assert.equal(await toggle(page).count(), 1);
           assert.ok(await page.locator('.extra-tools [data-paddle-toggle]').isVisible());
@@ -639,7 +610,7 @@ async function checkParkedFraming(openStudio, report, reference) {
 }
 
 function toggle(page) { return page.locator('[data-paddle-toggle]:visible'); }
-// A long recipe label moves Palette into « Autres outils » (C84 framing fix): open it first when needed.
+// C214: a parked palette waits in « Autres outils »: open it first.
 async function pressToggle(page) {
   if (await toggle(page).count() === 0) await page.getByRole('button', { name: 'Autres outils', exact: true }).click();
   await toggle(page).click();

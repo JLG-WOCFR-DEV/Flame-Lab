@@ -53,8 +53,9 @@ Dans l'ordre.
 | Lot | Ce qu'on verra | Fini quand |
 |---|---|---|
 | **C220 · La clairière** | Fait ([C220](journal/C220.md)) : arbres variés, bouleaux, sapins retombants, fougères, tronc couché, sol et pierres moussues, brume et lune, lumière chaud → froid | À juger sur la planche et la vidéo 12 s avant C221 |
-| **C221 · Une flamme plus libre** | Fini les colonnes droites : grandes langues et petits tourbillons, morceaux qui se détachent, calmes et reprises, braises plus présentes | Préférée en vidéo à l'actuelle, avec de vrais feux filmés comme repère |
+| **C221 · Une flamme plus libre** | Fini les colonnes droites : grandes langues, petits tourbillons et volutes charnues, morceaux qui se détachent, calmes et reprises, **fumée pyroclastique dense illuminée de l'intérieur** (cœur blanc-jaune → orange → volutes rouge-brun opaques → suie noire en haut, diffusion multiple forte), braises plus présentes | Préférée en vidéo à l'actuelle, avec de vrais feux filmés comme repère |
 | **C218b · Ultra** | Voir le [contrat](#ultra) | On reconnaît Ultra à l'aveugle sur une vidéo |
+| **C239 · Scènes vitrines HD** | 1 à 2 sujets haute définition chargés à la demande en Détaillé/Ultra (un vrai arbre feuillu qui s'embrase avec découpe fine feuille par feuille, et un sujet détaillé maison/épave en `.glb` + `.ktx2`, licences vérifiées) | Les flammes lèchent à travers les feuilles et ouvertures sans ralentir l'ouverture du studio |
 | **C222 · Basique, suite** | Flammes cachées par ce qui est devant, bois qui se consume simplement, décor léger en plusieurs plans | Il donne envie de jouer sur une vraie petite machine |
 | **C223 · Accueil et catalogue** | Voir [ci-dessous](#accueil) | Un visiteur trouve quoi faire sans aide |
 | **C224 · De vraies machines** | Un vrai téléphone, Safari, Windows avec la RTX 4080, un ordinateur modeste | Chaque machine a son essai écrit, défauts compris |
@@ -62,12 +63,10 @@ Dans l'ordre.
 <a id="ultra"></a>
 **Contrat d'Ultra (C218b).** Sur la RTX 4080, même cadrage en M, Détaillé et Ultra :
 
-1. La flamme garde la hauteur et la chaleur de M, avec des langues plus fines. La grille L avait perdu cela
-   avant C215 ; vérifier la grille XL.
-2. La fumée sculptée allégée ([C189](ROADMAP_FLAME_LAB_2026_12_20.md#image)) sur les Bûches.
-3. Air qui tremble, lumière dans la fumée et ombres au sol visibles en mouvement.
-4. En option, un paquet de décor haute définition (textures `.ktx2`, végétation, rochers), chargé après le feu
-   et réservé à Détaillé et Ultra. Licences vérifiées avant tout ajout.
+1. La flamme garde la hauteur et la chaleur de M, avec des langues fines, des gros tourbillons et des panaches charnus. La grille L avait perdu cela avant C215 ; vérifier la grille XL.
+2. **Fumée pyroclastique dense** ([C189](ROADMAP_FLAME_LAB_2026_12_20.md#image) poussée) sur les Bûches et les grandes scènes : suie épaisse fortement illuminée de l'intérieur par diffusion multiple, opaque en haut.
+3. **Vraies ombres portées dynamiques du feu** (shadow map centrée sur le foyer sur les bûches, pierres, arbres et Cabane), air qui tremble et lumière dans la fumée visibles en mouvement.
+4. En option, un paquet de décor haute définition (textures `.ktx2`, végétation, rochers), chargé après le feu et réservé à Détaillé et Ultra, prolongé par les scènes vitrines **C239**. Licences vérifiées avant tout ajout.
 
 <a id="accueil"></a>
 **Accueil (C223).** Un seul écran, qui se découvre peu à peu, et non trois modes séparés :
@@ -107,7 +106,7 @@ Un seul lieu nouveau à cette étape : **chalet** ou **forge**, au choix de l'ut
 |---|---|
 | **C192 · Rejouer** | Enregistrer dix secondes de gestes depuis un départ propre, puis les rejouer à l'identique |
 | **C230 et C231 · Filmer** | Poser des caméras, tracer un mouvement, ralentir, sur une bande de temps simple |
-| **C232 · Exporter** | Le direct est fait ([C232a](journal/C232a.md)) ; reste l'**image par image** pour la haute définition, sans saccade même en Ultra, avec le son |
+| **C232 · Exporter** | Le direct est fait ([C232a](journal/C232a.md)) ; reste l'**image par image** hors temps réel pour la haute définition (mode cinéma : grille XL, pas de raymarch renforcés, sans la limite des 16 ms), sans saccade même en Ultra, avec le son |
 | **C233 et C234 · Garder et partager** | Ses créations, ses favoris, un lien qui les rouvre |
 | **C235 · Finition** | Accessibilité, stabilité |
 | **C236 · Se montrer** | La bande-annonce, faite avec le studio lui-même |
@@ -129,6 +128,7 @@ Rien n'est supprimé. Chaque piste a sa condition de reprise.
 
 | Piste | Reprise si |
 |---|---|
+| Path tracing temps réel (reflets exacts, GI multi-rebonds) | un moteur natif Vulkan/DX12 avec RT Cores (RTX 4080) ou Unreal Engine 5.9 est choisi ; hors portée de WebGPU navigateur |
 | Autres lieux (plage), autres matières (feuilles, bois humide, cire), propagation à une forêt | la v0.9 est retenue |
 | Planches pour Unreal 5.9 (C180), sorties EXR (C197) | un projet Unreal précis en a besoin |
 | Pyro-VJ, instrument musical (C193) | l'utilisateur s'en sert |

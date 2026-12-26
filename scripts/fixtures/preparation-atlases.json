@@ -484,8 +484,8 @@
       "lastStep": 2126,
       "cardStep": 2036,
       "src": "/effect-library/cabane-atlas.webp",
-      "byteLength": 437222,
-      "sha256": "eeceab2548b0a9157cbacd81ce22b12236e89195fe75f5c6e7af697376630c86",
+      "byteLength": 402924,
+      "sha256": "095f2c4baa90110bd00dc03d53c1b57bd737037fd6dfd3d8e07ab8c2a6bcb6e4",
       "dimensions": [
         3072,
         2304
@@ -497,13 +497,17 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/cabane-card.webp",
-        "byteLength": 9460,
-        "sha256": "2654b677660b949727d9472ef7f309ab6a3ac8487f910e4d2a62e6d1e53143f2",
+        "byteLength": 9022,
+        "sha256": "2ec780b7138c945ddd69838173bd49fda777b25855f6e42fa3df02e5a88a35cb",
         "dimensions": [
           480,
           160
         ]
-      }
+      },
+      "capturedOn": "2026-12-26",
+      "commit": "225e9bf531c2139cc698f1cdbd005c5e63b0b8d6",
+      "browserVersion": "159.0.8154.113",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },
     {
       "id": "festival",
@@ -1104,8 +1108,8 @@
       "cardStep": 416,
       "minQuality": 30,
       "src": "/effect-library/scene-buches-atlas.webp",
-      "byteLength": 175042,
-      "sha256": "18f48cb128ee85177198166e364e591f19eaa0951a3918672426e814f78c6dea",
+      "byteLength": 190236,
+      "sha256": "e3fe167c209e86d9028ea3bef6c5e45dbe9ca2fff44afbb94daaabf607d64832",
       "dimensions": [
         3072,
         2304
@@ -1114,7 +1118,11 @@
       "columns": 8,
       "rows": 6,
       "frameCount": 48,
-      "fps": 16
+      "fps": 16,
+      "capturedOn": "2026-12-26",
+      "commit": "225e9bf531c2139cc698f1cdbd005c5e63b0b8d6",
+      "browserVersion": "159.0.8154.113",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     }
   ]
 }

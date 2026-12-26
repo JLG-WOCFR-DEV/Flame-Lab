@@ -893,8 +893,8 @@
       "cardStep": 596,
       "minQuality": 30,
       "src": "/effect-library/tornade-atlas.webp",
-      "byteLength": 273454,
-      "sha256": "bd953aabec741aeb6331c68e50bfaef38298d770dac8ec787061e425377c052b",
+      "byteLength": 278134,
+      "sha256": "3de87bd610d2b2287e009c8db7a8694ef8214f87a187529aa4b862d987f932b4",
       "dimensions": [
         3072,
         2304
@@ -906,15 +906,15 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/tornade-card.webp",
-        "byteLength": 4698,
-        "sha256": "7101d538f2b587c9a83297b219b0016ea468655c362b672f2838505842f7376f",
+        "byteLength": 4776,
+        "sha256": "cf903591c8909c4fef861e4062461cc856619ca71bba3c0d8df32bdf2fc0f36e",
         "dimensions": [
           480,
           160
         ]
       },
-      "capturedOn": "2026-12-25",
-      "commit": "66783d0e4e8fe179114b5e7adb5963c501e192f9",
+      "capturedOn": "2026-12-26",
+      "commit": "07dfd6f3b3b81fbe92eb8acb7a5cbdb7e5e7e47e",
       "browserVersion": "159.0.8154.113",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },
@@ -1033,8 +1033,8 @@
       "cardStep": 251,
       "minQuality": 30,
       "src": "/effect-library/explosion-atlas.webp",
-      "byteLength": 200220,
-      "sha256": "3c42a17deadaff34ca18d6a34f8c4ece9c56e0147645aa41849118b37e70d1f5",
+      "byteLength": 192100,
+      "sha256": "b83436e3ed1d77eec565dfac7ac584ca5b4d9b7538e18af2de92d1db76d40aab",
       "dimensions": [
         3072,
         2304
@@ -1046,15 +1046,15 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/explosion-card.webp",
-        "byteLength": 8872,
-        "sha256": "1f129b78edc5cbb6698af3092080994ec0b9e58c69a9283a2b0e9a50ec1c7962",
+        "byteLength": 8490,
+        "sha256": "d9d501b6e85616deae901c9de5344a23f69e8fac3b490762a4c73238ad0e1b4d",
         "dimensions": [
           480,
           160
         ]
       },
-      "capturedOn": "2026-12-25",
-      "commit": "66783d0e4e8fe179114b5e7adb5963c501e192f9",
+      "capturedOn": "2026-12-26",
+      "commit": "07dfd6f3b3b81fbe92eb8acb7a5cbdb7e5e7e47e",
       "browserVersion": "159.0.8154.113",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },

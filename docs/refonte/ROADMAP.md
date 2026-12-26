@@ -34,6 +34,7 @@ Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 | Scène | À regarder ou à écouter | Lots |
 |---|---|---|
 | **Bûches** | Mode cheminée, sève, bois accéléré ; allumette ; eau et vapeur ; flammes sans trame | [C219](journal/C219.md), [C177](journal/C177.md), [C213](journal/C213.md), [C211](journal/C211.md) |
+| **Clairière** | Arbres variés, bouleaux, sapins retombants, sol et pierres moussues, brume et lune | [C220](journal/C220.md) |
 | **Tornade, Explosion** | La plaine et la carrière, retouchées ; le son | [C219](journal/C219.md), [C217](journal/C217.md), [C212](journal/C212.md) |
 | **Basique** | Langues de feu, bûches, bougie, cabane | [C218](journal/C218.md) |
 | **Bougie** | La fonte et sa durée | [C207](journal/C207.md), [C202](journal/C202.md) |
@@ -51,7 +52,7 @@ Dans l'ordre.
 
 | Lot | Ce qu'on verra | Fini quand |
 |---|---|---|
-| **C220 · La clairière** | Première image de l'app : arbres variés et lisibles, sol, pierres et écorce plus naturels, brume et lune, lumière qui va du chaud au froid | On la préfère à l'actuelle, sans téléchargement ni ouverture plus lente |
+| **C220 · La clairière** | Fait ([C220](journal/C220.md)) : arbres variés, bouleaux, sapins retombants, fougères, tronc couché, sol et pierres moussues, brume et lune, lumière chaud → froid | À juger sur la planche et la vidéo 12 s avant C221 |
 | **C221 · Une flamme plus libre** | Fini les colonnes droites : grandes langues et petits tourbillons, morceaux qui se détachent, calmes et reprises, braises plus présentes | Préférée en vidéo à l'actuelle, avec de vrais feux filmés comme repère |
 | **C218b · Ultra** | Voir le [contrat](#ultra) | On reconnaît Ultra à l'aveugle sur une vidéo |
 | **C222 · Basique, suite** | Flammes cachées par ce qui est devant, bois qui se consume simplement, décor léger en plusieurs plans | Il donne envie de jouer sur une vraie petite machine |

@@ -23,7 +23,7 @@ export type WeatherId = 'aucune' | 'pluie' | 'neige';
 
 export const AMBIENCES: readonly { id: AmbienceId; label: string; hint: string }[] = [
   { id: 'studio', label: 'Studio', hint: 'Fond neutre du studio.' },
-  { id: 'clairiere', label: 'Clairière', hint: 'Herbe, sapins et étoiles, éclairés par le feu.' },
+  { id: 'clairiere', label: 'Clairière', hint: 'Forêt de nuit, brume et lune, éclairés par le feu.' },
   { id: 'plaine', label: 'Plaine', hint: 'Terre craquelée sous un ciel d’orage qui tourne.' },
   { id: 'carriere', label: 'Carrière', hint: 'Gravier et gradins de pierre qui renvoient les éclairs.' },
   { id: 'lune', label: 'Pleine lune', hint: 'Nuit bleutée, brume et lune froide.' },
@@ -50,7 +50,7 @@ const BACKGROUNDS: Record<AmbienceId, number> = { studio: 0x0b0b0e, clairiere: 0
 
 /** Places drawn whole, ground and sky: their haze, where it starts and ends (heights of the recipe), and who draws them. */
 const PLACES: Partial<Record<AmbienceId, { haze: THREE.Color; near: number; far: number; build: typeof buildClearing }>> = {
-  clairiere: { haze: NIGHT_HAZE, near: 5, far: 34, build: buildClearing },
+  clairiere: { haze: NIGHT_HAZE, near: 4.5, far: 30, build: buildClearing },
   plaine: { haze: STORM_HAZE, near: 6, far: 40, build: buildPlain },
   carriere: { haze: DUSK_HAZE, near: 6, far: 44, build: buildQuarry },
 };

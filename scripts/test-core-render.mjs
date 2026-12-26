@@ -21,7 +21,10 @@ import { foyerPreset } from '../src/core/foyer.ts';
 import { FILM_GAIN, FLAME_SHEETS, filmFire, recipeSheets, sheetEmission, sheetMean, sheetsSuit } from '../src/core/render/flameSheets.ts';
 import { Ambience, AMBIENCES, Weather } from '../src/core/render/ambience.ts';
 import { QUARRY, blockPlaces, plainHeight, quarryGeometry } from '../src/core/render/openGrounds.ts';
-import { bladePlaces, CLEARING, firGeometry, groundHeight, treePlaces, trunkGeometry } from '../src/core/render/nightClearing.ts';
+import {
+  birchGeometry, bladePlaces, broadleafGeometry, CLEARING, clearingForestLayout,
+  fallenLogGeometry, fernGeometry, firGeometry, groundHeight, MOON_AZIMUTH, stumpGeometry, treePlaces, trunkGeometry,
+} from '../src/core/render/nightClearing.ts';
 import { DETAIL_FLOW_MAX_SPEED, DETAIL_FLOW_PERIOD, blendFlowDetail, flowDetailWithFineOctave, clampFlowVelocity, detailFlowCoordinate, detailFlowOffset, detailFlowPhases } from '../src/core/render/detailFlow.ts';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
   blackbodyLutCoordinate, combineDetailOctaves, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint,
@@ -2343,6 +2346,62 @@ test('C201: the clearing keeps the hearth flat and bare, and its trees away from
     const p = geometry.getAttribute('position'); assert.ok(p.array.every(Number.isFinite)); assert.equal(geometry.getAttribute('normal').count, p.count);
     geometry.computeBoundingBox(); assert.ok(geometry.boundingBox.max.y <= 1.001 && geometry.boundingBox.min.y > -0.2);
   }
+});
+
+test('C220: varied woodland geometries, composed spacing, moon corridor and disposal', () => {
+  const birch = birchGeometry(1.1);
+  const broadleaf = broadleafGeometry(2.3);
+  const checkGeo = (geometry, label, minY = -0.2, maxY = 1.001) => {
+    const p = geometry.getAttribute('position');
+    const n = geometry.getAttribute('normal');
+    assert.ok(p.count > 0 && p.array.every(Number.isFinite), `${label} positions`);
+    assert.ok(n.count === p.count && n.array.every(Number.isFinite), `${label} normals`);
+    geometry.computeBoundingBox();
+    assert.ok(geometry.boundingBox.min.y > minY && geometry.boundingBox.max.y <= maxY, `${label} bounds ${geometry.boundingBox.min.y}..${geometry.boundingBox.max.y}`);
+    geometry.dispose();
+  };
+  checkGeo(birch.trunk, 'birch.trunk');
+  checkGeo(birch.canopy, 'birch.canopy');
+  checkGeo(broadleaf.trunk, 'broadleaf.trunk');
+  checkGeo(broadleaf.canopy, 'broadleaf.canopy');
+  checkGeo(fernGeometry(0.7), 'fern', -0.05, 1.0);
+  checkGeo(stumpGeometry(1.9), 'stump', -0.1, 0.6);
+  checkGeo(fallenLogGeometry(3.4), 'fallenLog', -0.1, 0.4);
+  const layout = clearingForestLayout();
+  assert.deepEqual(layout, clearingForestLayout());
+  const allTrees = [...layout.trunks, ...layout.birches, ...layout.firs, ...layout.broadleaves];
+  assert.ok(allTrees.length >= 40, `trees=${allTrees.length}`);
+  for (let i = 0; i < allTrees.length; i += 1) {
+    const a = allTrees[i], r = Math.hypot(a.x, a.z);
+    assert.ok(r >= CLEARING.trees - 1e-9, `tree inside clearing: ${r}`);
+    const dAz = Math.abs(Math.atan2(Math.sin(Math.atan2(a.z, a.x) - MOON_AZIMUTH), Math.cos(Math.atan2(a.z, a.x) - MOON_AZIMUTH)));
+    if (r < CLEARING.forest + 2) assert.ok(dAz >= 0.14 - 1e-9, `tree blocks moon corridor: r=${r} dAz=${dAz}`);
+    for (let j = i + 1; j < allTrees.length; j += 1) {
+      const b = allTrees[j];
+      assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= 0.9, `trees overlap: ${i}/${j}`);
+    }
+  }
+  for (const s of [...layout.stones, ...layout.ferns, ...layout.stumps]) {
+    assert.ok(Math.hypot(s.x, s.z) > CLEARING.flat, `prop inside flat zone`);
+  }
+  assert.ok(Math.hypot(layout.fallenLog.x, layout.fallenLog.z) > CLEARING.flat, 'fallen log outside flat zone');
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b0b0e);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 8), new THREE.MeshStandardNodeMaterial()), weather = new Weather(), ambience = new Ambience(scene, floor, weather);
+  ambience.apply('clairiere', 1.8);
+  const moonLight = ambience.group.getObjectByName('core/clearing-moonlight');
+  assert.ok(moonLight && moonLight.isDirectionalLight, 'moonlight directional light');
+  assert.ok(ambience.group.getObjectByName('core/clearing-mist'), 'mist layer');
+  assert.ok(ambience.group.getObjectByName('core/clearing-birches'), 'birches');
+  assert.ok(ambience.group.getObjectByName('core/clearing-ferns'), 'ferns');
+  assert.ok(ambience.group.getObjectByName('core/clearing-fallen'), 'fallen log');
+  let lightDisposed = 0; moonLight.addEventListener('dispose', () => { lightDisposed += 1; });
+  const owned = new Set(); let released = 0;
+  ambience.group.traverse((o) => { if (o.geometry) { owned.add(o.geometry); owned.add(o.material); } });
+  for (const item of owned) item.addEventListener('dispose', () => { released += 1; });
+  ambience.apply('clairiere', 3.6);
+  assert.equal(released, owned.size); assert.equal(lightDisposed, 1);
+  ambience.apply('studio', 1.8); ambience.dispose();
+  weather.dispose();
 });
 
 test('C217: the plain and the quarry leave the scene and the camera free', () => {

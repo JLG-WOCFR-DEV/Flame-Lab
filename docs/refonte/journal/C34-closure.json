@@ -330,6 +330,7 @@
     "src/core/render/cabinLook.ts",
     "src/core/render/candleLook.ts",
     "src/core/render/candleShape.ts",
+    "src/core/render/clearingGeometry.ts",
     "src/core/render/coalBed.ts",
     "src/core/render/collapseMotion.ts",
     "src/core/render/crateLook.ts",

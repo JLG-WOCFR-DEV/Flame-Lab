@@ -1,7 +1,10 @@
 /**
- * C201: « Clairière », a night décor around the fire. Drawing only: bare earth
- * then grass, stones, trunks and firs that catch the light of the fire, a far
- * tree line, hills and stars. Nothing here is an obstacle, a fuel or a light.
+ * C201/C220: « Clairière », a night forest décor around the fire. Drawing only:
+ * damp earth and moss transitioning to needles and grass, varied mossy stones,
+ * rooted pine/oak trunks with low branches, silver birches, layered firs,
+ * broadleaf silhouettes, ferns, stumps, a mossy fallen log, low drifting mist,
+ * moonlit hills, thin clouds, moon and stars. Nothing here is an obstacle, a
+ * fuel or a light on the simulation.
  *
  * Everything is generated here from fixed seeds: no image, no model, no
  * download. Lengths are in heights of the recipe (`h`), like the other décors.
@@ -9,112 +12,64 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  attribute, cos, dot, float, floor, fract, hash as hashNode, length, mix, mx_noise_float, normalize, positionGeometry, positionLocal,
-  positionWorld, sin, smoothstep, transformNormalToView, varying, vec2, vec3,
+  abs, attribute, cameraPosition, cos, dot, float, floor, fract, hash as hashNode, length, mix, mx_noise_float, mx_noise_vec3,
+  normalWorldGeometry, normalize, positionGeometry, positionLocal, positionWorld, sin, smoothstep, transformNormalToView, uv, varying, vec2, vec3,
 } from 'three/tsl';
 import { roughGeometry } from './emberBed.ts';
+import {
+  CLEARING,
+  MOON_AZIMUTH,
+  MOON_DIR,
+  birchGeometry,
+  bladePlaces,
+  broadleafGeometry,
+  clearingForestLayout,
+  fallenLogGeometry,
+  fernGeometry,
+  firGeometry,
+  groundHeight,
+  hash,
+  ringGround,
+  smooth,
+  stumpGeometry,
+  treePlaces,
+  trunkGeometry,
+  type Blade,
+  type ClearingForestLayout,
+  type FallenLogPlace,
+  type FernPlace,
+  type StonePlace,
+  type TreePlace,
+} from './clearingGeometry.ts';
+
+export {
+  CLEARING,
+  MOON_AZIMUTH,
+  MOON_DIR,
+  birchGeometry,
+  bladePlaces,
+  broadleafGeometry,
+  clearingForestLayout,
+  fallenLogGeometry,
+  fernGeometry,
+  firGeometry,
+  groundHeight,
+  hash,
+  ringGround,
+  smooth,
+  stumpGeometry,
+  treePlaces,
+  trunkGeometry,
+  type Blade,
+  type ClearingForestLayout,
+  type FallenLogPlace,
+  type FernPlace,
+  type StonePlace,
+  type TreePlace,
+};
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TSL node typing, as in the other render files.
 type Node = any;
-
-export const CLEARING = {
-  /** Flat ground, bare earth, then grass up to `meadow`. */
-  flat: 1.3, earth: 0.62, meadow: 6.5,
-  blades: 30000, trunks: 15, firs: 46, stones: 16,
-  /** Nearest tree: beyond the usual camera distance (at most 2.2 h). */
-  trees: 3.5, forest: 15, sky: 46,
-} as const;
-
-/** Fixed draw 0…1 and smooth step, shared by the drawn places (openGrounds.ts). */
-export const hash = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
-export const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-
-/** Height of the ground at (x, z), all in units of h: flat around the fire, then gentle waves. */
-export function groundHeight(x: number, z: number): number {
-  const r = Math.hypot(x, z), rise = smooth(CLEARING.flat, 7, r);
-  const waves = 0.1 * Math.sin(x * 0.83 + 1.7) * Math.cos(z * 0.71 - 0.4) + 0.045 * Math.sin(x * 2.1 - z * 1.6);
-  return rise * (waves + 0.05) + 0.9 * smooth(8, 30, r);
-}
-
-export interface Blade { readonly x: number; readonly z: number; readonly tall: number; readonly seed: number }
-
-/** Blades of grass: none on the bare earth, thinner in the distance, in tufts. */
-export function bladePlaces(count: number = CLEARING.blades): Blade[] {
-  return Array.from({ length: count }, (_, i) => {
-    // Tufts of about nine blades around a common foot.
-    const tuft = Math.floor(i / 9), share = (tuft + hash(tuft + 3)) / (count / 9);
-    const r = CLEARING.earth + (CLEARING.meadow - CLEARING.earth) * share ** 1.1, angle = tuft * 2.39996 + hash(tuft) * 0.9;
-    const spread = 0.035 + 0.03 * r / CLEARING.meadow, a = hash(i + 0.5) * 2 * Math.PI, d = spread * Math.sqrt(hash(i + 90.5));
-    // Shorter and rarer along the trodden edge.
-    const grown = smooth(CLEARING.earth, CLEARING.earth + 0.55, r + 0.3 * (hash(tuft + 41) - 0.5));
-    return { x: Math.cos(angle) * r + Math.cos(a) * d, z: Math.sin(angle) * r + Math.sin(a) * d, tall: (0.028 + 0.062 * grown) * (0.65 + 0.7 * hash(i + 7)), seed: hash(i + 1234) };
-  });
-}
-
-export interface TreePlace { readonly x: number; readonly z: number; readonly scale: number; readonly turn: number }
-
-/** Trees of a ring, about evenly spread, none nearer than CLEARING.trees. */
-export function treePlaces(count: number, near: number, far: number, seed: number): TreePlace[] {
-  return Array.from({ length: count }, (_, i) => {
-    const angle = (i + 0.8 * hash(i + seed)) / count * 2 * Math.PI, r = near + (far - near) * hash(i * 3.1 + seed + 17) ** 1.2;
-    return { x: Math.cos(angle) * r, z: Math.sin(angle) * r, scale: 0.75 + 0.5 * hash(i + seed + 57), turn: hash(i + seed + 91) * 2 * Math.PI };
-  });
-}
-
-/** A fir of height 1: a thin trunk and drooping boughs, each a small fan of flat needles. */
-export function firGeometry(seed: number): THREE.BufferGeometry {
-  const positions: number[] = [], normals: number[] = [];
-  const triangle = (a: number[], b: number[], c: number[], n: number[]) => { positions.push(...a, ...b, ...c); normals.push(...n, ...n, ...n); };
-  for (let k = 0; k < 5; k += 1) {
-    const a = k / 5 * 2 * Math.PI, b = (k + 1) / 5 * 2 * Math.PI, m = (a + b) / 2;
-    triangle([Math.cos(a) * 0.016, 0, Math.sin(a) * 0.016], [0, 0.98, 0], [Math.cos(b) * 0.016, 0, Math.sin(b) * 0.016], [Math.cos(m), 0, Math.sin(m)]);
-  }
-  const boughs = 190;
-  for (let i = 0; i < boughs; i += 1) {
-    const t = i / boughs, y = 0.1 + 0.88 * t, reach = (0.2 * (1 - t) ** 0.85 + 0.012) * (0.72 + 0.5 * hash(i + seed));
-    const angle = i * 2.39996 + hash(i + seed + 40), dx = Math.cos(angle), dz = Math.sin(angle), droop = 0.34 + 0.25 * hash(i + seed + 80) - 0.5 * t;
-    const at = (along: number, side: number): number[] => [
-      dx * along * reach - dz * side * reach, y - droop * reach * along ** 1.4 - 0.1 * reach * Math.abs(side), dz * along * reach + dx * side * reach];
-    const up = [dx * 0.55, 0.8, dz * 0.55];
-    for (let k = 0; k < 8; k += 1) {
-      const from = 0.06 + k * 0.115, wide = 0.3 * (1 - from) + 0.03, tip = from + 0.2;
-      triangle(at(from, 0), at(tip, wide), at(from + 0.055, 0), up);
-      triangle(at(from, 0), at(from + 0.055, 0), at(tip, -wide), up);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  return geometry;
-}
-
-/** A tall bare trunk of height 1 and foot radius 1/45: flared roots, slight bend; its crown is above the frame. */
-export function trunkGeometry(seed: number): THREE.BufferGeometry {
-  const geometry = new THREE.CylinderGeometry(1, 1, 1, 14, 20, true), p = geometry.getAttribute('position') as THREE.BufferAttribute;
-  for (let i = 0; i < p.count; i += 1) {
-    const y = p.getY(i) + 0.5, angle = Math.atan2(p.getZ(i), p.getX(i));
-    const flare = 1 + 0.9 * Math.exp(-y * 34) * (1 + 0.5 * Math.sin(angle * 4 + seed)), ridge = 1 + 0.05 * Math.sin(angle * 5 + y * 17 + seed);
-    const radius = (1 - 0.72 * y) / 45 * flare * ridge;
-    p.setXYZ(i, Math.cos(angle) * radius + 0.012 * Math.sin(y * 5 + seed), y, Math.sin(angle) * radius + 0.012 * Math.cos(y * 4 + seed * 2));
-  }
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-/** Round ground of a place, its rings closer together near the fire; `heightOf` in units of h. */
-export function ringGround(h: number, heightOf: (x: number, z: number) => number): THREE.BufferGeometry {
-  const rings = 56, sides = 72, ground = new THREE.BufferGeometry(), points: number[] = [0, 0, 0], index: number[] = [];
-  for (let i = 1; i <= rings; i += 1) for (let k = 0; k < sides; k += 1) {
-    const r = CLEARING.sky * 0.9 * (i / rings) ** 2.6, a = k / sides * 2 * Math.PI, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    points.push(x * h, heightOf(x, z) * h, z * h);
-    const here = 1 + (i - 1) * sides + k, next = 1 + (i - 1) * sides + (k + 1) % sides;
-    if (i === 1) index.push(0, next, here);
-    else index.push(here - sides, next, here, here - sides, next - sides, next);
-  }
-  ground.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  ground.setIndex(index); ground.computeVertexNormals();
-  return ground;
-}
 
 export interface ClearingInputs {
   /** Seconds of the scene, and the lean of the wind (Weather). */
@@ -124,110 +79,397 @@ export interface ClearingInputs {
   readonly shadow: Node | null;
 }
 
-const NIGHT = { zenith: [0.0022, 0.0036, 0.0088], horizon: [0.0105, 0.0165, 0.03] } as const;
+const NIGHT = { zenith: [0.0014, 0.0026, 0.0072], horizon: [0.0068, 0.0112, 0.022] } as const;
 /** Colour of the far haze (linear), shared by the fog, the sky and the background. */
 export const NIGHT_HAZE = new THREE.Color(...NIGHT.horizon);
+
+const noise = (at: Node): Node => mx_noise_float(at) as Node;
+const relief = (at: Node): Node => mx_noise_vec3(at) as Node;
+
+/** Precomputed moon tangent basis (constant JS unit vectors). */
+const MR_LEN = Math.hypot(-MOON_DIR[2], MOON_DIR[0]);
+const MOON_RIGHT: readonly [number, number, number] = [-MOON_DIR[2] / MR_LEN, 0, MOON_DIR[0] / MR_LEN];
+const MOON_UP: readonly [number, number, number] = [
+  MOON_DIR[1] * MOON_RIGHT[2] - MOON_DIR[2] * MOON_RIGHT[1],
+  MOON_DIR[2] * MOON_RIGHT[0] - MOON_DIR[0] * MOON_RIGHT[2],
+  MOON_DIR[0] * MOON_RIGHT[1] - MOON_DIR[1] * MOON_RIGHT[0],
+];
 
 /** Builds the décor in `group`; returns what the caller must dispose. */
 export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInputs): { dispose(): void }[] {
   const owned: { dispose(): void }[] = [];
   const own = <T extends { dispose(): void }>(item: T): T => { owned.push(item); return item; };
   const add = <T extends THREE.Object3D>(object: T, name: string): T => { object.name = `core/clearing-${name}`; group.add(object); return object; };
-  const place = positionWorld.xz.div(h) as Node;
+  const p = positionWorld.div(h) as Node;
+  const place = p.xz as Node;
+  const moonVec = vec3(MOON_DIR[0], MOON_DIR[1], MOON_DIR[2]);
+  const moonFlat = normalize(vec2(MOON_DIR[0], MOON_DIR[2]));
 
+  // Subtle moonlight fill & rim away from the hot hearth core: warm amber -> deep cool night blue.
+  const moonFill = (albedo: Node, worldN: Node, rimStrength: number): Node => {
+    const far = smoothstep(1.35, 4.4, length(place));
+    const skyUp = worldN.y.mul(0.5).add(0.5);
+    const moonFace = dot(worldN, moonVec).mul(0.5).add(0.5);
+    const viewDir = normalize((cameraPosition as Node).sub(positionWorld as Node)) as Node;
+    const fresnel = float(1).sub(abs(dot(viewDir, worldN))).clamp(0, 1).pow(2.8);
+    const skyGlow = vec3(0.005, 0.009, 0.021).mul(skyUp.mul(0.55).add(0.45));
+    const wrap = vec3(0.008, 0.014, 0.032).mul(moonFace.pow(1.6));
+    const rim = vec3(0.013, 0.024, 0.054).mul(fresnel.mul(moonFace).mul(rimStrength));
+    return albedo.mul(skyGlow.add(wrap)).add(rim).mul(far);
+  };
+
+  // Directional moonlight illuminating normal-mapped bark, stones, soil and grass.
+  const moonLight = own(new THREE.DirectionalLight(0x8cb4ff, 0.22));
+  moonLight.position.set(MOON_DIR[0] * h * 24, MOON_DIR[1] * h * 24, MOON_DIR[2] * h * 24);
+  add(moonLight, 'moonlight');
+
+  // --- Ground: ash ring, damp earth, pine needles, dead leaves and moss ---
   const ground = own(ringGround(h, groundHeight));
   const soil = own(new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 }));
-  const broad = (mx_noise_float(place.mul(1.7)) as Node).toVar(), grain = (mx_noise_float(place.mul(23)) as Node).toVar(), fine = (mx_noise_float(place.mul(71)) as Node).toVar();
-  const r: Node = length(place);
-  // Trodden earth, then a floor of moss and dead leaves under the grass.
-  const grown = smoothstep(CLEARING.earth * 0.8, CLEARING.earth * 1.9, r.add(broad.mul(0.28)).add(grain.mul(0.07)));
-  const earth = mix(vec3(0.032, 0.023, 0.016), vec3(0.055, 0.04, 0.028), grain.mul(0.55).add(fine.mul(0.45)).add(0.5).clamp(0, 1));
-  const moss = mix(vec3(0.022, 0.027, 0.011), vec3(0.062, 0.054, 0.024), broad.mul(0.5).add(grain.mul(0.5)).add(0.45).clamp(0, 1));
-  const tint = mix(earth, moss, grown).mul(fine.mul(0.35).add(0.9));
+  const broad = noise(place.mul(1.45)).toVar() as Node;
+  const med = relief(place.mul(13)).toVar() as Node;
+  const fine = relief(place.mul(58)).toVar() as Node;
+  const r = length(place).toVar() as Node;
+  const ashEdge = smoothstep(0.76, 0.44, r.add(broad.mul(0.08)).add(med.x.mul(0.04)));
+  const grown = smoothstep(CLEARING.earth * 0.88, CLEARING.earth * 2.05, r.add(broad.mul(0.36)).add(med.x.mul(0.1)));
+  const dampEarth = mix(vec3(0.026, 0.019, 0.014), vec3(0.056, 0.04, 0.027), med.x.mul(0.55).add(fine.x.mul(0.45)).add(0.5).clamp(0, 1));
+  const ashed = mix(dampEarth, vec3(0.034, 0.031, 0.029), ashEdge.mul(0.55));
+  const needleLitter = mix(vec3(0.04, 0.026, 0.014), vec3(0.072, 0.046, 0.022), med.x.mul(0.5).add(fine.x.mul(0.5)).add(0.48).clamp(0, 1));
+  const mossPatch = mix(vec3(0.018, 0.03, 0.012), vec3(0.044, 0.06, 0.022), broad.mul(0.5).add(fine.x.mul(0.4)).add(0.52).clamp(0, 1));
+  const litter = mix(needleLitter, mossPatch, smoothstep(-0.22, 0.36, broad.add(med.x.mul(0.32))));
+  const tint = mix(ashed, litter, grown).mul(fine.x.mul(0.28).add(0.92)).toVar() as Node;
+  const nearSoil = smoothstep(7.0, 1.5, r).toVar() as Node;
+  const soilN = normalize((normalWorldGeometry as Node).add(vec3(med.y, 0, med.z).mul(0.14).mul(nearSoil)).add(vec3(fine.y, 0, fine.z).mul(0.1).mul(nearSoil))).toVar() as Node;
   soil.colorNode = inputs.shadow ? tint.mul(inputs.shadow) : tint;
-  // Relief of clods and leaves: the light of the fire comes in low.
-  const bump = (scale: number) => vec3(mx_noise_float(place.mul(scale)) as Node, 0, mx_noise_float(place.mul(scale).add(17.3)) as Node);
-  soil.normalNode = transformNormalToView(normalize(vec3(0, 1, 0).add(bump(11).mul(0.12)).add(bump(47).mul(0.2)).add(bump(120).mul(0.18))));
+  soil.normalNode = transformNormalToView(soilN);
+  soil.roughnessNode = mix(float(0.86), float(0.99), fine.x.mul(0.5).add(0.5).clamp(0, 1));
+  soil.emissiveNode = moonFill(tint, soilN, 0.06);
   add(new THREE.Mesh(ground, soil), 'ground');
 
-  // Grass: one bent blade, instanced; swayed on the GPU.
+  // --- Grass: instanced bent blades swayed on the GPU ---
   const blade = own(new THREE.InstancedBufferGeometry());
   blade.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -0.75, 0.4, 0, 0.75, 0.4, 0, -0.42, 0.75, 0, 0.42, 0.75, 0, 0, 1, 0], 3));
   blade.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]);
-  const places = bladePlaces(), feet = new Float32Array(places.length * 4), looks = new Float32Array(places.length * 2);
-  places.forEach((b, i) => { feet.set([b.x * h, groundHeight(b.x, b.z) * h, b.z * h, b.tall * h], i * 4); looks.set([b.seed * 2 * Math.PI, hash(i + 321)], i * 2); });
+  const places = bladePlaces();
+  const feet = new Float32Array(places.length * 4);
+  const looks = new Float32Array(places.length * 2);
+  places.forEach((b, i) => {
+    feet.set([b.x * h, groundHeight(b.x, b.z) * h, b.z * h, b.tall * h], i * 4);
+    looks.set([b.seed * 2 * Math.PI, hash(i + 321)], i * 2);
+  });
   blade.setAttribute('foot', new THREE.InstancedBufferAttribute(feet, 4));
   blade.setAttribute('look', new THREE.InstancedBufferAttribute(looks, 2));
   blade.instanceCount = places.length;
   const grass = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide }));
-  const foot = attribute('foot', 'vec4') as unknown as Node, look = attribute('look', 'vec2') as unknown as Node, g = positionGeometry as Node;
-  const facing = vec2(cos(look.x), sin(look.x)), bend = g.y.mul(g.y).mul(foot.w);
+  const foot = attribute('foot', 'vec4') as unknown as Node;
+  const look = attribute('look', 'vec2') as unknown as Node;
+  const g = positionGeometry as Node;
+  const facing = vec2(cos(look.x), sin(look.x));
+  const bend = g.y.mul(g.y).mul(foot.w);
   const gust = sin(inputs.time.mul(1.3).add(foot.x.add(foot.z).mul(2.2 / h)).add(look.x)).mul(0.1).add(sin(inputs.time.mul(3.1).add(look.x.mul(3))).mul(0.035));
   const lean = vec2(facing.y.negate(), facing.x).mul(look.y.mul(0.75).add(0.15)).add(vec2(gust, gust.mul(0.6))).add(inputs.slant.mul(0.9));
   const wide = g.x.mul(h * 0.0027).mul(look.y.mul(0.6).add(0.7));
-  grass.positionNode = vec3(foot.x.add(facing.x.mul(wide)).add(lean.x.mul(bend)), foot.y.add(g.y.mul(foot.w)).sub(length(lean).mul(bend).mul(0.35)), foot.z.add(facing.y.mul(wide)).add(lean.y.mul(bend)));
-  // A blade is lit through: it catches the fire on both sides.
+  grass.positionNode = vec3(
+    foot.x.add(facing.x.mul(wide)).add(lean.x.mul(bend)),
+    foot.y.add(g.y.mul(foot.w)).sub(length(lean).mul(bend).mul(0.35)),
+    foot.z.add(facing.y.mul(wide)).add(lean.y.mul(bend)),
+  );
   const inward = normalize(vec3(foot.x.negate(), 0, foot.z.negate()));
-  grass.normalNode = transformNormalToView(varying(normalize(inward.mul(0.75).add(vec3(facing.x.mul(0.35), 0.75, facing.y.mul(0.35))))));
-  const young = varying(look.y) as Node, up = varying(g.y) as Node;
-  grass.colorNode = mix(vec3(0.085, 0.125, 0.034), vec3(0.23, 0.19, 0.075), young.pow(3)).mul(up.mul(0.95).add(0.12));
+  grass.normalNode = transformNormalToView(varying(normalize(inward.mul(0.72).add(vec3(facing.x.mul(0.32), 0.78, facing.y.mul(0.32))))));
+  const young = varying(look.y) as Node;
+  const up = varying(g.y) as Node;
+  const green = mix(vec3(0.045, 0.088, 0.024), vec3(0.095, 0.128, 0.034), young);
+  grass.colorNode = mix(green, vec3(0.22, 0.155, 0.055), young.pow(3.4)).mul(up.mul(0.92).add(0.06));
+  grass.roughnessNode = mix(float(0.92), float(0.58), up);
+  grass.emissiveNode = vec3(0.008, 0.016, 0.036).mul(smoothstep(1.35, 4.2, length(place))).mul(up.mul(up)).mul(0.55);
   const meadow = add(new THREE.Mesh(blade, grass), 'grass');
   meadow.frustumCulled = false;
 
-  // Stones, trunks and firs share one placing helper.
+  // --- Layout helper ---
+  const layout = clearingForestLayout();
   const pose = new THREE.Object3D();
-  const instances = (geometry: THREE.BufferGeometry, material: THREE.Material, spots: readonly TreePlace[], name: string, set: (spot: TreePlace, i: number) => void) => {
+  const instances = <T>(
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    spots: readonly T[],
+    name: string,
+    set: (spot: T, i: number) => void,
+  ) => {
+    if (spots.length === 0) { geometry.dispose(); return null; }
     const mesh = own(new THREE.InstancedMesh(own(geometry), material, spots.length));
     spots.forEach((spot, i) => {
-      pose.position.set(spot.x * h, groundHeight(spot.x, spot.z) * h, spot.z * h); pose.rotation.set(0, spot.turn, 0);
-      set(spot, i); pose.updateMatrix(); mesh.setMatrixAt(i, pose.matrix);
+      pose.position.set(0, 0, 0);
+      pose.rotation.set(0, 0, 0);
+      pose.scale.setScalar(1);
+      set(spot, i);
+      pose.updateMatrix();
+      mesh.setMatrixAt(i, pose.matrix);
     });
     mesh.computeBoundingSphere();
     return add(mesh, name);
   };
-  const p = positionWorld.div(h) as Node;
-  const rock = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 }));
-  rock.colorNode = mix(vec3(0.05, 0.047, 0.043), vec3(0.016, 0.022, 0.009), smoothstep(-0.1, 0.35, (mx_noise_float(p.mul(9)) as Node).add((positionLocal as Node).y.mul(0.2)))).mul((mx_noise_float(p.mul(40)) as Node).mul(0.4).add(0.9));
-  instances(roughGeometry(5, 71, 0.3, 0.05, 7), rock, treePlaces(CLEARING.stones, 1.35, 4.2, 5), 'stones', (spot, i) => {
-    const size = (0.035 + 0.085 * hash(i + 11) ** 2) * h; pose.scale.set(size * 1.25, size * 0.75, size * spot.scale);
+
+  // --- Shared woodland materials ---
+  // Stones: three varied shapes, dark stratified granite with velvety moss on top.
+  const rock = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 }));
+  const rockMacro = relief(p.mul(7.5)).toVar() as Node;
+  const rockGrain = relief(p.mul(36)).toVar() as Node;
+  const rockLayer = noise(vec3(p.x.mul(5), p.y.mul(24).add(rockMacro.x.mul(2)), p.z.mul(5)));
+  const granite = mix(vec3(0.036, 0.034, 0.032), vec3(0.088, 0.082, 0.075), rockLayer.mul(0.45).add(rockGrain.x.mul(0.4)).add(0.45).clamp(0, 1));
+  const rockMossMask = smoothstep(0.28, 0.72, (normalWorldGeometry as Node).y.add(rockMacro.x.mul(0.32)));
+  const rockBase = mix(granite, vec3(0.022, 0.038, 0.015), rockMossMask.mul(0.75)).mul(rockGrain.x.mul(0.26).add(0.92)).mul(smoothstep(-0.01, 0.035, p.y).mul(0.55).add(0.45)).toVar() as Node;
+  const rockN = normalize((normalWorldGeometry as Node).add(rockMacro.mul(0.18)).add(rockGrain.mul(0.22))).toVar() as Node;
+  rock.colorNode = rockBase;
+  rock.normalNode = transformNormalToView(rockN);
+  rock.roughnessNode = mix(float(0.74), float(0.96), rockMossMask.mul(0.6).add(rockGrain.x.mul(0.25)).clamp(0, 1));
+  rock.emissiveNode = moonFill(rockBase, rockN, 0.52);
+
+  // Dark deeply furrowed pine/oak bark (no zebra stripes!).
+  const makeBarkMaterial = (topMoss: boolean) => {
+    const mat = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.94, metalness: 0 }));
+    const furrow = relief(p.mul(vec3(26, 4.8, 26))).toVar() as Node;
+    const plate = relief(p.mul(vec3(68, 15, 68))).toVar() as Node;
+    const ridge = smoothstep(-0.35, 0.48, furrow.x.add(plate.x.mul(0.42)));
+    const barkBase = mix(vec3(0.016, 0.011, 0.008), vec3(0.088, 0.058, 0.038), ridge).mul(plate.x.mul(0.22).add(0.92));
+    const mossMask = topMoss
+      ? smoothstep(0.22, 0.68, (normalWorldGeometry as Node).y.add(furrow.x.mul(0.32)))
+      : smoothstep(0.16, 0.01, (positionLocal as Node).y.add(furrow.x.mul(0.05)));
+    const barkCol = mix(barkBase, vec3(0.02, 0.036, 0.013), mossMask.mul(topMoss ? 0.72 : 0.45)).toVar() as Node;
+    const barkN = normalize((normalWorldGeometry as Node).add(vec3(furrow.y, furrow.z.mul(0.15), furrow.z).mul(0.34)).add(vec3(plate.y, plate.z.mul(0.25), plate.z).mul(0.22))).toVar() as Node;
+    mat.colorNode = barkCol;
+    mat.normalNode = transformNormalToView(barkN);
+    mat.emissiveNode = moonFill(barkCol, barkN, 0.48);
+    return mat;
+  };
+  const bark = makeBarkMaterial(false);
+  const mossyBark = makeBarkMaterial(true);
+
+  // Silver birch bark: chalky papery white, dark fissured base, horizontal lenticels and knots.
+  const birchBark = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.88, metalness: 0 }));
+  const paper = relief(p.mul(vec3(9, 26, 9))).toVar() as Node;
+  const lenticel = noise(p.mul(vec3(6, 78, 6)));
+  const knot = noise(p.mul(vec3(11, 15, 11)));
+  const darkBand = smoothstep(0.38, 0.58, lenticel).mul(0.78).max(smoothstep(0.52, 0.7, knot));
+  const collar = smoothstep(0.2, 0.03, (positionLocal as Node).y.add(paper.x.mul(0.045)));
+  const papery = mix(vec3(0.17, 0.165, 0.158), vec3(0.3, 0.29, 0.275), paper.x.mul(0.5).add(0.5).clamp(0, 1));
+  const birchCol = mix(mix(papery, vec3(0.038, 0.033, 0.029), darkBand), vec3(0.024, 0.02, 0.018), collar.mul(0.88)).toVar() as Node;
+  const birchN = normalize((normalWorldGeometry as Node).add(vec3(paper.y.mul(0.14), paper.z.mul(0.28), paper.x.mul(0.14)))).toVar() as Node;
+  birchBark.colorNode = birchCol;
+  birchBark.normalNode = transformNormalToView(birchN);
+  birchBark.emissiveNode = moonFill(birchCol, birchN, 0.52);
+
+  // Layered fir needles: deep spruce to cool blue-pine.
+  const needles = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.96, metalness: 0, side: THREE.DoubleSide }));
+  const needleVar = noise(p.mul(8.5));
+  const needleHeight = smoothstep(0.1, 0.85, (positionLocal as Node).y);
+  const needleCol = mix(vec3(0.026, 0.044, 0.024), vec3(0.062, 0.088, 0.052), needleVar.mul(0.55).add(needleHeight.mul(0.45)).clamp(0, 1)).toVar() as Node;
+  const inwardFire = normalize(vec3(p.x.negate(), 0.25, p.z.negate()));
+  const needleN = normalize(mix(inwardFire, normalWorldGeometry as Node, 0.55).add(vec3(0, 0.42, 0))).toVar() as Node;
+  needles.colorNode = needleCol;
+  needles.normalNode = transformNormalToView(needleN);
+  needles.emissiveNode = moonFill(needleCol, needleN, 0.46);
+
+  // Broadleaf & birch night foliage.
+  const foliage = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.94, metalness: 0, side: THREE.DoubleSide }));
+  const leafVar = noise(p.mul(7.5));
+  const leafCol = mix(vec3(0.024, 0.042, 0.02), vec3(0.068, 0.09, 0.044), leafVar.mul(0.6).add(0.45).clamp(0, 1)).toVar() as Node;
+  const leafN = normalize((normalWorldGeometry as Node).add(vec3(0, 0.35, 0))).toVar() as Node;
+  foliage.colorNode = leafCol;
+  foliage.normalNode = transformNormalToView(leafN);
+  foliage.emissiveNode = moonFill(leafCol, leafN, 0.52);
+
+  // Ferns: gentle GPU wind sway pinned at root.
+  const fernMat = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.82, metalness: 0, side: THREE.DoubleSide }));
+  const fLocal = positionLocal as Node;
+  const fTip = smoothstep(0.0, 0.85, length(fLocal.xz).add(fLocal.y.mul(0.6)));
+  const fPhase = (positionWorld as Node).x.mul(1.7).add((positionWorld as Node).z.mul(1.3));
+  const fSway = sin(inputs.time.mul(1.15).add(fPhase)).mul(0.065).add(sin(inputs.time.mul(2.4).add(fPhase.mul(1.8))).mul(0.022));
+  fernMat.positionNode = vec3(
+    fLocal.x.add(fTip.mul(fTip).mul(fSway.add(inputs.slant.x.mul(0.18)))),
+    fLocal.y,
+    fLocal.z.add(fTip.mul(fTip).mul(fSway.mul(0.6).add(inputs.slant.y.mul(0.18)))),
+  );
+  const fVar = varying(fTip) as Node;
+  const fernCol = mix(vec3(0.014, 0.03, 0.01), vec3(0.045, 0.07, 0.022), fVar.mul(0.75).add(0.2).clamp(0, 1)).toVar() as Node;
+  const fernN = normalize((normalWorldGeometry as Node).add(vec3(0, 0.3, 0))).toVar() as Node;
+  fernMat.colorNode = fernCol;
+  fernMat.normalNode = transformNormalToView(fernN);
+  fernMat.emissiveNode = moonFill(fernCol, fernN, 0.18);
+
+  // --- Place stones (3 shapes), trees, birches, firs, broadleaves, ferns, stumps, fallen log ---
+  for (let shape = 0; shape < 3; shape += 1) {
+    const spots = layout.stones.filter((s) => s.shape === shape);
+    const geo = roughGeometry(5, 71 + shape * 17, 0.28 + shape * 0.05, 0.045, 6 + shape);
+    instances(geo, rock, spots, 'stones', (spot) => {
+      const size = spot.size * h;
+      // Partly buried so stones sit naturally in the ground.
+      pose.position.set(spot.x * h, (groundHeight(spot.x, spot.z) - spot.size * 0.16) * h, spot.z * h);
+      pose.rotation.set((hash(spot.turn) - 0.5) * 0.16, spot.turn, (hash(spot.turn + 5) - 0.5) * 0.16);
+      pose.scale.set(size * 1.28, size * (0.62 + 0.18 * (shape === 2 ? 1 : 0)), size * spot.scale);
+    });
+  }
+
+  for (let shape = 0; shape < 3; shape += 1) {
+    const spots = layout.trunks.filter((_, i) => i % 3 === shape);
+    instances(trunkGeometry(shape * 2.7 + 0.4), bark, spots, 'trunks', (spot) => {
+      const size = h * 7.6 * spot.scale;
+      pose.position.set(spot.x * h, groundHeight(spot.x, spot.z) * h, spot.z * h);
+      pose.rotation.y = spot.turn;
+      pose.scale.set(size * 0.92, size, size * 0.92);
+    });
+  }
+
+  for (let shape = 0; shape < 2; shape += 1) {
+    const spots = layout.birches.filter((_, i) => i % 2 === shape);
+    const { trunk: bTrunk, canopy: bCanopy } = birchGeometry(shape * 4.3 + 1.1);
+    const setBirch = (spot: TreePlace) => {
+      const size = h * 5.8 * spot.scale;
+      pose.position.set(spot.x * h, groundHeight(spot.x, spot.z) * h, spot.z * h);
+      pose.rotation.y = spot.turn;
+      pose.scale.set(size * 0.95, size, size * 0.95);
+    };
+    instances(bTrunk, birchBark, spots, 'birches', setBirch);
+    instances(bCanopy, foliage, spots, 'birches-canopy', setBirch);
+  }
+
+  for (let shape = 0; shape < 3; shape += 1) {
+    const spots = layout.firs.filter((_, i) => i % 3 === shape);
+    instances(firGeometry(shape * 19 + 3), needles, spots, 'firs', (spot, i) => {
+      const size = h * (2.9 + 2.7 * hash(i + shape * 40 + 9)) * (0.85 + 0.25 * spot.scale);
+      pose.position.set(spot.x * h, groundHeight(spot.x, spot.z) * h, spot.z * h);
+      pose.rotation.y = spot.turn;
+      pose.scale.set(size * 1.08, size, size * 1.08 * spot.scale ** 0.25);
+    });
+  }
+
+  for (let shape = 0; shape < 2; shape += 1) {
+    const spots = layout.broadleaves.filter((_, i) => i % 2 === shape);
+    const { trunk: dTrunk, canopy: dCanopy } = broadleafGeometry(shape * 7.1 + 2.3);
+    const setOak = (spot: TreePlace) => {
+      const size = h * 4.8 * spot.scale;
+      pose.position.set(spot.x * h, groundHeight(spot.x, spot.z) * h, spot.z * h);
+      pose.rotation.y = spot.turn;
+      pose.scale.set(size, size, size);
+    };
+    instances(dTrunk, bark, spots, 'broadleaves', setOak);
+    instances(dCanopy, foliage, spots, 'broadleaves-canopy', setOak);
+  }
+
+  for (let shape = 0; shape < 2; shape += 1) {
+    const spots = layout.ferns.filter((_, i) => i % 2 === shape);
+    instances(fernGeometry(shape * 11.3 + 0.7), fernMat, spots, 'ferns', (spot) => {
+      const size = h * 0.21 * spot.scale;
+      pose.position.set(spot.x * h, (groundHeight(spot.x, spot.z) - 0.006) * h, spot.z * h);
+      pose.rotation.y = spot.turn;
+      pose.scale.set(size, size * 0.85, size);
+    });
+  }
+
+  instances(stumpGeometry(1.9), mossyBark, layout.stumps, 'stumps', (spot) => {
+    const size = h * 0.42 * spot.scale;
+    pose.position.set(spot.x * h, groundHeight(spot.x, spot.z) * h, spot.z * h);
+    pose.rotation.y = spot.turn;
+    pose.scale.set(size, size, size);
   });
 
-  const bark = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 }));
-  const plates = (mx_noise_float(p.mul(vec3(34, 6, 34))) as Node).add((mx_noise_float(p.mul(vec3(90, 22, 90))) as Node).mul(0.5));
-  bark.colorNode = mix(vec3(0.045, 0.03, 0.021), vec3(0.42, 0.27, 0.18), smoothstep(-0.35, 0.55, plates));
-  for (let shape = 0; shape < 2; shape += 1) {
-    const spots = treePlaces(CLEARING.trunks, CLEARING.trees, 8, 23).filter((_, i) => i % 2 === shape);
-    instances(trunkGeometry(shape * 2.7), bark, spots, 'trunks', (spot) => { const size = h * 7.5 * spot.scale; pose.scale.set(size * 0.9, size, size * 0.9); });
+  // Fallen mossy log resting gently along the left-rear contour of the clearing.
+  const fl = layout.fallenLog;
+  const fallenMesh = new THREE.Mesh(own(fallenLogGeometry(3.4)), mossyBark);
+  const logLen = h * 0.95 * fl.scale;
+  fallenMesh.position.set(fl.x * h, (groundHeight(fl.x, fl.z) - 0.032) * h, fl.z * h);
+  fallenMesh.rotation.set(0, fl.turn, 0.04);
+  fallenMesh.scale.setScalar(logLen);
+  add(fallenMesh, 'fallen');
+
+  // --- Low layered mist: two soft concentric open cylinders fading at silhouettes & from above ---
+  const mistLayers = [
+    { r: 5.4, tall: 1.35, y: 0.52, alpha: 0.12, speed: 0.018, scale: 3.2, seed: 1.4 },
+    { r: 9.8, tall: 2.25, y: 0.8, alpha: 0.18, speed: 0.011, scale: 2.1, seed: 7.9 },
+  ];
+  for (const layer of mistLayers) {
+    const mistMat = own(new THREE.MeshBasicNodeMaterial({
+      transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide, fog: false,
+    }));
+    const vUv = uv() as Node;
+    const flat = normalize(positionWorld.xz.div(h)) as Node;
+    const viewDir = normalize((cameraPosition as Node).sub(positionWorld as Node)) as Node;
+    const grazing = smoothstep(0.08, 0.52, abs(dot(viewDir, normalWorldGeometry as Node)));
+    const topFade = smoothstep(0.82, 0.32, abs(viewDir.y));
+    const vertical = smoothstep(0.0, 0.22, vUv.y).mul(smoothstep(1.0, 0.24, vUv.y));
+    const drift = (inputs.time as Node).mul(layer.speed).add(inputs.slant.x.mul(0.08));
+    const wisp = noise(vec2(vUv.x.mul(layer.scale * 2.4).add(drift), vUv.y.mul(1.8).add(layer.seed)))
+      .add(noise(vec2(vUv.x.mul(layer.scale * 5.2).sub(drift.mul(0.6)), vUv.y.mul(3.4).add(layer.seed * 2.1))).mul(0.5));
+    const bank = smoothstep(-0.35, 0.65, wisp);
+    const moonSide = dot(flat, moonFlat).mul(0.42).add(0.72);
+    mistMat.colorNode = vec3(0.016, 0.026, 0.048).mul(moonSide);
+    mistMat.opacityNode = bank.mul(vertical).mul(grazing).mul(topFade).mul(layer.alpha);
+    const ring = add(new THREE.Mesh(own(new THREE.CylinderGeometry(layer.r * h, layer.r * h, layer.tall * h, 48, 1, true)), mistMat), 'mist');
+    ring.position.y = layer.y * h;
+    ring.renderOrder = 2;
   }
 
-  const needles = own(new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide }));
-  needles.colorNode = mix(vec3(0.05, 0.054, 0.026), vec3(0.17, 0.155, 0.075), smoothstep(-0.3, 0.5, mx_noise_float(p.mul(11)) as Node));
-  // Lit on both faces: a bough is a cloud of needles, not a sheet.
-  needles.normalNode = transformNormalToView(normalize(vec3(p.x.negate(), 0, p.z.negate()).normalize().add(vec3(0, 0.6, 0))));
-  for (let shape = 0; shape < 2; shape += 1) {
-    const spots = treePlaces(CLEARING.firs, 4.6, CLEARING.forest, 131).filter((_, i) => i % 2 === shape);
-    instances(firGeometry(shape * 19 + 3), needles, spots, 'firs', (spot, i) => { const size = h * (2.6 + 2.6 * hash(i + shape * 40 + 9)); pose.scale.set(size * 1.15, size, size * 1.15 * spot.scale ** 0.3); });
-  }
-
-  // Sky, hills and far tree line: one sphere, no light, behind everything.
+  // --- Sky dome: moon with maria & double halo, thin night clouds, stars, layered hills & treeline ---
   const sky = own(new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false }));
-  const dir = (normalize(positionGeometry as Node) as Node).toVar() as Node, flat = (normalize(vec2(dir.x, dir.z)) as Node).toVar() as Node;
-  const air = mix(vec3(...NIGHT.horizon), vec3(...NIGHT.zenith), smoothstep(0, 0.55, dir.y));
-  // Stars: at most one per cell, faint for most, none near the haze.
-  const cell = dir.mul(75), id = floor(cell) as Node, seed: Node = dot(id, vec3(1, 157, 113)).add(20000);
-  const star = vec3(hashNode(seed), hashNode(seed.add(71)), hashNode(seed.add(137))).mul(0.6).add(0.2);
-  const lit = hashNode(seed.add(211)), shine = lit.pow(14).mul(0.9).add(0.06);
-  const twinkle = sin(inputs.time.mul(lit.mul(2).add(0.6)).add(lit.mul(400))).mul(0.18).add(0.82);
-  const stars = smoothstep(0.17, 0.02, length(fract(cell).sub(star))).mul(shine).mul(twinkle).mul(smoothstep(0.1, 0.4, dir.y)).mul(float(hashNode(seed.add(307)).greaterThan(0.45)));
-  const line = (base: number, waves: number, rate: number, jag: number, teeth: number) => (mx_noise_float(flat.mul(rate)) as Node).mul(waves).add(base)
-    .add((mx_noise_float(flat.mul(teeth)) as Node).abs().mul(jag));
-  const hills = smoothstep(0.004, -0.004, dir.y.sub(line(0.115, 0.07, 1.6, 0.012, 9)));
-  const woods = smoothstep(0.003, -0.003, dir.y.sub(line(0.062, 0.02, 4, 0.03, 85)));
-  const above: Node = air.add(vec3(0.85, 0.92, 1).mul(stars));
-  // Mist lies at the foot of the woods.
-  const mist = smoothstep(0.075, 0.03, dir.y).mul(0.76).add(0.24);
-  sky.colorNode = mix(mix(above, vec3(...NIGHT.horizon).mul(0.62), hills), vec3(...NIGHT.horizon).mul(mist), woods);
+  const dir = (normalize(positionGeometry as Node) as Node).toVar() as Node;
+  const flat = (normalize(vec2(dir.x, dir.z)) as Node).toVar() as Node;
+  const mu = (dot(dir, moonVec) as Node).toVar() as Node;
+  const air = mix(vec3(...NIGHT.horizon), vec3(...NIGHT.zenith), smoothstep(0, 0.56, dir.y));
+
+  // Subtle atmospheric moonlight scatter across the sky.
+  const haloTight = mu.max(0).pow(240).mul(0.28);
+  const haloWide = mu.max(0).pow(22).mul(0.065);
+  const scatter = vec3(0.42, 0.56, 0.88).mul(haloWide).add(vec3(0.78, 0.86, 1.0).mul(haloTight));
+
+  // Crisp moon disc with subtle lunar maria and slight gibbous limb shading.
+  const moonRight = vec3(...MOON_RIGHT);
+  const moonUp = vec3(...MOON_UP);
+  const rel = dir.sub(moonVec);
+  const mx = dot(rel, moonRight);
+  const my = dot(rel, moonUp);
+  const disc = smoothstep(0.99942, 0.99966, mu);
+  const maria = smoothstep(-0.22, 0.48, noise(vec2(mx, my).mul(82)).add(noise(vec2(mx, my).mul(190)).mul(0.45)));
+  const gibbous = smoothstep(-0.022, 0.015, mx.add(0.008));
+  const moonTone = mix(vec3(0.72, 0.77, 0.86), vec3(1.22, 1.26, 1.34), maria.mul(0.52).add(0.48)).mul(mix(float(0.32), float(1.0), gibbous));
+
+  // Thin drifting night clouds backlit in silver near the moon.
+  const lift = dir.y.max(0.03).add(0.16);
+  const deck = vec2(dir.x, dir.z).div(lift).add(vec2((inputs.time as Node).mul(0.008), (inputs.time as Node).mul(0.0025)));
+  const cloudRaw = noise(deck.mul(0.85)).add(noise(deck.mul(2.1).add(4.3)).mul(0.48)).add(noise(deck.mul(4.5).add(1.7)).mul(0.22));
+  const cloudMask = smoothstep(0.1, 0.74, cloudRaw).mul(smoothstep(0.04, 0.18, dir.y)).mul(0.38);
+  const cloudCol = mix(vec3(0.008, 0.013, 0.026), vec3(0.065, 0.095, 0.15), mu.max(0).pow(12));
+
+  // Stars: two brightness tiers with faint colour shifts, cleared around the moon halo and clouds.
+  const cell = dir.mul(78);
+  const id = floor(cell) as Node;
+  const starSeed = dot(id, vec3(1, 157, 113)).add(20000);
+  const starPos = vec3(hashNode(starSeed), hashNode(starSeed.add(71)), hashNode(starSeed.add(137))).mul(0.6).add(0.2);
+  const lit = hashNode(starSeed.add(211));
+  const shine = lit.pow(13).mul(0.95).add(0.07);
+  const twinkle = sin(inputs.time.mul(lit.mul(2).add(0.55)).add(lit.mul(400))).mul(0.18).add(0.82);
+  const starTint = mix(vec3(1.0, 0.9, 0.78), vec3(0.8, 0.9, 1.0), hashNode(starSeed.add(409)));
+  const clearMoon = float(1).sub(mu.max(0).pow(60).mul(0.98)).mul(float(1).sub(cloudMask.mul(0.9)));
+  const stars = smoothstep(0.16, 0.02, length(fract(cell).sub(starPos))).mul(shine).mul(twinkle)
+    .mul(smoothstep(0.09, 0.34, dir.y)).mul(float(hashNode(starSeed.add(307)).greaterThan(0.42))).mul(clearMoon);
+
+  const above = mix(air.add(scatter).add(starTint.mul(stars)), moonTone, disc).toVar() as Node;
+  const skyWithClouds = mix(above, cloudCol, cloudMask.mul(float(1).sub(disc.mul(0.7))));
+
+  // Two distant ridges with an open saddle at the moon azimuth, plus a jagged treeline and moonlit horizon mist.
+  const moonGap = smoothstep(0.06, 0.44, float(1).sub(dot(flat, moonFlat).max(0)).sqrt()).mul(0.55).add(0.45);
+  const line = (base: number, waves: number, rate: number, jag: number, teeth: number) =>
+    noise(flat.mul(rate)).mul(waves).add(base).add(noise(flat.mul(teeth)).abs().mul(jag));
+  const farHills = smoothstep(0.004, -0.004, dir.y.sub(line(0.102, 0.052, 1.5, 0.011, 10).mul(moonGap.mul(0.55).add(0.45))));
+  const nearHills = smoothstep(0.0035, -0.0035, dir.y.sub(line(0.078, 0.03, 2.7, 0.01, 18).mul(moonGap.mul(0.35).add(0.65))));
+  const woods = smoothstep(0.003, -0.003, dir.y.sub(line(0.056, 0.016, 4.1, 0.026, 92).mul(moonGap.mul(0.3).add(0.7))));
+  const horizonMist = smoothstep(0.075, 0.028, dir.y).mul(0.74).add(0.26);
+  const mistHue = vec3(...NIGHT.horizon).mul(dot(flat, moonFlat).mul(0.32).add(0.84));
+  sky.colorNode = mix(
+    mix(mix(skyWithClouds, vec3(...NIGHT.horizon).mul(0.52), farHills), vec3(...NIGHT.horizon).mul(0.38), nearHills),
+    mistHue.mul(horizonMist),
+    woods,
+  );
   const dome = add(new THREE.Mesh(own(new THREE.SphereGeometry(h * CLEARING.sky, 48, 24)), sky), 'sky');
-  dome.renderOrder = -10; dome.frustumCulled = false;
+  dome.renderOrder = -10;
+  dome.frustumCulled = false;
   return owned;
 }

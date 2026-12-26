@@ -202,7 +202,7 @@ test('Expert edits preserve explicit document values independently of adaptive r
   const descriptor = PARAMETERS.find((p) => p.section === 'render' && p.key === 'renderScale');
   const next = sceneWithParameter(original, descriptor, 0.9);
   // C75/C76 + scaling keys: a new scene carries the recipe's TSL-only render keys explicitly; nothing else.
-  const recipeKeys = { ...SCENE_RENDER_NEUTRAL, fireGlow: 0.25, fireGlowRadius: 14, edgeFade: 1, edgeFadeCells: 10, sharpen: 1 };
+  const recipeKeys = { ...SCENE_RENDER_NEUTRAL, fireGlow: 0.25, fireGlowRadius: 16, edgeFade: 1, edgeFadeCells: 10, sharpen: 1 };
   assert.deepEqual(original.render, recipeKeys);
   assert.deepEqual(next.render, { renderScale: 0.9, ...recipeKeys });
   assert.equal(parametersFromScene(next)['render.renderScale'], 0.9);

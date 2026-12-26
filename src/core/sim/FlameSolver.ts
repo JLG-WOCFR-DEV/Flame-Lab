@@ -60,6 +60,7 @@ import {
   mix,
   pow,
   select,
+  sin,
   smoothstep,
   texture,
   texture3D,
@@ -74,6 +75,14 @@ import {
   DEFAULT_COMBUSTION, FUEL_MAX, HEAT_MAX, OXYGEN_MIX_CURL_REF, OXYGEN_MIX_FACE_CAP, OXYGEN_Q_EPSILON, SOOT_MAX,
   SOOT_OXIDATION_GATE_WIDTH, oxygenModelActive, type CombustionParams,
 } from './combustion.ts';
+import {
+  PLUME_BREATH_WAVES, PLUME_BROAD_GAIN, PLUME_BROAD_OFFSET, PLUME_BROAD_RISE, PLUME_BROAD_SCALE, PLUME_BROAD_WEIGHT,
+  PLUME_BUOYANCY_BREATH, PLUME_EDDY_SURGE, PLUME_FINE_GAIN, PLUME_FINE_OFFSET, PLUME_FINE_RISE, PLUME_FINE_SCALE,
+  PLUME_FINE_WEIGHT, PLUME_FUEL_BOUNDS, PLUME_FUEL_BREATH, PLUME_FUEL_POCKET, PLUME_HEIGHT_FLOOR, PLUME_HEIGHT_FULL,
+  PLUME_BASE_SHARE, PLUME_POCKET_OFFSET, PLUME_POCKET_RISE, PLUME_POCKET_SCALE, PLUME_SOOT_FULL, PLUME_SOOT_MIN,
+  PLUME_SOOT_SHARE, TSL_ONLY_FLOW_KEYS, frozenFlowParams, plumeFreedomActive, type TslOnlyFlowKey,
+} from './plumeFreedom.ts';
+export { TSL_ONLY_FLOW_KEYS, frozenFlowParams, plumeFreedomActive, type TslOnlyFlowKey };
 import { BRUSH_VEC4_COUNT, MAX_BRUSHES, FUEL_NOISE_SCALE, fuelEdgeAmplitude, fuelFalloffAmount, packBrushes, type FlameBrush } from './emitters.ts';
 import { DEFAULT_VCYCLE, SOLID_CELL, coarseSweepsFor, planMultigridLevels, validateSchedule, type BoundaryFlags, type MultigridLevel, type VCycleSchedule } from './multigrid.ts';
 import type { GridSpec } from './gridSpec.ts';
@@ -124,6 +133,10 @@ export interface FlowParams {
   spongeTop: number;
   /** Side sponge width in cells (the top sponge is twice as deep). */
   spongeCells: number;
+  /** C221: dual-scale billowing eddy multiplier (0 = off, TSL only). */
+  plumeEddy: number;
+  /** C221: slow lull/surge breathing modulation (0 = off, TSL only). */
+  plumePulse: number;
   /** Constant wind acceleration (m/s²). */
   wind: [number, number, number];
 }
@@ -146,6 +159,8 @@ export const DEFAULT_FLOW: FlowParams = {
   spongeSide: 0,
   spongeTop: 0,
   spongeCells: 5,
+  plumeEddy: 0,
+  plumePulse: 0,
   wind: [0, 0, 0],
 };
 
@@ -340,6 +355,8 @@ export class FlameSolver {
   };
   /** C81 oxygen variants of the per-step passes, built on first use (never per step). */
   private oxygenPasses: Pick<FlameSolver['passes'], 'advectScalars' | 'maccormack' | 'reactFromB' | 'reactFromC' | 'advectVelocity' | 'project'> | null = null;
+  /** C221 free-plume variants indexed by `(oxygen ? 2 : 0) + (profile ? 1 : 0)`, built on first use. */
+  private readonly plumePasses: ({ reactFromB: Node; reactFromC: Node; advectVelocity: Node } | undefined)[] = [];
   /** C52 wood passes (the reset pass also joins `passes.clear`); null without wood. */
   private readonly woodPasses: { pyrolysis: Node; copy: Node } | null;
 
@@ -691,6 +708,7 @@ export class FlameSolver {
     const p = this.passes;
     // C81: the oxygen variants join only when the model is on at warmup time.
     const o = oxygenModelActive(this.combustion) ? this.oxygenGraphs() : null;
+    const plume = plumeFreedomActive(this.flow) ? this.plumeGraphs(o !== null, this.profileActive) : null;
     const profile = this.profileActive ? this.profileGraphs[Number(o !== null)] : null;
     return [
       ...p.clear, ...p.solid, ...(this.collapsePasses?.tick.slice(0, 3) ?? []), ...(this.tally ? [this.tally.pass] : []),
@@ -699,7 +717,19 @@ export class FlameSolver {
       p.reactFromB, p.reactFromC, p.advectVelocity, p.divergence, ...p.vCycle, p.project,
       ...(o ? [o.advectScalars, o.maccormack, o.reactFromB, o.reactFromC, o.advectVelocity, o.project] : []),
       ...(profile ? [profile.reactFromB, profile.reactFromC] : []),
+      ...(plume ? [plume.reactFromB, plume.reactFromC, plume.advectVelocity] : []),
     ];
+  }
+
+  /** C221 free-plume variants, built once on first use (preserves bit-identical baseline graphs when off). */
+  private plumeGraphs(oxygen: boolean, profile: boolean): { reactFromB: Node; reactFromC: Node; advectVelocity: Node } {
+    const index = (oxygen ? 2 : 0) + (profile ? 1 : 0);
+    const tag = `${oxygen ? '-o2' : ''}${profile ? '-profile' : ''}-plume`;
+    return (this.plumePasses[index] ??= {
+      reactFromB: this.reactPass(this.scalB, `core/react-b${tag}`, oxygen, profile, true),
+      reactFromC: this.reactPass(this.scalC, `core/react-c${tag}`, oxygen, profile, true),
+      advectVelocity: this.advectVelocityPass(oxygen, true),
+    });
   }
 
   /** C81 oxygen variants, built once on first use. */
@@ -765,14 +795,15 @@ export class FlameSolver {
     // C81: oxygen variants while oxygenDemand > 0, the historic passes otherwise.
     const oxygen = oxygenModelActive(this.combustion);
     const p = oxygen ? this.oxygenGraphs() : this.passes;
-    const reaction = this.profileActive ? this.profileGraphs[Number(oxygen)] : p;
+    const plume = plumeFreedomActive(this.flow) ? this.plumeGraphs(oxygen, this.profileActive) : null;
+    const reaction = plume ?? (this.profileActive ? this.profileGraphs[Number(oxygen)] : p);
     batch[count++] = this.passes.curl;
     batch[count++] = p.advectScalars;
     if (this.maccormack) {
       batch[count++] = p.maccormack;
       batch[count++] = reaction.reactFromC;
     } else batch[count++] = reaction.reactFromB;
-    batch[count++] = p.advectVelocity;
+    batch[count++] = plume ? plume.advectVelocity : p.advectVelocity;
     batch[count++] = this.passes.divergence;
     for (let cycle = 0; cycle < this.pressureCycles; cycle += 1) {
       for (let i = 0; i < this.passes.vCycle.length; i += 1) batch[count++] = this.passes.vCycle[i];
@@ -1200,8 +1231,18 @@ export class FlameSolver {
     })().compute(this.grid.cellCount).setName(oxygen ? 'core/maccormack-scalars-o2' : 'core/maccormack-scalars');
   }
 
+  /** C221: mirror of plumeFreedom.ts plumeBreathWave(). */
+  private breathWaveNode(): Node {
+    const t = this.uniforms.time;
+    const [[w0, p0, a0], [w1, p1, a1], [w2, p2, a2]] = PLUME_BREATH_WAVES;
+    return sin(t.mul(w0).add(p0)).mul(a0)
+      .add(sin(t.mul(w1).add(p1)).mul(a1))
+      .add(sin(t.mul(w2).add(p2)).mul(a2))
+      .clamp(-1, 1);
+  }
+
   /** Sources + combustion + cooling. Mirror of combustion.ts reactCell(). */
-  private reactPass(source: THREE.Storage3DTexture, name: string, oxygen = false, profile = false): Node {
+  private reactPass(source: THREE.Storage3DTexture, name: string, oxygen = false, profile = false, plume = false): Node {
     const dims = this.grid.dims;
     const k = this.combustionUniforms;
     return Fn(() => {
@@ -1213,6 +1254,22 @@ export class FlameSolver {
       const heat = max(s.y, 0).toVar();
       const soot = max(s.z, 0).toVar();
       const dt = this.uniforms.dt;
+
+      // C221: slow lulls & surges + rising local fuel pockets (dedicated plume graph only).
+      let pulseFuel: Node | null = null;
+      if (plume) {
+        pulseFuel = float(1).toVar();
+        If(this.flowUniforms.plumePulse.greaterThan(0), () => {
+          const wave = this.breathWaveNode();
+          const pocketNoise = texture3D(
+            this.noise,
+            p.mul(PLUME_POCKET_SCALE).add(vec3(PLUME_POCKET_OFFSET[0], this.uniforms.time.mul(-PLUME_POCKET_RISE), PLUME_POCKET_OFFSET[2])),
+            0,
+          ).y.mul(2).sub(1);
+          pulseFuel!.assign(float(1).add(this.flowUniforms.plumePulse.mul(wave.mul(PLUME_FUEL_BREATH).add(pocketNoise.mul(PLUME_FUEL_POCKET))))
+            .clamp(PLUME_FUEL_BOUNDS[0], PLUME_FUEL_BOUNDS[1]));
+        });
+      }
 
       // Brushes: fuel injection with flicker, pilot heat, quench.
       const flickerNoise = texture3D(this.noise, p.mul(2.5).add(vec3(0, this.uniforms.time.mul(-1.7), 0)), 0).x.mul(2).sub(1);
@@ -1229,7 +1286,8 @@ export class FlameSolver {
         const isFuel = kind.lessThan(0.5);
         const isQuench = kind.greaterThan(1.5).and(kind.lessThan(2.5));
         const isHeat = kind.greaterThan(2.5);
-        const flicker = float(1).add(flickerNoise.mul(meta.w)).max(0);
+        const baseFlicker = float(1).add(flickerNoise.mul(meta.w)).max(0);
+        const flicker = pulseFuel ? baseFlicker.mul(pulseFuel) : baseFlicker;
         if (edgeNoise) {
           If(isFuel.and(w.greaterThan(0)), () => {
             const fuelWeight = this.profiledFuelWeight(slot, this.fuelProfiles[i], p, edgeNoise, weight).mul(dry);
@@ -1253,7 +1311,8 @@ export class FlameSolver {
           .and(local.z.greaterThanEqual(int(0))).and(local.z.lessThan(int(vd[2])));
         If(inBox, () => {
           const released = this.load(a, local).x;
-          fuel.addAssign(s.fuelYield.mul(released).mul(float(1).add(flickerNoise.mul(s.vapourFlicker)).max(0)).mul(dt));
+          const vapourBase = s.fuelYield.mul(released).mul(float(1).add(flickerNoise.mul(s.vapourFlicker)).max(0));
+          fuel.addAssign((pulseFuel ? vapourBase.mul(pulseFuel) : vapourBase).mul(dt));
           heat.assign(max(heat, s.emberHeat.mul(smoothstep(0, s.emberRate, released))));
         });
       } else if (this.woodField) {
@@ -1678,7 +1737,7 @@ export class FlameSolver {
     })().compute(bd[0] * bd[1] * bd[2]).setName('core/wood-copy');
   }
 
-  private advectVelocityPass(oxygen = false): Node {
+  private advectVelocityPass(oxygen = false, plume = false): Node {
     const dims = this.grid.dims;
     const f = this.flowUniforms;
     return Fn(() => {
@@ -1693,8 +1752,21 @@ export class FlameSolver {
       const heat = s.y;
       const hot = smoothstep(0.15, 0.9, heat);
 
-      // Buoyancy.
-      v.y.addAssign(f.buoyancy.mul(heat).sub(f.sootWeight.mul(s.z)).mul(dt));
+      // C221: slow breathing wave for buoyancy and eddy surges (dedicated plume graph only).
+      let breathWave: Node | null = null;
+      if (plume) {
+        breathWave = float(0).toVar();
+        const buoyancyScale = float(1).toVar();
+        If(f.plumePulse.greaterThan(0), () => {
+          breathWave!.assign(this.breathWaveNode());
+          buoyancyScale.assign(float(1).add(f.plumePulse.mul(PLUME_BUOYANCY_BREATH).mul(breathWave!)).max(0.5));
+        });
+        // Buoyancy.
+        v.y.addAssign(f.buoyancy.mul(heat).mul(buoyancyScale).sub(f.sootWeight.mul(s.z)).mul(dt));
+      } else {
+        // Buoyancy.
+        v.y.addAssign(f.buoyancy.mul(heat).sub(f.sootWeight.mul(s.z)).mul(dt));
+      }
 
       // C48 hot-gas viscosity (stabilizers.ts): explicit 7-point Laplacian of the
       // previous velocity, solid neighbours at rest, capped diffusion number.
@@ -1746,6 +1818,25 @@ export class FlameSolver {
       const noisePosition = p.mul(f.turbulenceScale).add(vec3(0, this.uniforms.time.mul(f.turbulenceRise).mul(f.turbulenceScale).negate(), 0));
       const turbulence = texture3D(this.noise, noisePosition, 0).xyz.mul(2).sub(1);
       v.addAssign(turbulence.mul(f.turbulence).mul(hot).mul(dt));
+      // C221 (mirror: plumeFreedom.ts): broad lateral drafts + fine curling eddies inside flame and smoke.
+      if (plume) {
+        If(f.plumeEddy.greaterThan(0), () => {
+          const height = uvw.y.mul(this.uniforms.worldSize.y);
+          const smokeMask = smoothstep(PLUME_SOOT_MIN, PLUME_SOOT_FULL, s.z).mul(PLUME_SOOT_SHARE);
+          const heightRamp = float(PLUME_BASE_SHARE).add(float(1 - PLUME_BASE_SHARE).mul(smoothstep(PLUME_HEIGHT_FLOOR, PLUME_HEIGHT_FULL, height)));
+          const plumeMask = max(hot, smokeMask).mul(heightRamp);
+          const surge = float(1).add(f.plumePulse.mul(PLUME_EDDY_SURGE).mul(breathWave!.max(0)));
+          const broadPos = p.mul(f.turbulenceScale.mul(PLUME_BROAD_SCALE))
+            .add(vec3(PLUME_BROAD_OFFSET[0], this.uniforms.time.mul(f.turbulenceRise).mul(f.turbulenceScale).mul(-PLUME_BROAD_RISE * PLUME_BROAD_SCALE), PLUME_BROAD_OFFSET[2]));
+          const finePos = p.mul(f.turbulenceScale.mul(PLUME_FINE_SCALE))
+            .add(vec3(PLUME_FINE_OFFSET[0], this.uniforms.time.mul(f.turbulenceRise).mul(f.turbulenceScale).mul(-PLUME_FINE_RISE * PLUME_FINE_SCALE), PLUME_FINE_OFFSET[2]));
+          const broadNoise = texture3D(this.noise, broadPos, 0).xyz.mul(2).sub(1);
+          const fineNoise = texture3D(this.noise, finePos, 0).xyz.mul(2).sub(1);
+          const eddy = broadNoise.mul(vec3(...PLUME_BROAD_WEIGHT).mul(PLUME_BROAD_GAIN))
+            .add(fineNoise.mul(vec3(...PLUME_FINE_WEIGHT).mul(PLUME_FINE_GAIN)));
+          v.addAssign(eddy.mul(f.turbulence.mul(f.plumeEddy).mul(surge).mul(plumeMask).mul(dt)));
+        });
+      }
       v.addAssign(f.wind.mul(dt));
 
       // Brushes: target velocity for fuel jets, accelerations for forces.
@@ -1785,7 +1876,7 @@ export class FlameSolver {
         v.assign(mix(v, wall, this.moving.dragWeight(p, h, dt)));
         textureStore(this.velB, c, vec4(mix(wall, v, fluid), deficit)).toWriteOnly();
       } else textureStore(this.velB, c, vec4(v.mul(fluid), deficit)).toWriteOnly();
-    })().compute(this.grid.cellCount).setName(oxygen ? 'core/advect-velocity-o2' : 'core/advect-velocity');
+    })().compute(this.grid.cellCount).setName(`core/advect-velocity${oxygen ? '-o2' : ''}${plume ? '-plume' : ''}`);
   }
 
   /** rhs = ∇·u* − expansion·reaction (approximate collocated projection). */

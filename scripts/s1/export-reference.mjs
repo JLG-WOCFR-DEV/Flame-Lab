@@ -3,7 +3,7 @@ import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { getPreset } from '../../src/core/presets.ts';
 import { DEFAULT_COMBUSTION, frozenCombustionParams, reactCell } from '../../src/core/sim/combustion.ts';
-import { DEFAULT_FLOW } from '../../src/core/sim/FlameSolver.ts';
+import { DEFAULT_FLOW, frozenFlowParams } from '../../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER, frozenRenderParams, sampleEmission, henyeyGreenstein } from '../../src/core/render/flameShading.ts';
 import { createCpuHierarchy, vCycleCpu, residualRms } from '../../src/core/sim/multigrid.ts';
 import { createGridSpec } from '../../src/core/sim/gridSpec.ts';
@@ -19,7 +19,7 @@ const preset = getPreset('bois'), grid = createGridSpec('M', preset.worldHeight)
 const combustion = frozenCombustionParams({ ...DEFAULT_COMBUSTION, ...preset.combustion });
 // C75: frozen Rust contract, without the TSL-only render keys.
 const render = frozenRenderParams({ ...DEFAULT_RENDER, ...preset.render, temporalBlend: 0, bloomStrength: 0 });
-const scene = { preset: preset.id, grid, combustion, flow: { ...DEFAULT_FLOW, ...preset.flow },
+const scene = { preset: preset.id, grid, combustion, flow: frozenFlowParams({ ...DEFAULT_FLOW, ...preset.flow }),
   render, camera: preset.camera, boundary: preset.boundary, brushes: [...packBrushes(preset.brushes, 1 / 60)] };
 const write = async (name, data) => {
   if (process.argv.includes('--check')) {

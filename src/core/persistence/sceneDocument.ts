@@ -9,7 +9,7 @@ import { presetSupportsPaddle, PRESETS, getPreset, type FlamePreset, type Preset
 import { createGridSpec, DEFAULT_DOMAIN_STEPS, type DomainSteps, validateDomainSteps, validateDomainScale, GRID_TIERS, type GridTier, type GridSpec } from '../sim/gridSpec.ts';
 import { DEFAULT_COMBUSTION, TSL_ONLY_COMBUSTION_KEYS, type CombustionParams, type TslOnlyCombustionKey } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
-import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS, type FlameRenderParams, type TslOnlyRenderKey } from '../render/flameShading.ts';
+import { DEFAULT_RENDER, type FlameRenderParams, type TslOnlyRenderKey } from '../render/flameShading.ts';
 
 import { decorPositionId, positionableDecor, solidPositionId, type ScenePositions } from './scenePositions.ts';
 
@@ -23,7 +23,7 @@ export const MAX_SCENE_JSON_LENGTH = 16_384;
  * A new scene carries the recipe's values explicitly (createSceneDocument), so the
  * saved document reads back the same.
  */
-export const SCENE_RENDER_NEUTRAL: Readonly<Pick<FlameRenderParams, TslOnlyRenderKey>> = Object.freeze({
+export const SCENE_RENDER_NEUTRAL: Readonly<Pick<FlameRenderParams, Exclude<TslOnlyRenderKey, 'pyroGlow'>>> = Object.freeze({
   fireGlow: 0, fireGlowRadius: DEFAULT_RENDER.fireGlowRadius, edgeFade: 0, edgeFadeCells: DEFAULT_RENDER.edgeFadeCells, sharpen: 0,
   multiScatter: 0, detailOctaves: DEFAULT_RENDER.detailOctaves, lightUpdateStride: DEFAULT_RENDER.lightUpdateStride, floorShadow: 0,
 });
@@ -92,6 +92,8 @@ export const SCENE_PARAMETER_LIMITS = Object.freeze({
     confinementHeatMin: n(0, 4), confinementHeatMax: n(0, 4), confinementSourceCut: n(0, 1),
     confinementFloor: n(0, 5), viscosity: n(0, 0.1), viscosityHeat: n(0, 20),
     spongeSide: n(0, 50), spongeTop: n(0, 50), spongeCells: n(0, 32),
+    // C221 plume freedom keys: optional overrides, neutral (0) when absent. TSL only.
+    plumeEddy: n(0, 3), plumePulse: n(0, 1),
   } satisfies ParameterLimits<FlowParams>),
   render: Object.freeze({
     exposure: n(0, 20), kelvinBase: n(0, 20_000), kelvinPerHeat: n(0, 10_000),
@@ -109,6 +111,8 @@ export const SCENE_PARAMETER_LIMITS = Object.freeze({
     sharpen: n(0, 2),
     // Hardware-scaling & high-end render keys, neutral when absent. TSL only.
     multiScatter: n(0, 1), detailOctaves: n(0, 2, true), lightUpdateStride: n(1, 4, true), floorShadow: n(0, 1),
+    // C221 pyroclastic smoke glow, neutral (0) when absent. TSL only.
+    pyroGlow: n(0, 3),
   } satisfies ParameterLimits<FlameRenderParams>),
 });
 
@@ -341,7 +345,8 @@ export function createSceneDocument(preset: PresetId = 'bois', tier: GridTier = 
   const look = { ...DEFAULT_RENDER, ...recipe.render };
   const burn = { ...DEFAULT_COMBUSTION, ...recipe.combustion };
   return validateSceneDocument({ version: SCENE_DOCUMENT_VERSION, preset, tier,
-    combustion: Object.fromEntries(TSL_ONLY_COMBUSTION_KEYS.map((key) => [key, burn[key]])), flow: {}, render: Object.fromEntries(TSL_ONLY_RENDER_KEYS.map((key) => [key, look[key]])), camera: recipe.camera });
+    combustion: Object.fromEntries(TSL_ONLY_COMBUSTION_KEYS.map((key) => [key, burn[key]])), flow: {},
+    render: Object.fromEntries((Object.keys(SCENE_RENDER_NEUTRAL) as (keyof typeof SCENE_RENDER_NEUTRAL)[]).map((key) => [key, look[key]])), camera: recipe.camera });
 }
 
 export function parseSceneDocument(json: string): SceneDocument {

@@ -91,6 +91,8 @@ export interface FlameRenderParams {
   lightUpdateStride: number;
   /** Volumetric smoke shadow projected onto the studio floor (0 = off, up to 1). */
   floorShadow: number;
+  /** C221: internally-lit billowing pyroclastic smoke glow (0 = off, TSL only). */
+  pyroGlow: number;
 }
 
 export const DEFAULT_RENDER: FlameRenderParams = {
@@ -129,6 +131,7 @@ export const DEFAULT_RENDER: FlameRenderParams = {
   detailOctaves: 1,
   lightUpdateStride: 1,
   floorShadow: 0,
+  pyroGlow: 0,
 };
 
 /**
@@ -138,7 +141,7 @@ export const DEFAULT_RENDER: FlameRenderParams = {
  */
 export const TSL_ONLY_RENDER_KEYS = [
   'fireGlow', 'fireGlowRadius', 'edgeFade', 'edgeFadeCells', 'sharpen',
-  'multiScatter', 'detailOctaves', 'lightUpdateStride', 'floorShadow',
+  'multiScatter', 'detailOctaves', 'lightUpdateStride', 'floorShadow', 'pyroGlow',
 ] as const;
 export type TslOnlyRenderKey = typeof TSL_ONLY_RENDER_KEYS[number];
 
@@ -375,7 +378,7 @@ export function fireGlowGather(
   params: FlameRenderParams,
   solidBlock: (centre: readonly [number, number, number]) => number = () => 0,
 ): number {
-  if (!(params.fireGlow > 0)) return 0;
+  if (!(params.fireGlow > 0) && !(params.pyroGlow > 0)) return 0;
   const radius = params.fireGlowRadius;
   const own = fireGlowBlockCentre(origin);
   let glow = 0;
@@ -417,6 +420,66 @@ export function fireGlowSource(glow: number, heat: number, soot: number, params:
   const tint = fireGlowTint(params);
   const scale = params.fireGlow * glow * params.sootExtinction * Math.max(soot, 0) * params.smokeAlbedo * fireGlowReceiver(heat, params);
   return [tint[0] * scale, tint[1] * scale, tint[2] * scale];
+}
+
+// ---------------------------------------------------------------------------
+// C221 — internally-lit billowing pyroclastic smoke. CPU mirror of the
+// `pyroGlow` branches in FlameVolumeRenderer.ts. Neutral at pyroGlow = 0.
+
+export const PYRO_NEAR_TINT = [1.0, 0.36, 0.045] as const;
+export const PYRO_DEEP_TINT = [0.85, 0.11, 0.014] as const;
+export const PYRO_GLOW_EXP = 0.45;
+export const PYRO_GLOW_REF = 1.4;
+export const PYRO_DEPTH_SCALE = 0.18;
+export const PYRO_GLOW_GAIN = 1.35;
+export const PYRO_HOT_BAND = [0.2, 0.15] as const;
+export const PYRO_BILLOW_SCALE = 0.52;
+export const PYRO_BILLOW_CARVE = 0.28;
+export const PYRO_CARVE_CELLS = 3.5;
+export const PYRO_CREVICE_RANGE = [1.45, 0.48] as const;
+export const PYRO_MULTI_SCATTER_BOOST = 0.5;
+
+/** Share of a sample that receives pyroclastic internal glow (1 in smoke, 0 in hot core). */
+export function pyroSmokeMask(heat: number, heatFloor: number): number {
+  return 1 - smoothstep(heatFloor * PYRO_HOT_BAND[0], heatFloor + PYRO_HOT_BAND[1], heat);
+}
+
+/** Billow density factor in [0, 1] from signed noise components in [-0.5, 0.5]. */
+export function pyroBillowFactor(noiseX: number, noiseY: number): number {
+  return Math.min(1, Math.max(0, 0.5 + noiseX * 0.9 + noiseY * 0.45));
+}
+
+/** Conservative edge carving multiplier in [0, 1] for thin cool billowing smoke. */
+export function pyroCarveMultiplier(billow: number, sigmaT: number, cellSize: number, inSmoke: number, pyroGlow: number): number {
+  const g = Math.min(1, Math.max(0, pyroGlow));
+  const b = Math.min(1, Math.max(0, billow));
+  const thin = Math.exp(-Math.max(sigmaT, 0) * cellSize * PYRO_CARVE_CELLS);
+  return 1 - g * PYRO_BILLOW_CARVE * inSmoke * (1 - b) * thin;
+}
+
+/** Effective multi-scattering weight combining the profile value and pyroclastic boost. */
+export function pyroEffectiveMultiScatter(multiScatter: number, pyroGlow: number): number {
+  const base = Math.min(1, Math.max(0, multiScatter));
+  const boost = Math.min(1, Math.max(0, pyroGlow) * PYRO_MULTI_SCATTER_BOOST);
+  return Math.max(base, boost);
+}
+
+/** Source radiance (per metre) added by internally-lit pyroclastic smoke. */
+export function pyroSmokeSource(glow: number, heat: number, soot: number, billow: number, params: FlameRenderParams): [number, number, number] {
+  if (!(params.pyroGlow > 0) || !(glow > 0) || !(soot > 0)) return [0, 0, 0];
+  const sigmaT = params.sootExtinction * Math.max(soot, 0);
+  const inSmoke = pyroSmokeMask(heat, params.heatFloor);
+  const multiGlow = Math.max(glow, 0) ** PYRO_GLOW_EXP;
+  const warmth = smoothstep(0.05, PYRO_GLOW_REF, glow);
+  const deepness = 1 - Math.exp(-sigmaT * PYRO_DEPTH_SCALE);
+  const redden = Math.min(1, Math.max(0, deepness * 0.65 + (1 - warmth) * 0.55));
+  const crevice = PYRO_CREVICE_RANGE[0] + (PYRO_CREVICE_RANGE[1] - PYRO_CREVICE_RANGE[0]) * Math.min(1, Math.max(0, billow));
+  const scale = params.pyroGlow * PYRO_GLOW_GAIN * multiGlow * crevice * inSmoke * (0.28 + 0.72 * params.smokeAlbedo) * sigmaT;
+  return [
+    (PYRO_NEAR_TINT[0] + (PYRO_DEEP_TINT[0] - PYRO_NEAR_TINT[0]) * redden) * scale,
+    (PYRO_NEAR_TINT[1] + (PYRO_DEEP_TINT[1] - PYRO_NEAR_TINT[1]) * redden) * scale,
+    (PYRO_NEAR_TINT[2] + (PYRO_DEEP_TINT[2] - PYRO_NEAR_TINT[2]) * redden) * scale,
+  ];
 }
 
 // ---------------------------------------------------------------------------

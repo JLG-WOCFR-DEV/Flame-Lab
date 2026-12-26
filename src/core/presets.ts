@@ -302,18 +302,22 @@ export const PRESETS: readonly FlamePreset[] = [
     // C27: drag 1 with buoyancy 9.5 settles the updraft within ~1 s (same height),
     // and faster fuel dissipation stops unburnt fuel from slowly growing the fire.
     // C210: the hot gas cools slower (4 and 1.4 before): taller, brighter flames, asked by the user.
-    combustion: { burnRate: 20, heatRelease: 2.2, linearCooling: 2.8, radiativeCooling: 1.05, sootYield: 0.22, sootDissipation: 1.1, fuelDissipation: 1.5 },
+    // C221: denser soot that oxidises higher up so billowing pyroclastic smoke wraps the rising tongues.
+    combustion: { burnRate: 18, heatRelease: 2.22, linearCooling: 2.85, radiativeCooling: 1.08, sootYield: 0.42, sootOxidation: 3.1, sootDissipation: 0.72, fuelDissipation: 1.25 },
     // C48/C49: the vorticity gate (hot gas only, off at the logs and near the floor)
     // keeps every perturbed trajectory from growing late, in TSL and wasm.
+    // C221: dual-scale billowing eddies and slow lulls/surges (plumeFreedom.ts, TSL only).
     flow: {
-      buoyancy: 9.5, turbulence: 12, vorticity: 0.6, turbulenceScale: 1.8, drag: 1,
+      buoyancy: 8.8, turbulence: 12.8, vorticity: 0.75, turbulenceScale: 1.9, drag: 0.98,
       confinementHeatMin: 0.3, confinementHeatMax: 1.2, confinementSourceCut: 1, confinementFloor: 0.05,
+      plumeEddy: 0.85, plumePulse: 0.65,
     },
     // C17: paired 0.75 → 0.5 → 0.75 measurements isolate the volume pixel cost.
     // C75: smoke lit by the fire, open faces faded at render; halo 0.45 → 0.2 (it veiled the edges).
     // C210: a wood fire as nine films show it (journal C210): eddies wide enough to fold and part the tongues
     // (flow), thin yellow skins, dark gaps (flameSheets below). The film leaves the sharpening out, see syncFrame.
-    render: { renderScale: 0.5, bloomStrength: 0.08, bloomThreshold: 0.8, fireGlow: 0.25, edgeFade: 1, sharpen: 1, kelvinPerHeat: 1000 },
+    // C221: internally-lit billowing pyroclastic smoke (pyroGlow) with wider glow gather.
+    render: { renderScale: 0.5, bloomStrength: 0.08, bloomThreshold: 0.8, sootExtinction: 13.5, smokeAlbedo: 0.4, fireGlow: 0.25, fireGlowRadius: 16, pyroGlow: 1.35, edgeFade: 1, sharpen: 1, kelvinPerHeat: 1000 },
     brushes: logs().map((log, index) => createBrush(`buche-${index}`, {
       kind: 'fuel', shape: 'capsule', a: log.a, b: log.b, radius: log.radius + 0.03, softness: 0.04,
       fuelRate: 5, heat: 0.9, flicker: 0.6,
@@ -324,10 +328,11 @@ export const PRESETS: readonly FlamePreset[] = [
     lightGain: 26,
     decorLight: 130,
     heatHaze: 2,
-    // C77: rare, thin embers rising over the logs; born where the brushes react.
-    embers: { rate: 36 },
+    // C77/C221: livelier, hotter embers rising through the billowing tongues.
+    embers: { rate: 95, lifeMin: 1.1, lifeMax: 3.4, heatMin: 1450, heatMax: 1950, radius: 0.0024, intensity: 34, flutter: 17, kick: 0.95, shutter: 1 / 110 },
     // C210: less soot asked and fuel less dark than by default, or the tongues hang above the logs.
-    flameSheets: { body: 0, strength: 6, width: 0.1, soot: 0.12, fuel: 1.5, contrast: 1.4, pivot: 1.2, blue: 0.5 },
+    // C221: slight luminous body kept under the silky skins while preserving dark gaps.
+    flameSheets: { body: 0.05, strength: 6.4, width: 0.1, soot: 0.12, fuel: 1.45, contrast: 1.28, pivot: 1.0, blue: 0.5 },
   },
   {
     id: 'torche',
@@ -357,11 +362,12 @@ export const PRESETS: readonly FlamePreset[] = [
     worldHeight: 3.6,
     aspect: [1.18, 2, 1.18],
     boundary: OPEN,
-    combustion: { burnRate: 7, heatRelease: 2.1, sootYield: 0.55, sootOxidation: 3, sootDissipation: 0.7 },
-    flow: { buoyancy: 6.5, turbulence: 12, vorticity: 0.5, turbulenceScale: 1.6, sootWeight: 0.3 },
+    // C221: heavier pyroclastic smoke plume with internal glow, free eddies and embers.
+    combustion: { burnRate: 7, heatRelease: 2.15, sootYield: 0.62, sootOxidation: 2.4, sootDissipation: 0.62 },
+    flow: { buoyancy: 6.5, turbulence: 12.8, vorticity: 0.72, turbulenceScale: 1.5, sootWeight: 0.25, plumeEddy: 1.0, plumePulse: 0.65 },
     // C76 reprise: sharpening at 0.5, its flicker grew faster than its sharpness at 1 and the base yellowed.
     // C210: as Bois, with some body left: the pool burns thick under its black smoke.
-    render: { exposure: 1.5, sootExtinction: 14, smokeAlbedo: 0.45, ambientColor: [0.025, 0.028, 0.035], detailAmplitude: 1, bloomStrength: 0.08, fireGlow: 0.15, edgeFade: 1, sharpen: 0.5, kelvinPerHeat: 1000 },
+    render: { exposure: 1.55, sootExtinction: 15, smokeAlbedo: 0.4, ambientColor: [0.022, 0.025, 0.032], detailAmplitude: 1, bloomStrength: 0.08, fireGlow: 0.15, fireGlowRadius: 16, pyroGlow: 1.85, edgeFade: 1, sharpen: 0.5, kelvinPerHeat: 1000 },
     brushes: [createBrush('nappe', { kind: 'fuel', shape: 'box', a: [0, 0.02, 0], b: [0.45, 0.015, 0.45], radius: 0.02, softness: 0.06, fuelRate: 9, heat: 0.8, flicker: 0.8, fuelEdgeNoise: 0.14, fuelFalloff: 0.15, fuelFalloffCompensation: 0.14 / 0.15 })],
     solids: [],
     props: [],
@@ -369,7 +375,8 @@ export const PRESETS: readonly FlamePreset[] = [
     lightGain: 8,
     decorLight: 1,
     heatHaze: 3,
-    flameSheets: { body: 0.05, strength: 22, width: 0.09, contrast: 1.3, pivot: 0.5, blue: 0.5 },
+    embers: { rate: 130, lifeMin: 1.2, lifeMax: 3.6, heatMin: 1400, heatMax: 1900, radius: 0.0032, intensity: 32, flutter: 15, kick: 1.1, shutter: 1 / 110 },
+    flameSheets: { body: 0.08, strength: 21, width: 0.09, contrast: 1.18, pivot: 0.48, blue: 0.5 },
   },
   {
     id: 'lance',

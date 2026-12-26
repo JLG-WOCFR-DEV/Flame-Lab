@@ -310,7 +310,8 @@ async function masque() {
   // A slab of soot (z 0.28–0.40 m) written in an otherwise empty field; nothing is simulated.
   const soot = 1.2, slab = [0.28, 0.4];
   await installWitness(page, camera, soot, slab);
-  const params = resolveEmbers(BOIS), extinction = 8;
+  // C221: mirror reads the active recipe's sootExtinction instead of assuming the historic default 8.
+  const params = resolveEmbers(BOIS), extinction = getPreset('bois').render?.sootExtinction ?? 8;
   const domain = await page.evaluate(() => { const s = window.__FLAME_CORE__.solverForTools; return { min: s.bounds.min.toArray(), size: s.bounds.size.toArray(), h: s.grid.cellSize, dims: s.grid.dims }; });
   // The written slab is a cell function: the mirror reads it like the GPU (trilinear along z).
   const cellSoot = (z) => { const zc = domain.min[2] + (z + 0.5) * domain.h; return z >= 0 && z < domain.dims[2] && zc >= slab[0] && zc <= slab[1] ? soot : 0; };

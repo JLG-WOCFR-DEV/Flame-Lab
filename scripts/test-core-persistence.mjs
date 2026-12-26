@@ -32,10 +32,17 @@ const invalid = (value, message) => assert.throws(() => validateSceneDocument(va
 });
 
 test('C122: still wind orientation round-trips and legacy share bytes stay readable', () => {
-  const calm = createSceneDocument('brasier', 'S');
-  calm.flow.wind = [0, 0, 0];
-  const legacy = '#flame-core-v1=' + Buffer.from(JSON.stringify({ ...calm, version: 1 })).toString('base64url');
+  const legacyDoc = {
+    version: 1, preset: 'brasier',
+    combustion: { oxygenDemand: 0, sootFormation: 0, oxygenMix: 0 },
+    flow: { wind: [0, 0, 0] },
+    render: { fireGlow: 0.15, fireGlowRadius: 14, edgeFade: 1, edgeFadeCells: 10, sharpen: 0.5, multiScatter: 0, detailOctaves: 1, lightUpdateStride: 1, floorShadow: 0 },
+    camera: { position: [3.3, 1.7, 4], target: [0, 1.25, 0], fov: 42 },
+    tier: 'S',
+  };
+  const legacy = '#flame-core-v1=' + Buffer.from(JSON.stringify(legacyDoc)).toString('base64url');
   assert.equal(createHash('sha256').update(legacy).digest('hex'), 'c96b9754a98c02c5d0df8fc7b76de2fe3aa846c48ee082bb5273dfe7be87f07e');
+  const calm = { ...legacyDoc, version: 2 };
   assert.deepEqual(decodeSceneHash(legacy), calm);
   assert.equal(Object.hasOwn(decodeSceneHash(legacy), 'windOrientation'), false);
 
@@ -224,11 +231,13 @@ test('emptySpaceSkip is an optional integer v1 override with a strict 0/1 rollba
 
 test('C75/C76 keys: absent from a loaded document = neutral, new scene = recipe, saved scene reads back the same', () => {
   // The neutral values switch every effect off and lie in the persisted bounds.
-  assert.deepEqual(Object.keys(SCENE_RENDER_NEUTRAL).sort(), [...TSL_ONLY_RENDER_KEYS].sort());
+  // C221: `pyroGlow` stays optional (omitted when absent) so the frozen scene-v1 corpus stays untouched.
+  const NEUTRAL_RENDER_KEYS = TSL_ONLY_RENDER_KEYS.filter((key) => key !== 'pyroGlow');
+  assert.deepEqual(Object.keys(SCENE_RENDER_NEUTRAL).sort(), [...NEUTRAL_RENDER_KEYS].sort());
   assert.deepEqual([SCENE_RENDER_NEUTRAL.fireGlow, SCENE_RENDER_NEUTRAL.edgeFade, SCENE_RENDER_NEUTRAL.sharpen], [0, 0, 0]);
   for (const key of TSL_ONLY_RENDER_KEYS) {
     const limit = SCENE_PARAMETER_LIMITS.render[key];
-    assert.ok(SCENE_RENDER_NEUTRAL[key] >= limit.min && SCENE_RENDER_NEUTRAL[key] <= limit.max, key);
+    assert.ok((SCENE_RENDER_NEUTRAL[key] ?? DEFAULT_RENDER[key]) >= limit.min && (SCENE_RENDER_NEUTRAL[key] ?? DEFAULT_RENDER[key]) <= limit.max, key);
   }
   const zero = { ...SCENE_RENDER_NEUTRAL };
   for (const preset of PRESETS) {
@@ -249,7 +258,7 @@ test('C75/C76 keys: absent from a loaded document = neutral, new scene = recipe,
     assert.equal(serializeSceneDocument({ ...old, render: { exposure: 2, sharpen: 1.5 } }), serializeSceneDocument(partial));
     // A new scene carries the recipe's values, explicitly.
     const created = createSceneDocument(preset.id, 'M');
-    assert.deepEqual(created.render, Object.fromEntries(TSL_ONLY_RENDER_KEYS.map((key) => [key, look[key]])), `${preset.id}: new scene = recipe`);
+    assert.deepEqual(created.render, Object.fromEntries(NEUTRAL_RENDER_KEYS.map((key) => [key, look[key]])), `${preset.id}: new scene = recipe`);
     // Saved then read back (autosave, link): the same document, the same values in force.
     assert.deepEqual(parseSceneDocument(serializeSceneDocument(created)), created);
     assert.deepEqual(decodeSceneHash(encodeSceneHash(created)), created);
@@ -261,9 +270,12 @@ test('C75/C76 keys: absent from a loaded document = neutral, new scene = recipe,
   assert.deepEqual(createSceneDocument('bougie').render, zero);
   // Out-of-bounds or corrupt values of the new keys are still refused.
   for (const [key, value] of [['fireGlow', -0.1], ['fireGlow', 4.1], ['fireGlowRadius', 0], ['fireGlowRadius', 25], ['edgeFade', 0.5],
-    ['edgeFade', 2], ['edgeFadeCells', 0.5], ['edgeFadeCells', 33], ['sharpen', -1], ['sharpen', 2.1], ['sharpen', NaN], ['fireGlow', '0.2'], ['sharpen', null]]) {
+    ['edgeFade', 2], ['edgeFadeCells', 0.5], ['edgeFadeCells', 33], ['sharpen', -1], ['sharpen', 2.1], ['sharpen', NaN], ['fireGlow', '0.2'], ['sharpen', null],
+    ['pyroGlow', -0.1], ['pyroGlow', 3.1], ['pyroGlow', NaN], ['pyroGlow', '1']]) {
     invalid({ ...scene(), render: { [key]: value } }, new RegExp(key));
   }
+  const pyro = validateSceneDocument({ ...scene(), render: { pyroGlow: 1.4 } });
+  assert.equal(pyro.render.pyroGlow, 1.4);
 });
 
 test('C81 keys: absent from a loaded document = model off, new scene = recipe, saved scene reads back the same', () => {
@@ -306,9 +318,12 @@ test('strict corruption rejection: shape, missing keys, unknown values/fields, n
     confinementSourceCut: 1, confinementFloor: 0.05, viscosity: 2e-4, viscosityHeat: 2, spongeSide: 6, spongeTop: 3, spongeCells: 5 } });
   assert.equal(stabilized.flow.spongeCells, 5);
   assert.equal(validateSceneDocument(scene()).flow.viscosity, undefined, 'Documents without stabilizers stay neutral.');
-  for (const [key, value] of [['confinementSourceCut', 1.5], ['viscosity', -1e-4], ['spongeCells', 40], ['spongeTop', 51], ['confinementHeatMax', 5]]) {
-    invalid({ ...scene(), flow: { [key]: value } }, /hors bornes/);
+  for (const [key, value] of [['confinementSourceCut', 1.5], ['viscosity', -1e-4], ['spongeCells', 40], ['spongeTop', 51], ['confinementHeatMax', 5],
+    ['plumeEddy', -0.1], ['plumeEddy', 3.1], ['plumeEddy', NaN], ['plumePulse', -0.1], ['plumePulse', 1.1], ['plumePulse', '0.5']]) {
+    invalid({ ...scene(), flow: { [key]: value } }, new RegExp(key));
   }
+  const free = validateSceneDocument({ ...scene(), flow: { ...scene().flow, plumeEddy: 1.1, plumePulse: 0.7 } });
+  assert.deepEqual([free.flow.plumeEddy, free.flow.plumePulse], [1.1, 0.7]);
   for (const group of ['combustion', 'flow', 'render']) {
     invalid({ ...scene(), [group]: null }, /objet/);
     invalid({ ...scene(), [group]: { typo: 1 } }, /champ inconnu/);

@@ -3,7 +3,8 @@ import { getPreset } from '../../src/core/presets.ts';
 import { createNoiseVolumeData, sampleNoiseTexture, NOISE_SIZE } from '../../src/core/noise.ts';
 import { birthEmber, birthWindow, deadEmber, emberCapacity, emberTraits, emberRadiance, emberTransmittance,
   packEmberSources, resolveEmbers, stepEmber } from '../../src/core/embers/emberModel.ts';
-const recipe=getPreset('bois'), params=resolveEmbers(recipe.embers), sources=packEmberSources(recipe.brushes);
+// Portage Rust gelé (25 nov. 2026) : l’oracle C137 vérifie les formules sur le profil C77 figé de Bois.
+const recipe=getPreset('bois'), params=resolveEmbers({ rate: 36 }), sources=packEmberSources(recipe.brushes);
 const capacity=emberCapacity(params), dt=1/60, h=recipe.worldHeight;
 const domain={min:[-h/2,0,-h/2],size:[h,h,h]}, noise=createNoiseVolumeData();
 const gas=[1,2,-1];

@@ -32,6 +32,7 @@ import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, 
   FIRE_GLOW_COOL_BAND, FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, fireGlowNeeded,
   FIRE_GLOW_BLOCK, fireGlowBlockCentre, fireGlowBlockTransmission, fireGlowPathReads,
   SHARPEN_MAX_BOOST, sharpenBlockMean, sharpenOccupancyScale, sharpenScalar,
+  PYRO_BILLOW_CARVE, pyroBillowFactor, pyroCarveMultiplier, pyroEffectiveMultiScatter, pyroSmokeMask, pyroSmokeSource,
 } from '../src/core/render/flameShading.ts';
 import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, blackbodyChromaticityRec709 } from '../src/shared/blackbody.ts';
 import { DECOR_LIGHT_BOUNCE, DECOR_LIGHT_BOUNCE_REACH, DECOR_LIGHT_CLUSTER, DECOR_LIGHT_CLUSTER_FLOOR, DECOR_LIGHT_LIST, DECOR_LIGHT_SHARE, DECOR_LIGHT_MAX, DECOR_LIGHT_MAX_CELLS, DECOR_LIGHT_MIN_DISTANCE, DECOR_LIGHT_NORMAL_BIAS,
@@ -2437,4 +2438,36 @@ test('C201: the clearing replaces the studio floor, then gives everything back',
   assert.equal(floor.visible, true); assert.equal(scene.fog, null); assert.equal(ambience.group.children.length, 0); assert.equal(scene.background.getHex(), 0x0b0b0e);
   ambience.apply('clairiere', 1.8); ambience.dispose(); assert.equal(floor.visible, true); assert.equal(scene.children.includes(ambience.group), false);
   weather.dispose();
+});
+
+test('C221: pyroclastic smoke glow is neutral at 0, bounded, and deepens from orange to crimson-brown', () => {
+  assert.equal(DEFAULT_RENDER.pyroGlow, 0);
+  assert.ok(TSL_ONLY_RENDER_KEYS.includes('pyroGlow'));
+  const off = { ...DEFAULT_RENDER, pyroGlow: 0 };
+  assert.deepEqual(pyroSmokeSource(3, 0.2, 0.5, 0.4, off), [0, 0, 0]);
+  const on = { ...DEFAULT_RENDER, fireGlow: 0, pyroGlow: 1.4, sootExtinction: 14, smokeAlbedo: 0.36 };
+  assert.deepEqual(pyroSmokeSource(0, 0.2, 0.5, 0.4, on), [0, 0, 0]);
+  assert.deepEqual(pyroSmokeSource(3, 0.2, 0, 0.4, on), [0, 0, 0]);
+  // Orange near strong fire glow & moderate soot -> deeper red-brown in thick/dim billowing soot.
+  const nearFire = pyroSmokeSource(3, 0.2, 0.12, 0.2, on);
+  const deepSmoke = pyroSmokeSource(0.4, 0.2, 0.9, 0.2, on);
+  assert.ok(nearFire[0] > nearFire[1] && nearFire[1] > nearFire[2] && nearFire[0] > 0);
+  assert.ok(deepSmoke[0] > deepSmoke[1] && deepSmoke[1] > deepSmoke[2] && deepSmoke[0] > 0);
+  assert.ok(nearFire[1] / nearFire[0] > deepSmoke[1] / deepSmoke[0], 'deep smoke must shift toward red-brown');
+  // Hot flame core does not receive pyroclastic smoke glow.
+  assert.equal(pyroSmokeMask(0, on.heatFloor), 1);
+  assert.equal(pyroSmokeMask(on.heatFloor + 0.6, on.heatFloor), 0);
+  // Billow carving stays in [0, 1] and multi-scatter boost stays bounded.
+  for (const nx of [-0.5, 0, 0.5]) for (const ny of [-0.5, 0, 0.5]) {
+    const billow = pyroBillowFactor(nx, ny);
+    assert.ok(billow >= 0 && billow <= 1);
+    const carve = pyroCarveMultiplier(billow, 6, 0.02, 1, 1.5);
+    assert.ok(carve >= 1 - PYRO_BILLOW_CARVE - 1e-12 && carve <= 1 + 1e-12);
+  }
+  assert.equal(pyroEffectiveMultiScatter(0, 0), 0);
+  assert.ok(pyroEffectiveMultiScatter(0, 1.4) > 0.5 && pyroEffectiveMultiScatter(0, 3) <= 1);
+  // fireGlowGather activates when pyroGlow > 0 even if fireGlow === 0.
+  const field = (p) => ({ heat: 2, soot: 0.2, inside: Math.abs(p[0] - 8) < 20 });
+  assert.equal(fireGlowGather(field, [8, 8, 8], off), 0);
+  assert.ok(fireGlowGather(field, [8, 8, 8], on) > 0);
 });

@@ -131,9 +131,10 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     })],
     priming: FOYER_PRIMING,
     burnCurve: LOGS_BURN_CURVE,
-    // C210: the film and the cooling of Bois, as tall as it, with stronger skins: its gas is thinner than the one the brushes feed.
-    decorLight: 90,
-    flameSheets: { body: 0, strength: 14, width: 0.1, contrast: 1.4, pivot: 1, blue: 0.5 },
+    // C210/C221: the film and the cooling of Bois, kept crisp above the logs with pyroclastic smoke glow.
+    decorLight: 65,
+    render: { ...base.render, pyroGlow: 0.85, sootExtinction: 12 },
+    flameSheets: { body: 0, strength: 13, width: 0.11, soot: 0.22, fuel: 1.8, contrast: 1.3, pivot: 1.0, blue: 0.5 },
     ambience: 'clairiere',
     ...(preheated ? { preheat: FOYER_PREHEAT } : {}),
     solids,
@@ -144,6 +145,6 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     // with its settings the three logs caught as one block in 20 s (journal C188). C210: the taller fire
     // bathes them more still, so they heat slower (0.35, 0.5 before) to keep fresh wood at the peak.
     woodCell: 1.8 / 128,
-    solidFuel: { conduction: 3e-5, heatUpRate: 0.35, ignitionHeat: 0.75, pyrolysisRate: 0.006, fuelYield: 2100, charCooling: 0.05, bellowsBoost: 1.4, bellowsMinTheta: 0.28, bellowsPyrolysisGain: 0.8, vapourSpread: 0.022, vapourFlicker: 0.6 },
+    solidFuel: { conduction: 3e-5, heatUpRate: 0.35, ignitionHeat: 0.75, pyrolysisRate: 0.006, fuelYield: 1850, charCooling: 0.05, bellowsBoost: 1.4, bellowsMinTheta: 0.28, bellowsPyrolysisGain: 0.8, vapourSpread: 0.022, vapourFlicker: 0.6 },
   };
 }

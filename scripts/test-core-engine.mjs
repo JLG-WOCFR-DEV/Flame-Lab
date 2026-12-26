@@ -9,7 +9,7 @@ import { MAX_BRUSHES, estimateBrushPower } from '../src/core/sim/emitters.ts';
 import { createToolSession } from '../src/core/tools.ts';
 import { createQualityState, resetQualityTiming, updateQuality } from '../src/core/quality.ts';
 import { DEFAULT_COMBUSTION, TSL_ONLY_COMBUSTION_KEYS, frozenCombustionParams } from '../src/core/sim/combustion.ts';
-import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
+import { DEFAULT_FLOW, TSL_ONLY_FLOW_KEYS, frozenFlowParams } from '../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS, frozenRenderParams } from '../src/core/render/flameShading.ts';
 import { createSceneDocument } from '../src/core/persistence/sceneDocument.ts';
 import { snapshotProps } from '../src/core/wasm/props.ts';
@@ -93,7 +93,7 @@ let creations=0, nextNative;
 const loadWasm=async()=>({create_engine:async()=>{creations++;return nextNative;}});
 const source=stripTypeScriptTypes(await readFile(new URL('../src/core/wasm/WasmFlameEngine.ts',import.meta.url),'utf8'))
   .replace(/^import .*;\n/gm,'').replaceAll('export ','');
-const names={THREE,OrbitControls:Controls,createGridSpec,getPreset,MAX_BRUSHES,estimateBrushPower,createToolSession,createQualityState,resetQualityTiming,updateQuality,loadWasm,snapshotProps,BUCHE,assertWasmRecipe,frozenRenderParams,frozenCombustionParams};
+const names={THREE,OrbitControls:Controls,createGridSpec,getPreset,MAX_BRUSHES,estimateBrushPower,createToolSession,createQualityState,resetQualityTiming,updateQuality,loadWasm,snapshotProps,BUCHE,assertWasmRecipe,frozenRenderParams,frozenCombustionParams,frozenFlowParams};
 const WasmFlameEngine=new Function(...Object.keys(names),source+'\nreturn WasmFlameEngine;')(...Object.values(names));
 try {
   const abort=new AbortController();abort.abort();
@@ -147,6 +147,11 @@ try {
   assert.equal(simulation.length,2);assert.ok(simulation.every(patch=>TSL_ONLY_COMBUSTION_KEYS.every(key=>!(key in patch.combustion))));
   assert.deepEqual(simulation[1],{combustion:{burnRate:12}});
   assert.ok(wasm.combustion.oxygenDemand!==1&&wasm.combustion.oxygenDemand!==2,'the facade never records a key the engine refused');
+  // C221: TSL-only flow keys never reach the frozen Rust contract either.
+  wasm.applyOverrides({flow:{buoyancy:7,plumeEddy:1.5,plumePulse:0.8}});
+  assert.equal(simulation.length,3);assert.ok(TSL_ONLY_FLOW_KEYS.every(key=>!(key in simulation[2].flow)));
+  assert.deepEqual(simulation[2],{flow:{buoyancy:7}});
+  assert.ok(wasm.flow.plumeEddy!==1.5&&wasm.flow.plumePulse!==0.8,'the facade never records a key the engine refused');
   delete nextNative.set_simulation_params;
   wasm.setPaused(true);wasm.resetSimulation();assert.equal(nextNative.steps,0);
   wasm.start();wasm.stop();assert.equal(wasm.isPaused,true);assert.ok(raf>0&&cancelled>0);

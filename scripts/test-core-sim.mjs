@@ -135,7 +135,10 @@ import { brushSignedDistance as solidDistance, createBrush as solidProbe } from 
 import {
   COLLAPSE_FALL_SECONDS, MAX_COLLAPSE_GROUPS, buildCollapseLayout, debrisHeat, decideCollapse, effectiveSolid, emptyGroupStates, fallProgress, supportSums,
 } from '../src/core/sim/collapse.ts';
-import { DEFAULT_FLOW, FlameSolver } from '../src/core/sim/FlameSolver.ts';
+import { DEFAULT_FLOW, FlameSolver, TSL_ONLY_FLOW_KEYS, frozenFlowParams } from '../src/core/sim/FlameSolver.ts';
+import {
+  PLUME_FUEL_BOUNDS, plumeBreathWave, plumeBuoyancyMod, plumeEddyAcceleration, plumeEddyMask, plumeFreedomActive, plumeFuelMod,
+} from '../src/core/sim/plumeFreedom.ts';
 import {
   VISCOSITY_DIFFUSION_CAP, confinementGate, confinementGateActive, sideDistance, spongeFactor, spongeRamp, topDistance, viscosityWeight,
 } from '../src/core/sim/stabilizers.ts';
@@ -1228,6 +1231,41 @@ console.log('core-sim: OK');
   stepWoodCpu(b, stoked, 1 / 60, undefined, undefined, undefined, { center: cellPos, radius: 0.1, softness: 0.05, intensity: 1 }, origin);
   assert.ok(b.wood[centerIdx + 1] > a.wood[centerIdx + 1] && b.wood[centerIdx + 2] > a.wood[centerIdx + 2]);
   console.log('core-sim (C176.3 bellows): OK');
+}
+
+// C221: free-flowing flame plumes (plumeFreedom.ts) — neutral defaults, bounds, masks and frozen contract.
+{
+  assert.equal(DEFAULT_FLOW.plumeEddy, 0);
+  assert.equal(DEFAULT_FLOW.plumePulse, 0);
+  assert.equal(plumeFreedomActive(DEFAULT_FLOW), false);
+  assert.equal(plumeFreedomActive({ plumeEddy: 0.5 }), true);
+  assert.equal(plumeFreedomActive({ plumePulse: 0.3 }), true);
+  assert.deepEqual(Object.keys(frozenFlowParams(DEFAULT_FLOW)).filter((k) => TSL_ONLY_FLOW_KEYS.includes(k)), []);
+  assert.deepEqual(Object.keys(DEFAULT_FLOW).filter((k) => !(k in frozenFlowParams(DEFAULT_FLOW))).sort(), [...TSL_ONLY_FLOW_KEYS].sort());
+  // Neutral at plumeEddy = 0 / plumePulse = 0.
+  assert.deepEqual(plumeEddyAcceleration([1, 1, 1], [-1, 1, -1], 1.5, 0.4, 0.8, 3.2, 12, 0, 1), [0, 0, 0]);
+  assert.equal(plumeFuelMod(1.2, 0.8, 0), 1);
+  assert.equal(plumeBuoyancyMod(1.2, 0), 1);
+  // Breathing wave is bounded in [-1, 1] with mean close to 0 over a long window.
+  let sum = 0;
+  const samples = 2000;
+  for (let i = 0; i < samples; i += 1) {
+    const t = i * 0.05;
+    const w = plumeBreathWave(t);
+    assert.ok(Number.isFinite(w) && w >= -1 && w <= 1, `wave ${w}`);
+    sum += w;
+    const f = plumeFuelMod(t, (i % 3) - 1, 1);
+    assert.ok(f >= PLUME_FUEL_BOUNDS[0] && f <= PLUME_FUEL_BOUNDS[1], `fuel ${f}`);
+    assert.ok(plumeBuoyancyMod(t, 1) >= 0.5);
+  }
+  assert.ok(Math.abs(sum / samples) < 0.05, `wave mean ${sum / samples}`);
+  // Mask grows with height and turns on in smoke as well as hot flame.
+  assert.equal(plumeEddyMask(0, 0, 0.5), 0);
+  assert.ok(plumeEddyMask(1, 0, 0.8) > plumeEddyMask(1, 0, 0.02));
+  assert.ok(plumeEddyMask(0, 0.3, 0.8) > 0.5);
+  const acc = plumeEddyAcceleration([0.5, 0.1, -0.5], [0.4, -0.3, 0.2], 1, 0.2, 0.8, 2.0, 12, 1, 0.7);
+  assert.ok(acc.every(Number.isFinite) && Math.hypot(...acc) > 1);
+  console.log('core-sim (C221 plumeFreedom): OK');
 }
 
 // Shared C140 inputs come from the production TS mirrors and are replayed by Rust and WGSL.

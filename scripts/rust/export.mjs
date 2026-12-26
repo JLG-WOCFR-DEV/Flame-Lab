@@ -9,7 +9,8 @@ const PRESETS = ALL_PRESETS.filter((p) => !TSL_ONLY_PRESETS.has(p.id)).map(({ em
 import { DEFAULT_COMBUSTION as TSL_COMBUSTION, frozenCombustionParams, reactCell, radiativeCool, integrateParcel } from '../../src/core/sim/combustion.ts';
 // C81: the oxygen keys are TSL only; the frozen Rust contract never sees them.
 const DEFAULT_COMBUSTION = frozenCombustionParams(TSL_COMBUSTION);
-import { DEFAULT_FLOW, FlameSolver } from '../../src/core/sim/FlameSolver.ts';
+import { DEFAULT_FLOW, FlameSolver, frozenFlowParams } from '../../src/core/sim/FlameSolver.ts';
+const FROZEN_DEFAULT_FLOW = frozenFlowParams(DEFAULT_FLOW);
 import { DEFAULT_RENDER, frozenRenderParams } from '../../src/core/render/flameShading.ts';
 import { createGridSpec, GRID_TIERS } from '../../src/core/sim/gridSpec.ts';
 import { createBrush, brushSignedDistance, brushWeight, estimateBrushPower, packBrushes, withoutFuelProfile } from '../../src/core/sim/emitters.ts';
@@ -32,7 +33,7 @@ for (const file of ['presets.ts', 'FlameCore.ts', 'sim/FlameSolver.ts', 'sim/gri
 }
 const recipes = PRESETS.map(p => ({ ...p, brushes: p.brushes.map(withoutFuelProfile), aspect: p.aspect ?? [1, 2, 1], combustion: frozenCombustionParams({ ...DEFAULT_COMBUSTION, ...p.combustion }),
   // C75: the Rust contract is frozen and refuses unknown fields; TSL-only render keys stay out of the export.
-  flow: { ...DEFAULT_FLOW, ...p.flow }, render: frozenRenderParams({ ...DEFAULT_RENDER, ...p.render }) }));
+  flow: frozenFlowParams({ ...DEFAULT_FLOW, ...p.flow }), render: frozenRenderParams({ ...DEFAULT_RENDER, ...p.render }) }));
 // These hashes describe the frozen wasm recipe snapshot. Regenerate and
 // compare its recipe data, while leaving its embedded provenance intact.
 const frozen = JSON.parse(await readFile(new URL('crates/flame-core/assets/recipes.json', root), 'utf8'));
@@ -85,11 +86,11 @@ for(const topOpen of [0,1])for(const sidesOpen of [0,1])for(const point of [[0,0
 }
 // C48 stabilizer formulas: neutral defaults plus the candidates and edge cases.
 const stabilizerParams = [
-  { ...DEFAULT_FLOW },
-  { ...DEFAULT_FLOW, confinementHeatMin: 0.3, confinementHeatMax: 1.2, confinementSourceCut: 1, confinementFloor: 0.05 },
-  { ...DEFAULT_FLOW, confinementHeatMin: 1, confinementHeatMax: 1, confinementSourceCut: 0.5, confinementFloor: 0 },
-  { ...DEFAULT_FLOW, viscosity: 2e-4, viscosityHeat: 2, spongeSide: 6, spongeTop: 3, spongeCells: 5 },
-  { ...DEFAULT_FLOW, viscosity: 0.05, viscosityHeat: 2, spongeSide: 6, spongeTop: 3, spongeCells: 0 },
+  { ...FROZEN_DEFAULT_FLOW },
+  { ...FROZEN_DEFAULT_FLOW, confinementHeatMin: 0.3, confinementHeatMax: 1.2, confinementSourceCut: 1, confinementFloor: 0.05 },
+  { ...FROZEN_DEFAULT_FLOW, confinementHeatMin: 1, confinementHeatMax: 1, confinementSourceCut: 0.5, confinementFloor: 0 },
+  { ...FROZEN_DEFAULT_FLOW, viscosity: 2e-4, viscosityHeat: 2, spongeSide: 6, spongeTop: 3, spongeCells: 5 },
+  { ...FROZEN_DEFAULT_FLOW, viscosity: 0.05, viscosityHeat: 2, spongeSide: 6, spongeTop: 3, spongeCells: 0 },
 ];
 const stabilizers = [];
 for (const params of stabilizerParams) for (const [heat, source, height] of [[0, 0, 0], [0.5, 0.3, 0.02], [1.5, 1.4, 0.4], [-1, -0.2, 2]]) {

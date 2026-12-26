@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { PRESETS } from '../../src/core/presets.ts';
 import { DEFAULT_RENDER, frozenRenderParams } from '../../src/core/render/flameShading.ts';
 import { DEFAULT_COMBUSTION } from '../../src/core/sim/combustion.ts';
-import { DEFAULT_FLOW } from '../../src/core/sim/FlameSolver.ts';
+import { DEFAULT_FLOW, frozenFlowParams } from '../../src/core/sim/FlameSolver.ts';
 import { DEFAULT_SOLID_FUEL, heatWood, pyrolyseWood, woodInjection } from '../../src/core/sim/solidFuel.ts';
 
 const cabin = PRESETS.find(p => p.id === 'cabane');
@@ -17,7 +17,7 @@ const save = (name, data) => {
 };
 const { id, worldHeight, aspect, boundary, camera, brushes, solids, collapse } = cabin;
 save('native-cabin.json', { id, worldHeight, aspect, boundary, camera, brushes, solids, collapse,
-  combustion: { ...DEFAULT_COMBUSTION, ...cabin.combustion }, flow: { ...DEFAULT_FLOW, ...cabin.flow },
+  combustion: { ...DEFAULT_COMBUSTION, ...cabin.combustion }, flow: frozenFlowParams({ ...DEFAULT_FLOW, ...cabin.flow }),
   render: { ...frozenRenderParams(render), ...nativeLook }, solidFuel: { ...DEFAULT_SOLID_FUEL, ...cabin.solidFuel } });
 const vectors = [];
 for (const wood of [0, 0.02, 1]) for (const faces of [0, 1, 6]) for (const heat of [0, 0.5, 1]) {

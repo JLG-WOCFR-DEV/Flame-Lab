@@ -120,11 +120,11 @@ console.log(`[app:simple-controls] PASS · cinq curseurs × 201 positions × ${P
 
 assert.deepEqual(simpleControlPatch('bougie', 'wind', 100).flow.wind, [0.35, 0, 0]);
 assert.deepEqual(simpleControlPatch('brasier', 'wind', 100).flow.wind, [0.8, 0, 0]);
-assert.deepEqual(simpleControlPatch('bois', 'wind', 100).flow.wind, [4.5, 0, 0]);
+assert.deepEqual(simpleControlPatch('bois', 'wind', 100).flow.wind, [4.4, 0, 0]);
 // Both ends are announced as symmetric: halving only the negative side must fail (Astra, C78 re-check).
 assert.deepEqual(simpleControlPatch('bougie', 'wind', -100).flow.wind, [-0.35, 0, 0]);
 assert.deepEqual(simpleControlPatch('brasier', 'wind', -100).flow.wind, [-0.8, 0, 0]);
-assert.deepEqual(simpleControlPatch('bois', 'wind', -100).flow.wind, [-4.5, 0, 0]);
+assert.deepEqual(simpleControlPatch('bois', 'wind', -100).flow.wind, [-4.4, 0, 0]);
 assert.equal(simpleControlPatch('fumee', 'smoke', 100).combustion.sootYield, 3);
 for (const [preset, id, position, key, expertValue, expertStep] of [
   ['bois', 'size', -50, 'combustion.expansion', 0.9, 0.05],

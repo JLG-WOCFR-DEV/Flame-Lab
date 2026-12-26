@@ -89,7 +89,9 @@ import type { FlameSolver } from '../sim/FlameSolver.ts';
 import {
   DEFAULT_RENDER, detailPhase, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET, DETAIL_OCTAVE2_WEIGHT, EDGE_FADE_TOP_SCALE, FIRE_GLOW_BLOCK, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX,
   FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, FIRE_GLOW_TAPS, MULTI_SCATTER_BACK_FACTOR, MULTI_SCATTER_BACK_WEIGHT,
-  MULTI_SCATTER_OCTAVE_EXP, MULTI_SCATTER_OCTAVE_GAIN, SHARPEN_MAX_BOOST, fireGlowTint, type FlameRenderParams,
+  MULTI_SCATTER_OCTAVE_EXP, MULTI_SCATTER_OCTAVE_GAIN, PYRO_BILLOW_CARVE, PYRO_BILLOW_SCALE, PYRO_CARVE_CELLS,
+  PYRO_CREVICE_RANGE, PYRO_DEEP_TINT, PYRO_DEPTH_SCALE, PYRO_GLOW_EXP, PYRO_GLOW_GAIN, PYRO_GLOW_REF, PYRO_HOT_BAND,
+  PYRO_MULTI_SCATTER_BOOST, PYRO_NEAR_TINT, SHARPEN_MAX_BOOST, fireGlowTint, type FlameRenderParams,
 } from './flameShading.ts';
 import { unpadRows } from '../persistence/flipbook.ts';
 import { createDetailLattices, latticeDetailNode, type DetailLattices } from './detailLattice.ts';
@@ -272,7 +274,7 @@ export class FlameVolumeRenderer {
     fireGlowTint: Node;
     /** Wind drift advecting render-time detail noise (zero when wind is zero). */
     detailWind: Node;
-    phaseLow: Node; phaseHigh: Node;
+    phaseLow: Node; phaseHigh: Node; phasePyro: Node;
     /** C167: flowmap detail (1 on, 0 off), ages of its two phases, w_0 and 1/√(w_0² + w_1²), offsets of each phase. */
     detailFlow: Node; flowAges: Node; flowBlend: Node; flowOffset0: Node; flowOffset1: Node;
   };
@@ -363,6 +365,7 @@ export class FlameVolumeRenderer {
       fireGlowTint: uniform(new THREE.Vector3(1, 1, 1)),
       phaseLow: uniform(new THREE.Vector3()),
       phaseHigh: uniform(new THREE.Vector3()),
+      phasePyro: uniform(new THREE.Vector3()),
       detailWind: uniform(new THREE.Vector3(0, 0, 0)),
       detailFlow: uniform(0),
       flowAges: uniform(new THREE.Vector2()),
@@ -769,16 +772,25 @@ export class FlameVolumeRenderer {
       this.u.flowOffset0.value.set(...flow.offsets[0]);
       this.u.flowOffset1.value.set(...flow.offsets[1]);
     }
-    if (p.detailOctaves > 0 && this.usesStableDetailPhase(this.detailLattice)) {
+    if ((p.detailOctaves > 0 || p.pyroGlow > 0) && this.usesStableDetailPhase(this.detailLattice)) {
       const dx = -(wind?.[0] ?? 0) * time * p.detailScale;
       const dy = (-(wind?.[1] ?? 0) - p.detailRise) * time * p.detailScale;
       const dz = -(wind?.[2] ?? 0) * time * p.detailScale;
-      this.u.phaseLow.value.set(detailPhase(dx), detailPhase(dy), detailPhase(dz));
-      this.u.phaseHigh.value.set(
-        detailPhase(dx, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET[0]),
-        detailPhase(dy, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET[1]),
-        detailPhase(dz, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET[2]),
-      );
+      if (p.detailOctaves > 0) {
+        this.u.phaseLow.value.set(detailPhase(dx), detailPhase(dy), detailPhase(dz));
+        this.u.phaseHigh.value.set(
+          detailPhase(dx, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET[0]),
+          detailPhase(dy, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET[1]),
+          detailPhase(dz, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET[2]),
+        );
+      }
+      if (p.pyroGlow > 0) {
+        this.u.phasePyro.value.set(
+          detailPhase(dx, PYRO_BILLOW_SCALE),
+          detailPhase(dy, PYRO_BILLOW_SCALE),
+          detailPhase(dz, PYRO_BILLOW_SCALE),
+        );
+      }
     }
     if (p.kelvinBase !== this.tintKelvin[0] || p.kelvinPerHeat !== this.tintKelvin[1]) {
       this.tintKelvin[0] = p.kelvinBase; this.tintKelvin[1] = p.kelvinPerHeat;
@@ -1135,7 +1147,7 @@ export class FlameVolumeRenderer {
       const glow = float(0).toVar();
       // Only voxels whose filtered texel can serve smoke pay for the gather (mirror: fireGlowNeeded).
       const nearSoot = float(0).toVar();
-      If(this.u.fireGlow.greaterThan(0), () => {
+      If(this.u.fireGlow.greaterThan(0).or(this.u.pyroGlow.greaterThan(0)), () => {
         for (const offset of FIRE_GLOW_RECEIVER_OFFSETS) {
           nearSoot.assign(max(nearSoot, texture3D(solver.scalars, uvw.add(vec3(offset[0] / fine[0], offset[1] / fine[1], offset[2] / fine[2])), 0).z));
         }
@@ -1395,6 +1407,28 @@ export class FlameVolumeRenderer {
           const thin = exp(u.sootExtinction.mul(soot).mul(solver.grid.cellSize * TEAR_CELLS).negate());
           soot.mulAssign(float(1).sub(smoke.tears.mul(thin).mul(coolness).mul(smoothstep(TEAR_NOISE[0], TEAR_NOISE[1], tear))));
         }
+        // C221 (mirror: flameShading.ts): billowing pyroclastic smoke factor and conservative edge carving.
+        const pyroBillow = float(0.5).toVar();
+        const pyroInSmoke = float(0).toVar();
+        If(u.pyroGlow.greaterThan(0), () => {
+          pyroInSmoke.assign(float(1).sub(smoothstep(u.heatFloor.mul(PYRO_HOT_BAND[0]), u.heatFloor.add(PYRO_HOT_BAND[1]), heat)));
+          If(soot.greaterThan(0.02).and(pyroInSmoke.greaterThan(0.01)), () => {
+            const stable = this.usesStableDetailPhase(lattice);
+            const spatialPyro = position.mul(u.detailScale.mul(PYRO_BILLOW_SCALE));
+            const pyroCoord = stable ? spatialPyro.add(u.phasePyro) :
+              spatialPyro.add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).mul(-PYRO_BILLOW_SCALE), 0)).toVar();
+            if (!stable) {
+              If(dot(u.detailWind, u.detailWind).greaterThan(0), () => {
+                pyroCoord.subAssign(u.detailWind.mul(u.time).mul(u.detailScale).mul(PYRO_BILLOW_SCALE));
+              });
+            }
+            const readPyro = (coordinate: Node): Node => (lattice ? latticeDetailNode(this.detailLattices!, coordinate) : texture3D(solver.noise, coordinate, 0).xyz.sub(0.5));
+            const n = readPyro(pyroCoord);
+            pyroBillow.assign(float(0.5).add(n.x.mul(0.9)).add(n.y.mul(0.45)).clamp(0, 1));
+            const thin = exp(u.sootExtinction.mul(soot).mul(solver.grid.cellSize * PYRO_CARVE_CELLS).negate());
+            soot.mulAssign(float(1).sub(u.pyroGlow.min(1).mul(PYRO_BILLOW_CARVE).mul(pyroInSmoke).mul(float(1).sub(pyroBillow)).mul(thin)));
+          });
+        });
         const reaction = s.w.max(0);
         // Inside an obstacle: stop marching; the opaque prop behind is shaded by the scene pass.
         If(texture3D(solver.solidMask, uvw, 0).r.greaterThan(0.5), () => {
@@ -1438,6 +1472,13 @@ export class FlameVolumeRenderer {
           const octaveT = pow(lightT.max(0), MULTI_SCATTER_OCTAVE_EXP);
           scatterWeight.addAssign(u.multiScatter.mul(MULTI_SCATTER_OCTAVE_GAIN).mul(octaveT).mul(dualPhase));
         });
+        If(u.pyroGlow.greaterThan(0), () => {
+          const extraMs = u.pyroGlow.mul(PYRO_MULTI_SCATTER_BOOST).min(1).sub(u.multiScatter).max(0);
+          If(extraMs.greaterThan(0), () => {
+            const octaveT = pow(lightT.max(0), MULTI_SCATTER_OCTAVE_EXP);
+            scatterWeight.addAssign(extraMs.mul(MULTI_SCATTER_OCTAVE_GAIN).mul(octaveT).mul(dualPhase));
+          });
+        });
         // C178 (mirror: scatterAlbedo, skyOpenness): the scattering terms alone change; the emission keeps the recipe's albedo.
         let albedo: Node = u.smokeAlbedo, ambient: Node = u.ambientColor, rim: Node = null;
         if (smokeLight) {
@@ -1455,6 +1496,21 @@ export class FlameVolumeRenderer {
         If(u.fireGlow.greaterThan(0), () => {
           const cool = float(1).sub(smoothstep(u.heatFloor, u.heatFloor.add(FIRE_GLOW_COOL_BAND), heat));
           source.addAssign(u.fireGlowTint.mul(u.fireGlow.mul(light.g).mul(sigmaT).mul(albedo).mul(cool)));
+        });
+        // C221 (mirror: pyroSmokeSource): internally-lit dense billowing smoke (orange -> crimson-brown).
+        If(u.pyroGlow.greaterThan(0), () => {
+          const glowPos = light.g.max(0);
+          If(glowPos.greaterThan(0).and(soot.greaterThan(0)), () => {
+            const multiGlow = pow(glowPos, PYRO_GLOW_EXP);
+            const warmth = smoothstep(0.05, PYRO_GLOW_REF, glowPos);
+            const deepness = float(1).sub(exp(sigmaT.mul(-PYRO_DEPTH_SCALE)));
+            const redden = deepness.mul(0.65).add(float(1).sub(warmth).mul(0.55)).clamp(0, 1);
+            const crevice = mix(float(PYRO_CREVICE_RANGE[0]), float(PYRO_CREVICE_RANGE[1]), pyroBillow);
+            const tint = mix(vec3(...PYRO_NEAR_TINT), vec3(...PYRO_DEEP_TINT), redden);
+            const scale = u.pyroGlow.mul(PYRO_GLOW_GAIN).mul(multiGlow).mul(crevice).mul(pyroInSmoke)
+              .mul(float(0.28).add(u.smokeAlbedo.mul(0.72))).mul(sigmaT);
+            source.addAssign(tint.mul(scale));
+          });
         });
         If(this.debugField.greaterThan(0), () => {
           const mode = this.debugField;

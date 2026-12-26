@@ -13,6 +13,7 @@ import { getPreset, type FlamePreset, type PresetId, type PropModelId } from '..
 import { BUCHE, type PropModel } from '../props/buche.ts';
 import { frozenRenderParams, type FlameRenderParams } from '../render/flameShading.ts';
 import { frozenCombustionParams, type CombustionParams } from '../sim/combustion.ts';
+import { frozenFlowParams } from '../sim/plumeFreedom.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
 import { createToolSession, type ToolSession, type ToolSessionInput } from '../tools.ts';
 import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from '../quality.ts';
@@ -736,8 +737,10 @@ class CpuSimulation {
     this.combustion = { ...this.combustion, ...frozen };
   }
   setFlow(patch: Partial<FlowParams>) {
-    this.native.set_simulation_params(JSON.stringify({ flow: patch }));
-    this.flow = { ...this.flow, ...patch, wind: [...(patch.wind ?? this.flow.wind)] };
+    // C221 keys are TSL only: the frozen Rust contract refuses them.
+    const frozen = frozenFlowParams(patch);
+    this.native.set_simulation_params(JSON.stringify({ flow: frozen }));
+    this.flow = { ...this.flow, ...frozen, wind: [...(frozen.wind ?? this.flow.wind)] };
   }
 }
 class CpuVolume {

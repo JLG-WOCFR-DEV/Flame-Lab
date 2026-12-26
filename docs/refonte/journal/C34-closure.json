@@ -375,6 +375,7 @@
     "src/core/sim/movingObstacleNodes.ts",
     "src/core/sim/multigrid.ts",
     "src/core/sim/paperBurn.ts",
+    "src/core/sim/plumeFreedom.ts",
     "src/core/sim/reactiveProps.ts",
     "src/core/sim/rubble.ts",
     "src/core/sim/solidFuel.ts",

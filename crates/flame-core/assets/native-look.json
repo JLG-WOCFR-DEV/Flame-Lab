@@ -1,7 +1,7 @@
 {
   "bois": {
     "fireGlow": 0.25,
-    "fireGlowRadius": 14,
+    "fireGlowRadius": 16,
     "edgeFade": 1,
     "edgeFadeCells": 10,
     "sharpen": 1
@@ -22,7 +22,7 @@
   },
   "brasier": {
     "fireGlow": 0.15,
-    "fireGlowRadius": 14,
+    "fireGlowRadius": 16,
     "edgeFade": 1,
     "edgeFadeCells": 10,
     "sharpen": 0.5

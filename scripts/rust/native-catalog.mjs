@@ -12,7 +12,7 @@ import { assembleDecor } from '../../src/app/scenes/decor.ts';
 import { createGridSpec, GRID_TIERS } from '../../src/core/sim/gridSpec.ts';
 import { voxelizeObstacles } from '../../src/core/obstacles/voxelize.ts';
 import { DEFAULT_RENDER, frozenRenderParams } from '../../src/core/render/flameShading.ts';
-import { DEFAULT_FLOW } from '../../src/core/sim/FlameSolver.ts';
+import { DEFAULT_FLOW, frozenFlowParams } from '../../src/core/sim/FlameSolver.ts';
 import { DEFAULT_COMBUSTION, frozenCombustionParams } from '../../src/core/sim/combustion.ts';
 import { createShowSession } from '../../src/core/show/session.ts';
 import { showDomain } from '../../src/core/show/score.ts';
@@ -71,7 +71,7 @@ const recipes = PRESETS.filter(p => p.id in flameRegimes).map(p => {
     id, worldHeight, aspect: p.aspect ?? [1, 2, 1], boundary, camera,
     combustion: id === 'cabane' ? { ...DEFAULT_COMBUSTION, ...p.combustion }
       : frozenCombustionParams({ ...DEFAULT_COMBUSTION, ...p.combustion }),
-    flow: { ...DEFAULT_FLOW, ...p.flow },
+    flow: frozenFlowParams({ ...DEFAULT_FLOW, ...p.flow }),
     render: {
       ...frozenRenderParams(render),
       ...Object.fromEntries(['fireGlow', 'fireGlowRadius', 'edgeFade', 'edgeFadeCells', 'sharpen'].map(k => [k, render[k]])),

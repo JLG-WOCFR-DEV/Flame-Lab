@@ -12,7 +12,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  abs, atan, cos, dot, float, floor, fract, hash as hashNode, length, log, mix, mx_noise_float, mx_noise_vec3, mx_worley_noise_vec2, normalWorldGeometry, normalize,
+  abs, cos, dot, float, floor, fract, hash as hashNode, length, log, max, mix, mx_noise_float, mx_noise_vec3, mx_worley_noise_vec2, normalWorldGeometry, normalize,
   positionGeometry, positionLocal, positionWorld, sin, smoothstep, transformNormalToView, vec2, vec3,
 } from 'three/tsl';
 import { roughGeometry } from './emberBed.ts';
@@ -22,6 +22,8 @@ import { CLEARING, hash, ringGround, smooth, treePlaces, type ClearingInputs } f
 type Node = any;
 
 export const PLAIN = { flat: 2, stones: 26, /** Turns per second of the clouds. */ turn: 0.006 } as const;
+/** Old shots: place, radius, darkness. */
+const SCORCHES = [[-1.25, -0.75, 0.5, 0.55], [1.05, -1.2, 0.42, 0.5], [1.35, 0.7, 0.55, 0.45], [-0.8, 1.35, 0.4, 0.5]] as const;
 export const QUARRY = { floor: 3.1, sides: 220, rubble: 90, blocks: 5 } as const;
 
 const STORM = { low: [0.03, 0.034, 0.033], cloud: [0.0045, 0.0058, 0.0078], rift: [0.03, 0.035, 0.037] } as const;
@@ -69,12 +71,28 @@ export function quarryGeometry(): THREE.BufferGeometry {
 }
 
 /** Blocks of the firing range: in a loose arc behind the crate as it is first seen (units of h, turn in rad). */
-export function blockPlaces(): { readonly x: number; readonly z: number; readonly turn: number }[] {
+export function blockPlaces(): { readonly x: number; readonly z: number; readonly turn: number; readonly tip: number; readonly roll: number; readonly sink: number }[] {
   return Array.from({ length: QUARRY.blocks }, (_, i) => {
     // Two together, a gap, then the others pushed about by the shots before.
-    const a = -2.3 + [-0.66, -0.41, 0.2, 0.52, 0.98][i], r = [2.05, 2.12, 2.5, 1.95, 2.3][i];
-    return { x: Math.cos(a) * r, z: Math.sin(a) * r, turn: -a + Math.PI / 2 + [0.1, -0.12, 0.7, -0.35, 1.1][i] };
+    const a = -2.3 + [-0.66, -0.5, 0.2, 0.52, 0.98][i], r = [2.32, 2.56, 2.62, 2.25, 2.6][i];
+    return {
+      x: Math.cos(a) * r, z: Math.sin(a) * r, turn: -a + Math.PI / 2 + [0.1, -0.42, 0.7, -0.35, 1.1][i],
+      tip: [0.05, -0.1, 0.34, 0.03, -0.07][i], roll: [-0.05, 0.07, -0.09, 0.12, 0.03][i], sink: [0.018, 0.03, 0.022, 0.034, 0.02][i],
+    };
   });
+}
+
+/** A block with worn edges: a box cut fine enough to be dented, softest at its corners. */
+function chippedBlock(): THREE.BufferGeometry {
+  const box = new THREE.BoxGeometry(1, 1, 1, 14, 6, 5), at = box.getAttribute('position');
+  for (let i = 0; i < at.count; i += 1) {
+    const x = at.getX(i), y = at.getY(i), z = at.getZ(i), near = (v: number) => Math.max(0, Math.abs(v) - 0.38) / 0.12;
+    const edges = near(x) * near(y) + near(y) * near(z) + near(x) * near(z), bite = Math.sin(x * 23 + z * 11) * Math.sin(y * 17 + x * 7) * 0.5 + 0.5;
+    const pull = 1 - edges * (0.025 + 0.05 * bite);
+    at.setXYZ(i, x * (1 - (1 - pull) * 0.45), y * pull, z * pull);
+  }
+  box.computeVertexNormals();
+  return box;
 }
 
 /** What both places share: owned items, named meshes, instanced stones, the dome of the sky. */
@@ -114,10 +132,12 @@ export function buildPlain(group: THREE.Group, h: number, inputs: ClearingInputs
   const plate = mix(vec3(0.05, 0.036, 0.026), vec3(0.094, 0.068, 0.048), broad.mul(0.55).add(grain.mul(0.35)).add(0.5).clamp(0, 1));
   // Burnt under the whirl, then arms of dust that turn with it: a fixed spiral, turned as a whole.
   const burnt = smoothstep(0.95, 0.12, r.add(broad.mul(0.16)).add(grain.mul(0.05))).mul(0.8);
-  const arm = turned(place, (log(r.max(0.05)) as Node).mul(1.9).sub((inputs.time as Node).mul(1.1)));
-  const dust = smoothstep(-0.1, 0.75, noise(arm.mul(vec2(2.1, 3.4))).add(noise(arm.mul(7)).mul(0.5)).add(noise(arm.mul(23)).mul(0.3))).mul(smoothstep(0.14, 0.42, r)).mul(smoothstep(1.9, 0.5, r));
+  // C219: loose, torn by a second noise that does not turn, so that no arm reads as a drawn line.
+  const arm = turned(place, (log(r.max(0.05)) as Node).mul(1.45).sub((inputs.time as Node).mul(1.1)));
+  const puffs = noise(arm.mul(2.6)).add(noise(arm.mul(6.5)).mul(0.6)).add(noise(arm.mul(17)).mul(0.42)).add(grain.mul(0.35));
+  const dust = smoothstep(-0.15, 0.95, puffs.add(noise(place.mul(3.1).add(7.3)).mul(0.45))).mul(smoothstep(0.12, 0.5, r)).mul(smoothstep(2.1, 0.45, r));
   const dry = plate.mul(burnt.oneMinus()).mul(crack.mul(0.82).oneMinus());
-  const tint = mix(dry, vec3(0.2, 0.15, 0.108), dust.mul(0.55));
+  const tint = mix(dry, vec3(0.2, 0.15, 0.108), dust.mul(0.58));
   soil.colorNode = inputs.shadow ? tint.mul(inputs.shadow) : tint;
   const bumps = relief(place.mul(5.2)).mul(0.16).add(relief(place.mul(60)).mul(0.17)).add(relief(place.mul(130)).mul(0.12)) as Node;
   soil.normalNode = transformNormalToView(normalize(vec3(0, 1, 0).add(vec3(bumps.x, 0, bumps.y).mul(near.mul(0.8).add(0.2)))));
@@ -154,10 +174,11 @@ export function buildQuarry(group: THREE.Group, h: number, inputs: ClearingInput
   const bed = p.y.add(place.x.mul(0.06)).add(broad.mul(0.09)).mul(7.5), row = floor(bed) as Node;
   const joint = smoothstep(0, 0.16, fract(bed)), drill = noise(vec3(p.x.mul(30), p.y.mul(1.2), p.z.mul(30)));
   const stone = mix(vec3(0.082, 0.066, 0.054), vec3(0.23, 0.19, 0.155), hashNode(row.add(40)).mul(0.6).add(grain.mul(0.3)).add(0.2).clamp(0, 1)).mul(joint.mul(0.6).add(0.4)).mul(drill.mul(0.45).add(0.95));
-  // Gravel, and the soot of the shots before: rays from the middle, uneven.
+  // Gravel, and the soot of the shots before: blots with torn edges, one in the middle and older ones around (C219: no rays).
   const gravel = mix(vec3(0.042, 0.038, 0.035), vec3(0.115, 0.102, 0.09), grain.mul(0.5).add(fine.mul(0.6)).add(broad.mul(0.3)).add(0.42).clamp(0, 1));
-  const angle = atan(place.y, place.x) as Node, ray = vec2(cos(angle), sin(angle));
-  const rays = noise(ray.mul(9)).mul(0.95), soot = smoothstep(1.5, 0.18, r.sub(rays.mul(smoothstep(0.1, 0.7, r)).mul(0.95)).add(grain.mul(0.08))).mul(0.86);
+  const torn = noise(place.mul(3.7)).mul(0.34).add(noise(place.mul(11)).mul(0.17)).add(grain.mul(0.1)).toVar() as Node;
+  let soot = smoothstep(1.15, 0.2, r.add(torn)).mul(0.84) as Node;
+  for (const [x, z, size, depth] of SCORCHES) soot = max(soot, smoothstep(size, size * 0.25, (length(place.sub(vec2(x, z))) as Node).add(torn.mul(0.6))).mul(depth)) as Node;
   const tint = mix(stone, gravel.mul(soot.oneMinus()), bench);
   pit.colorNode = inputs.shadow ? tint.mul(mix(float(1), inputs.shadow, bench)) : tint;
   pit.normalNode = transformNormalToView(normalize((normalWorldGeometry as Node).add(relief(p.mul(34)).mul(0.26)).add(relief(p.mul(120)).mul(0.24))));
@@ -171,13 +192,14 @@ export function buildQuarry(group: THREE.Group, h: number, inputs: ClearingInput
     const a = hash(i + 5) * 2 * Math.PI, d = i % 6 === 0 ? 1.7 + 1.3 * hash(i + 71) : 2.95 + 0.5 * hash(i + 71), size = (0.022 + 0.11 * hash(i + 130) ** 3) * h;
     pose.position.set(Math.cos(a) * d * h, size * 0.15, Math.sin(a) * d * h); pose.rotation.set(hash(i + 9), hash(i + 8) * 6.3, hash(i + 7)); pose.scale.set(size * 1.2, size * 0.85, size);
   });
-  // Concrete blocks with worn red and white bands.
+  // Concrete blocks, sunk and tipped by the shots before; the bands are nearly gone, gravel climbs their foot (C219).
   const paint = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 })), on = positionLocal as Node;
-  const band = smoothstep(0.47, 0.53, (abs(fract(on.x.add(on.y.mul(0.5)).mul(2.5)).sub(0.5) as Node) as Node).mul(2)), worn = smoothstep(-0.15, 0.25, noise(p.mul(17)).add(fine.mul(0.4)));
-  paint.colorNode = mix(vec3(0.13, 0.12, 0.108), mix(vec3(0.2, 0.024, 0.016), vec3(0.27, 0.255, 0.23), band), worn.mul(smoothstep(0.04, 0.12, abs(on.y).oneMinus()))).mul(grain.mul(0.2).add(0.9));
+  const band = smoothstep(0.47, 0.53, (abs(fract(on.x.add(on.y.mul(0.5)).mul(2.5)).sub(0.5) as Node) as Node).mul(2)), worn = smoothstep(0.02, 0.4, noise(p.mul(17)).add(noise(p.mul(6)).mul(0.5)).add(fine.mul(0.4))).mul(0.6);
+  const foot = smoothstep(0.075, 0.012, p.y.add(grain.mul(0.03)));
+  paint.colorNode = mix(mix(vec3(0.15, 0.138, 0.122), mix(vec3(0.16, 0.034, 0.024), vec3(0.235, 0.218, 0.19), band), worn.mul(smoothstep(0.04, 0.12, abs(on.y).oneMinus()))).mul(grain.mul(0.35).add(broad.mul(0.2)).add(0.85)), gravel, foot);
   const blocks = blockPlaces();
-  instances(new THREE.BoxGeometry(1, 1, 1), paint, blocks.length, 'blocks', (i, pose) => {
-    const { x, z, turn } = blocks[i]; pose.position.set(x * h, 0.075 * h, z * h); pose.rotation.y = turn; pose.scale.set(0.38 * h, 0.15 * h, 0.1 * h);
+  instances(chippedBlock(), paint, blocks.length, 'blocks', (i, pose) => {
+    const { x, z, turn, tip, roll, sink } = blocks[i]; pose.position.set(x * h, (0.075 - sink) * h, z * h); pose.rotation.set(tip, turn, roll, 'YXZ'); pose.scale.set(0.38 * h, 0.15 * h, 0.11 * h);
   });
 
   dome((dir, flat) => {

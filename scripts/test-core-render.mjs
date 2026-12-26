@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three/webgpu';
-import { boundedTemporalBlend, reprojectVolumeUv, reprojectedTemporalWeight, resolveTemporalSample, TemporalHistory } from '../src/core/render/temporalBlend.ts';
+import { boundedTemporalBlend, calmTemporalSample, reprojectVolumeUv, reprojectedTemporalWeight, resolveTemporalSample, TemporalHistory } from '../src/core/render/temporalBlend.ts';
 import { TemporalVolumeNode } from '../src/core/render/TemporalVolumeNode.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { readFileSync } from 'node:fs';
@@ -65,11 +65,26 @@ test('linear HDR and opacity use the same exponential weight, without clamping r
   assert.deepEqual(previous, [8, 4, 1, 0.6]);
 });
 
+test('C219 the weave of the ray steps goes in a calm place, an edge of the flame keeps its own texel', () => {
+  // Interleaved gradient noise, the fixed dither that starts each ray.
+  const dither = (x, y) => (52.9829189 * ((0.06711056 * x + 0.00583715 * y) % 1)) % 1;
+  const taps9 = (f, x, y) => Array.from({ length: 9 }, (_, i) => f(x + (i % 3) - 1, y + Math.floor(i / 3) - 1));
+  const spread = (list) => { const mean = list.reduce((a, b) => a + b, 0) / list.length; return Math.sqrt(list.reduce((a, b) => a + (b - mean) ** 2, 0) / list.length); };
+  const woven = (x, y) => { const v = 2 + 0.2 * (dither(x, y) - 0.5); return [v, v * 0.5, v * 0.1, 0.7]; };
+  const before = [], after = [];
+  for (let y = 10; y < 40; y += 1) for (let x = 10; x < 40; x += 1) { before.push(woven(x, y)[0]); after.push(calmTemporalSample(woven(x, y), taps9(woven, x, y))[0]); }
+  assert.ok(spread(after) < spread(before) * 0.3, `weave ${spread(before)} -> ${spread(after)}`);
+  const edge = (x) => (x < 20 ? [0, 0, 0, 0] : [4, 2, 0.4, 0.9]);
+  for (const x of [19, 20]) assert.deepEqual(calmTemporalSample(edge(x), taps9(edge, x, 5)), edge(x), 'an edge is untouched');
+  assert.deepEqual(calmTemporalSample(woven(12, 12), taps9(woven, 12, 12), 0), woven(12, 12), 'weave 0 is the picture of before');
+  const empty = [0, 0, 0, 0]; assert.deepEqual(calmTemporalSample(empty, Array(9).fill(empty)), empty);
+});
+
 test('3×3 bounds clamp every history channel; a vanished flame leaves no history in empty neighbourhoods', () => {
   const current = [2, 4, 6, 0.3];
   const neighbourhood = taps(current);
   neighbourhood[8] = [3, 3, 7, 0.4]; // diagonal participates
-  const result = resolveTemporalSample(current, [100, -100, 50, 1], neighbourhood, 0.8);
+  const result = resolveTemporalSample(current, [100, -100, 50, 1], neighbourhood, 0.8, 0);
   [2.8, 3.2, 6.8, 0.38].forEach((value, i) => near(result[i], value));
   assert.deepEqual(resolveTemporalSample([0, 0, 0, 0], [10, 8, 1, 1], taps([0, 0, 0, 0]), 0.95), [0, 0, 0, 0]);
 });

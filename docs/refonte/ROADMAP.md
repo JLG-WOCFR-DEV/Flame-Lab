@@ -9,7 +9,7 @@ Tous les effets sont visuels.
 
 | Étape | Promesse | Verrou de sortie |
 |---|---|---|
-| [**v0.8**](#v08) | Impressionner dès les premières secondes | Trois vidéos de 15 s côte à côte (Basique, Équilibré sur M4, Ultra sur RTX 4080), un essai sur un vrai téléphone, les deux tests en échec réparés |
+| [**v0.8**](#v08) | Impressionner dès les premières secondes | Trois vidéos de 15 s côte à côte (Basique, Équilibré sur M4, Ultra sur RTX 4080), un essai sur un vrai téléphone, le test en échec réparé |
 | [**v0.9**](#v09) | Un feu vivant, qu'on a envie d'explorer | Une prise de 60 s sans coupure : allumer, papier, pluie ou eau, bûche qui s'affaisse, braises |
 | [**v1.0**](#v10) | Créer et partager | Une séquence de 10 s créée, recadrée et exportée avec le son depuis le studio : c'est la nouvelle bande-annonce |
 
@@ -33,14 +33,14 @@ Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 
 | Scène | À regarder ou à écouter | Lots |
 |---|---|---|
-| **Bûches** | Mode cheminée, sève, bois accéléré ; allumette ; eau et vapeur | [C177](journal/C177.md), [C213](journal/C213.md), [C211](journal/C211.md) |
-| **Tornade, Explosion** | La plaine et la carrière ; le son | [C217](journal/C217.md), [C212](journal/C212.md) |
+| **Bûches** | Mode cheminée, sève, bois accéléré ; allumette ; eau et vapeur ; flammes sans trame | [C219](journal/C219.md), [C177](journal/C177.md), [C213](journal/C213.md), [C211](journal/C211.md) |
+| **Tornade, Explosion** | La plaine et la carrière, retouchées ; le son | [C219](journal/C219.md), [C217](journal/C217.md), [C212](journal/C212.md) |
 | **Basique** | Langues de feu, bûches, bougie, cabane | [C218](journal/C218.md) |
 | **Bougie** | La fonte et sa durée | [C207](journal/C207.md), [C202](journal/C202.md) |
 | **Cabane** | L'effondrement ; la difficulté du jeu | [C209](journal/C209.md), [C203](journal/C203.md) |
 | **Le reste** | Guide de première visite, Torche, bande-annonce | [C206](journal/C206.md), [C188](journal/C188.md), [C204](journal/C204.md) |
 
-C214, C215 et C216 sont acceptés (25 décembre). Seuls C177, C217 et C218 comptent dans la règle 3 : les lots
+C214, C215 et C216 sont acceptés (25 décembre). Seuls C177, C217, C218 et C219 comptent dans la règle 3 : les lots
 plus anciens attendent encore un avis, mais ne bloquent plus rien.
 
 <a id="v08"></a>
@@ -50,7 +50,6 @@ Dans l'ordre.
 
 | Lot | Ce qu'on verra | Fini quand |
 |---|---|---|
-| **C219 · Retouches** | Plus de rayons de soleil au sol de la carrière, blocs rayés mieux posés, poussière de la Tornade moins dessinée, visée de l'arrosoir plus discrète, trame fine effacée dans les flammes des Bûches | Aucun de ces défauts ne se voit sur une capture |
 | **C232a · Le clip a du son** | L'enregistrement prend le son du studio ; cadrage 16:9 ou 9:16 | Un clip relu ailleurs a l'image et le son ensemble |
 | **C220 · La clairière** | Première image de l'app : arbres variés et lisibles, sol, pierres et écorce plus naturels, brume et lune, lumière qui va du chaud au froid | On la préfère à l'actuelle, sans téléchargement ni ouverture plus lente |
 | **C221 · Une flamme plus libre** | Fini les colonnes droites : grandes langues et petits tourbillons, morceaux qui se détachent, calmes et reprises, braises plus présentes | Préférée en vidéo à l'actuelle, avec de vrais feux filmés comme repère |
@@ -118,8 +117,6 @@ ne sauve qu'une vidéo d'un feu déjà en cours.
 
 ## Au passage
 
-- `npm run app:explosion` échoue depuis avant C214 : la gerbe de l'outil Explosion monte à 65 % du cadre,
-  son seuil de 42 % date de C9. À régler dans C219.
 - `npm run studio:palette:browser` s'arrête en route : ses réglages ont rejoint l'inspecteur le 10 décembre.
   À régler avant le verrou de la v0.8.
 - `project-status.json` date du 22 décembre : le remettre à jour à chaque verrou.

@@ -12,6 +12,8 @@ export const TEMPORAL_CAMERA_PIXEL_LIMIT = 0.75;
 export const TEMPORAL_REPROJECT_MAX_PIXELS = 48;
 /** Minimum retained blend fraction at fast camera motion before hard reset. */
 export const TEMPORAL_REPROJECT_MIN_SCALE = 0.35;
+/** C219: slope of a 3×3 neighbourhood, over its mean, below which it is smooth, and above which it is an edge. */
+export const WEAVE_EDGE = [0.12, 0.42] as const;
 export type VolumeSample = readonly [number, number, number, number];
 
 export interface ReprojectionSample {
@@ -103,11 +105,32 @@ export function reprojectVolumeUv(
   return { u: pu, v: pv, valid };
 }
 
+/** C219: the 3×3 mean where the picture is smooth, the pixel itself on an edge. Taps go row by row, the pixel fifth. */
+export function calmTemporalSample(current: VolumeSample, neighbourhood: readonly VolumeSample[], weave = 1): VolumeSample {
+  const mean = [...current], across = [0, 0, 0, 0], down = [0, 0, 0, 0];
+  for (let i = 0; i < 9; i += 1) {
+    if (i === 4) continue;
+    const x = (i % 3) - 1, y = Math.floor(i / 3) - 1;
+    for (let channel = 0; channel < 4; channel += 1) {
+      const tap = neighbourhood[i][channel];
+      mean[channel] += tap;
+      across[channel] += tap * x;
+      down[channel] += tap * y;
+    }
+  }
+  for (let channel = 0; channel < 4; channel += 1) mean[channel] /= 9;
+  const slope = Math.max(Math.hypot(...across), Math.hypot(...down)) / (Math.hypot(...mean) * 3 + 0.02);
+  const t = Math.max(0, Math.min(1, (slope - WEAVE_EDGE[0]) / (WEAVE_EDGE[1] - WEAVE_EDGE[0])));
+  const amount = (1 - t * t * (3 - 2 * t)) * weave;
+  return current.map((value, channel) => value + (mean[channel] - value) * amount) as unknown as VolumeSample;
+}
+
 /** Nine current-frame taps, clamp-to-edge at image borders. No HDR clipping. */
-export function resolveTemporalSample(current: VolumeSample, history: VolumeSample, neighbourhood: readonly VolumeSample[], blend: number): VolumeSample {
+export function resolveTemporalSample(current: VolumeSample, history: VolumeSample, neighbourhood: readonly VolumeSample[], blend: number, weave = 1): VolumeSample {
   const weight = boundedTemporalBlend(blend);
   if (weight === 0) return [...current];
   if (neighbourhood.length !== 9) throw new RangeError('Voisinage temporel 3×3 requis.');
+  const calm = calmTemporalSample(current, neighbourhood, weave);
   return current.map((value, channel) => {
     let lo = value, hi = value;
     for (const tap of neighbourhood) {
@@ -115,7 +138,7 @@ export function resolveTemporalSample(current: VolumeSample, history: VolumeSamp
       hi = Math.max(hi, tap[channel]);
     }
     const clamped = Math.max(lo, Math.min(hi, history[channel]));
-    return value + (clamped - value) * weight;
+    return calm[channel] + (clamped - calm[channel]) * weight;
   }) as unknown as VolumeSample;
 }
 

@@ -36,7 +36,7 @@ function skin(color: Vec3, worn: Vec3, roughness: number, metalness: number): Me
 
 export function wateringCan(): { readonly group: Group; dispose(): void } {
   const group = new Group(), { x, y, radius: r, height: h } = BODY, owned: { dispose(): void }[] = [];
-  const enamel = skin([0.035, 0.145, 0.125], [0.02, 0.075, 0.068], 0.34, 0), brass = skin([0.62, 0.4, 0.16], [0.3, 0.19, 0.09], 0.36, 0.65);
+  const enamel = skin([0.036, 0.088, 0.058], [0.072, 0.066, 0.05], 0.42, 0), brass = skin([0.62, 0.4, 0.16], [0.3, 0.19, 0.09], 0.36, 0.65);
   const dark = new MeshStandardNodeMaterial({ color: 0x05080a, roughness: 0.12, metalness: 0 });
   owned.push(enamel, brass, dark);
   const add = (geometry: BufferGeometry, material: MeshStandardNodeMaterial, at: Vec3 = [0, 0, 0]) => { const mesh = new Mesh(geometry, material); mesh.position.set(...at); mesh.castShadow = true; group.add(mesh); owned.push(geometry); return mesh; };

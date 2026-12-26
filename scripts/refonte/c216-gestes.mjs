@@ -39,7 +39,7 @@ async function scene(name, search, run) {
     await page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready' && Boolean(window.__FLAME_CORE__));
     const hear = () => page.evaluate(() => window.hear());
     /** Waits on the sound itself: a loaded machine only makes it later. */
-    const until = (key, loud, ms = 12_000) => page.waitForFunction(([k, l]) => l ? window.hear()[k] > 0.01 : window.hear()[k] < 0.002, [key, loud], { timeout: ms }).then(() => true, () => false);
+    const until = (key, loud, ms = 40_000) => page.waitForFunction(([k, l]) => l ? window.hear()[k] > 0.01 : window.hear()[k] < 0.002, [key, loud], { timeout: ms }).then(() => true, () => false);
     await run({ page, hear, until });
   } catch (error) { check(`${name} : parcours complet`, false, String(error.stack).slice(0, 400)); } finally { await browser.close(); }
 }

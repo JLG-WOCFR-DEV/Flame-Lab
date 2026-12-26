@@ -100,7 +100,8 @@ try {
   }
   report.emittedPuff = await page.evaluate(() => window.explosionBrushes[0]?.[0]);
   assert.ok(report.phases.some((p) => p.count > 10), 'the visual shot is visible');
-  assert.ok(report.phases.every((p) => p.heightInDomain <= 0.42), 'luminous puff stays near the 40% visual target');
+  // C211 made the plume taller on purpose (about 65 % of the frame); it must still leave air above it.
+  assert.ok(report.phases.every((p) => p.heightInDomain <= 0.75), 'the plume leaves a quarter of the frame free');
   assert.deepEqual(report.errors, []);
 } catch (error) {
   report.errors.push(error.stack ?? String(error)); process.exitCode = 1;

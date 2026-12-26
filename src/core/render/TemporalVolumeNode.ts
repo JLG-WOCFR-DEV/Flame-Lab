@@ -7,9 +7,9 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, NodeUpdateType, dot, float, ivec2, length, max, min, mix, nodeObject, passTexture, select, texture, uniform, uv, vec2, vec3, vec4,
+  Fn, If, NodeUpdateType, dot, float, ivec2, length, max, min, mix, nodeObject, passTexture, select, smoothstep, texture, uniform, uv, vec2, vec3, vec4,
 } from 'three/tsl';
-import { boundedTemporalBlend, TemporalHistory } from './temporalBlend.ts';
+import { boundedTemporalBlend, TemporalHistory, WEAVE_EDGE } from './temporalBlend.ts';
 
 // r185 TSL's dynamic node API stays confined to this alias.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -27,6 +27,8 @@ export class TemporalVolumeNode extends THREE.TempNode<'vec4'> {
   private readonly output: Node;
   private readonly previous: Node;
   private readonly weight = uniform(0);
+  /** C219: 1 removes the weave of the ray steps, 0 is the picture of before. */
+  readonly weave = uniform(1);
   private readonly reprojectActive = uniform(0);
   private readonly size = uniform(new THREE.Vector2(1, 1));
   private readonly invViewProjection = uniform(new THREE.Matrix4());
@@ -92,12 +94,23 @@ export class TemporalVolumeNode extends THREE.TempNode<'vec4'> {
       If(this.weight.greaterThan(0), () => {
         const lo = current.toVar();
         const hi = current.toVar();
+        // C219: the start of a ray is shifted by a fixed dither (interleaved gradient noise) whose 3×3 mean is
+        // almost constant. Where the picture is smooth, that mean replaces the pixel: the weave of the steps
+        // goes, an edge of the flame keeps its own texel.
+        const sum = current.toVar(), across = vec4(0).toVar(), down = vec4(0).toVar();
         for (let y = -1; y <= 1; y += 1) for (let x = -1; x <= 1; x += 1) {
           if (x === 0 && y === 0) continue;
           const tap = this.inputNode.load(c.add(ivec2(x, y)).clamp(ivec2(0), last));
           lo.assign(min(lo, tap));
           hi.assign(max(hi, tap));
+          sum.addAssign(tap);
+          if (x !== 0) across.addAssign(tap.mul(x));
+          if (y !== 0) down.addAssign(tap.mul(y));
         }
+        const smooth = sum.div(9).toVar();
+        const slope = max(length(across), length(down)).div(length(smooth).mul(3).add(0.02));
+        const calm = current.toVar();
+        calm.assign(mix(current, smooth, smoothstep(float(WEAVE_EDGE[0]), float(WEAVE_EDGE[1]), slope).oneMinus().mul(this.weave)));
         const historySample = current.toVar();
         const sampleWeight = this.weight.toVar();
         If(this.reprojectActive.lessThan(0.5), () => {
@@ -134,7 +147,7 @@ export class TemporalVolumeNode extends THREE.TempNode<'vec4'> {
           sampleWeight.assign(select(inBounds, this.weight, float(0)));
         });
         const clamped = historySample.clamp(lo, hi);
-        resolved.assign(mix(current, clamped, sampleWeight));
+        resolved.assign(mix(calm, clamped, sampleWeight));
       });
       return resolved;
     })().context(effectBuilder.getSharedContext());

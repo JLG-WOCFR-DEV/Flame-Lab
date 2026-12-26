@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { AUDIO_SAMPLE_MS, AUDIO_STALE_MS, BOOM_SECONDS, MAX_BOOMS, MAX_FX_VOICES, StudioAudioAdapter, fxEvents, fxLevels, attachStudioAudio, createShotCounter, studioAudioActivity } from '../src/app/audio/studioAudio.ts';
+import { AUDIO_SAMPLE_MS, AUDIO_STALE_MS, BOOM_SECONDS, CLIP_VOLUME, MAX_BOOMS, MAX_FX_VOICES, StudioAudioAdapter, fxEvents, fxLevels, attachStudioAudio, createShotCounter, studioAudioActivity } from '../src/app/audio/studioAudio.ts';
 import { FX_LOOPS, FX_SECONDS, KNEE, LIMIT_REACH, limiterCurve, synthFx, synthLoop } from '../src/app/audio/fxSounds.ts';
 import { createToolEar, createToolSession } from '../src/core/tools.ts';
 import { FIRE_AUDIO_KEY, loadFireAudioPreferences, saveFireAudioPreferences } from '../src/shared/fireAudio.ts';
@@ -44,6 +44,7 @@ class Context {
   createGain() { return this.add(); }
   createBiquadFilter() { return this.add(); }
   createWaveShaper() { return this.add(); }
+  createMediaStreamDestination() { return Object.assign(this.add(), { stream: { clip: this.nodes.length } }); }
   createBufferSource() { const node = this.add(); this.sources.push(node); return node; }
   createBuffer(_channels, length) {
     return { length, samples: null, copyToChannel(data) {
@@ -100,6 +101,17 @@ audio.tick(500 + AUDIO_STALE_MS + 1, true); assert.equal(context.state, 'suspend
 audio.setPreferences({ muted: false, volume: 0 }); feed(900); audio.gesture(true); await settle(); assert.equal(context.state, 'suspended');
 audio.dispose(); audio.dispose(); assert.equal(context.closed, 1); assert.ok(context.nodes.every((node) => node.disconnected));
 feed(1000); audio.gesture(true); audio.toolInput(null); audio.toolInput(shot); await settle(); assert.equal(creations, 1);
+
+{ // C232a: a clip hears the studio as soon as it has a sound, at its own level whatever the listening volume.
+  const heard = [], sound = new Context(), player = new StudioAudioAdapter({ muted: false, volume: 0.3 }, () => {}, () => sound);
+  const play = (now) => { player.sample({ simulationTime: 1 + now / 1000, activity: { fire: 1, jet: 0 } }, now); player.tick(now, true); };
+  player.record((stream) => heard.push(stream)); play(0); assert.equal(heard.length, 0, 'no sound yet');
+  player.gesture(true); await settle(); assert.equal(heard.length, 1);
+  const level = () => sound.nodes.find((node) => Math.abs(node.gain.value - CLIP_VOLUME / player.preferences.volume) < 1e-9);
+  assert.ok(level()); player.setPreferences({ muted: false, volume: 0.6 }); assert.ok(level(), 'the clip keeps its level');
+  player.record(null); assert.equal(heard.length, 1); player.record((stream) => heard.push(stream)); assert.equal(heard.length, 2, 'a second clip on the same sound');
+  player.dispose(); assert.ok(sound.nodes.every((node) => node.disconnected || node.stream), "nothing left plugged in");
+}
 
 let saved;
 saveFireAudioPreferences({ setItem(key, value) { assert.equal(key, FIRE_AUDIO_KEY); saved = value; } }, { muted: true, volume: 0.65 });

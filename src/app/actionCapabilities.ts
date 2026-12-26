@@ -103,7 +103,7 @@ export function resolveActionCapability(action: ActionId, ctx: StudioCapabilityC
 
     case 'export-clip':
       if (ctx.exporting) return unavailable(action, 'Export en cours.');
-      if (ctx.mediaRecorderAvailable === false) return unavailable(action, 'Enregistrement WebM indisponible sur ce navigateur.');
+      if (ctx.mediaRecorderAvailable === false) return unavailable(action, 'Enregistrement impossible sur ce navigateur.');
       return available(action);
 
     case 'export-sheet':

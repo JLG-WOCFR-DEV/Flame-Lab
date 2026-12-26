@@ -11,6 +11,7 @@ export function useStudioAudio(ready: boolean) {
   const binding = useRef<{ core: FlameEngine; detach?: () => void } | null>(null);
   const connect = useRef<((core: FlameEngine, audio: StudioAudioAdapter) => () => void) | null>(null);
   const pageHidden = useRef(false);
+  const listener = useRef<((stream: MediaStream) => void) | null>(null);
   // Browsers that require transient user activation only unlock audio inside
   // the gesture itself. Before the audio module is loaded, a gesture that
   // enables sound creates and resumes the context right there; the adapter
@@ -46,6 +47,7 @@ export function useStudioAudio(ready: boolean) {
         if (!active) return;
         const audio = new module.StudioAudioAdapter(options().preferences, setStatus, contextFactory);
         adapter.current = audio;
+        audio.record(listener.current);
         connect.current = module.attachStudioAudio;
         if (binding.current) binding.current.detach = module.attachStudioAudio(binding.current.core, audio);
         audio.tick(performance.now(), options().enabled);
@@ -109,7 +111,12 @@ export function useStudioAudio(ready: boolean) {
     setPreferences(next);
     adapter.current?.tick(performance.now(), ready && !pageHidden.current && document.visibilityState === 'visible' && !audioSuppressed(location.search));
   };
-  return { preferences, status, attachCore,
+  /** C232a: the clip listens here; null when it is over. */
+  const record = useCallback((next: ((stream: MediaStream) => void) | null) => {
+    listener.current = next;
+    adapter.current?.record(next);
+  }, []);
+  return { preferences, status, attachCore, record,
     toggle: () => change({ ...preferences, muted: !preferences.muted }),
     setVolume: (volume: number) => change({ ...preferences, volume: Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0 }) };
 }

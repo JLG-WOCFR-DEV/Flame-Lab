@@ -37,7 +37,9 @@ button:hover:not(:disabled) { background-color: rgb(255 255 255 / 6%); }
 button[aria-pressed="true"], button.extra-selected { color: var(--accent); background: var(--accent-soft); }
 .surface { background: var(--surface); border: 1px solid var(--border); box-shadow: 0 2px 6px rgb(0 0 0 / 16%), 0 12px 40px rgb(0 0 0 / 22%); }
 .studio { position: relative; width: 100%; height: 100%; height: 100dvh; isolation: isolate; overflow: hidden; }
-.viewport { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-touch-callout: none; outline-offset: -5px; }
+/* C232a: the canvas and the marks drawn over it; a clip gives it the shape of the film. */
+.stage { position: absolute; inset: 0; }
+.viewport { position: absolute; transform-origin: 0 0; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-touch-callout: none; outline-offset: -5px; }
 .viewport--tool { cursor: crosshair; }
 .viewport[data-paddle-grab="hover"] { cursor: grab; }
 .viewport[data-paddle-grab="held"] { cursor: grabbing; }
@@ -108,8 +110,19 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .scene-actions .action-bar > .history-button[aria-disabled="true"] { opacity: .45; cursor: default; }
 /* Icon-only: keep the icon where narrow bars hide the others (sheet.css). */
 .scene-actions .action-bar > .history-button svg { display: block; }
-.clip-button::before { content: ''; width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 50%; }
-.clip-button[aria-pressed="true"]::before { border-radius: 1px; background: currentColor; }
+/* C232a: the viewfinder and its keys. What would rebuild the scene under a take steps aside. */
+.studio[data-clip] :is(.scene-heading, .header-start, .mode-switch, .help-trigger, .export-slot) { visibility: hidden; }
+.studio[data-clip] .stage { outline: 1px solid rgb(255 255 255 / 34%); outline-offset: 3px; }
+.studio[data-clip="prise"] .stage { outline: 2px solid #ff4a3d; }
+.clip-keys { position: absolute; z-index: 7; left: var(--clip-middle, 50%); top: calc(var(--clip-foot, 80%) + 10px); transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: var(--glass-strong); }
+.clip-keys button { display: grid; place-items: center; min-width: 44px; padding: 0; border-radius: 999px; }
+.clip-shape { border: 1.6px solid currentColor; border-radius: 3px; }
+.clip-shape--large { width: 24px; height: 13.5px; }
+.clip-shape--vertical { width: 12px; height: 21px; }
+.clip-record span { width: 26px; height: 26px; border-radius: 50%; background: #ff4a3d; box-shadow: 0 0 0 2px #0b0b0e, 0 0 0 4px rgb(255 255 255 / 75%); transition: border-radius .15s, transform .15s; }
+.clip-record[data-on] span { border-radius: 6px; transform: scale(.72); }
+.clip-time { min-width: 44px; padding-right: 8px; font-variant-numeric: tabular-nums; font-size: 14px; text-align: center; }
+.clip-muted { display: grid; place-items: center; width: 32px; color: var(--muted); }
 .action-notice { margin: 8px 0 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .action-notice:empty { display: none; }
 .recover-draft { min-height: 44px; margin-top: 4px; padding: 0 10px; border-radius: 5px; font-size: 11px; }

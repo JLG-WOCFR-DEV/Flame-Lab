@@ -153,6 +153,7 @@ export function AppShell() {
   const spectacle = spectacleAvailable ? { active: Boolean(spectacleCue), toggle: toggleSpectacle } : undefined;
   return <main className="studio" data-phase={phase} data-cinema={cinema || undefined} data-hearthside={hearthside.on || undefined}>
     <a className="skip-link" href="#flame-viewport" onClick={(event) => { event.preventDefault(); canvasRef.current?.focus(); }}>Aller à la scène</a>
+    <div className="stage">
     <canvas key={attempt} ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' ? 'viewport--tool' : ''} ${firstPerson ? 'viewport--first-person' : ''}`}
       role="application" aria-roledescription="scène interactive" tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. ${movingPaddle ? 'Outil Palette' : grimoireOpen ? 'Sorts ouverts' : tool === 'none' ? 'Sans outil' : `Outil ${activeTool.label}`}.`}
       aria-describedby="viewport-help" aria-busy={!ready} />
@@ -160,6 +161,7 @@ export function AppShell() {
     <span className="keyboard-aim" aria-hidden="true" />
     {/* C73: the spells' target, a DOM mark over the scene, never in the volume. */}
     <span className="spell-target" aria-hidden="true" />
+    </div>
     {hearthside.on && <p className="hearthside-hint" role="status" data-shown={hearthside.hint || undefined}>Touchez l’écran ou une touche pour reprendre la main</p>}
     <PreparationPreview {...preparationTarget} ready={ready} failed={phase === 'error'} />
     <div className="scene-heading">
@@ -246,7 +248,8 @@ export function AppShell() {
       {/* C214: the playback keys and the main action of the scene share one line on wide screens. */}
       <div className="main-line">
       <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} exportMount={exportMount}
-        history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} capabilities={capabilities} onExportingChange={setExporting} ambienceLink={ambienceLink} />
+        history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} capabilities={capabilities} onExportingChange={setExporting} ambienceLink={ambienceLink}
+        audio={{ muted: audio.preferences.muted || audio.preferences.volume === 0, record: audio.record }} />
       {presetId === 'explosion' && ready && <button type="button" className="detonate-cta" aria-keyshortcuts="X" disabled={capabilities.pyro.state === 'unavailable'} title={capabilities.pyro.reason} onClick={detonate}>Détoner <kbd>X</kbd></button>}
       {ready && core?.logFeed && <div className="hearth-actions"><button type="button" className="detonate-cta" data-guided={(guided && step === 'buche') || undefined} aria-keyshortcuts="B" disabled={!canAddLog} aria-disabled={catching || undefined} data-catching={catching || undefined} style={catching ? { '--caught': `${Math.round(100 * lighting!.growth)}%` } as CSSProperties : undefined} title={capabilities.buches.reason} onClick={addLog}>{catching ? 'Le feu prend…' : lighting?.phase === 'froid' ? (lighting.damp ? 'Bois mouillé, essayer' : 'Allumer le feu') : relight ? 'Rallumer le feu' : 'Ajouter une bûche'} {!catching && <kbd>B</kbd>}</button>
         {lighting?.phase === 'feu' && !relight && <button type="button" className="lay-hearth surface" disabled={!canAddLog} aria-label="Préparer un feu à allumer" title="Préparer un feu à allumer" onClick={() => { coreRef.current?.layHearth?.(); }}><Icon name="match" size={22} /></button>}

@@ -19,7 +19,7 @@ type Progress = { done: number; stage: 'capture' | 'png' | 'cancel' };
  */
 export function SheetDialog({ open, coreRef, preset, firstPerson, onClose, onMessage, onDownload }: {
   open: boolean; coreRef: RefObject<FlameEngine | null>; preset: () => PresetId; firstPerson: boolean;
-  onClose: () => void; onMessage: (message: string) => void; onDownload: (blob: Blob, name: string) => void;
+  onClose: () => void; onMessage: (message: string) => void; onDownload: (blob: Blob, name: string) => Promise<boolean>;
 }) {
   const dialog = useStudioDialog(open);
   const [count, setCount] = useState<number>(16);
@@ -58,8 +58,7 @@ export function SheetDialog({ open, coreRef, preset, firstPerson, onClose, onMes
         onProgress: (captured, total) => update({ done: captured, stage: captured < total ? 'capture' : 'png' }) });
       controller.signal.throwIfAborted();
       const { columns, rows } = done.layout;
-      onDownload(blob, `flame-lab-planche-${name}-${columns}x${rows}`);
-      onMessage(sheetOutcome('done', steps, `Planche téléchargée : ${columns} × ${rows} images, ${number.format(done.seconds)} s de lecture.`));
+      if (await onDownload(blob, `flame-lab-planche-${name}-${columns}x${rows}`)) onMessage(sheetOutcome('done', steps, `Planche téléchargée : ${columns} × ${rows} images, ${number.format(done.seconds)} s de lecture.`));
     } catch (error) {
       if (controller.signal.aborted) onMessage(sheetOutcome('cancelled', steps));
       else onMessage(sheetOutcome('failed', steps, error instanceof Error ? error.message : 'Planche impossible. Réessayez.'));

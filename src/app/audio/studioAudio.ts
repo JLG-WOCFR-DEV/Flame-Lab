@@ -10,6 +10,10 @@ export const BOOM_SECONDS = 0.5;
 const BOOM_GAIN = 0.6;
 /** Effect one-shots at once (detonations, backdrafts, ignitions, powders): extra ones are dropped. */
 export const MAX_FX_VOICES = 4;
+/** C232a: volume a clip is recorded at, whatever the listening volume. */
+export const CLIP_VOLUME = 1.5;
+/** Room left above the loudest sound: the compressed track rises a little over what it is given. */
+export const CLIP_ROOM = 0.75;
 type FxCounters = Pick<NonNullable<FlameCoreMetrics['fx']>, 'blasts' | 'backdrafts' | 'ignitions' | 'powders' | 'logs' | 'falls' | 'matches' | 'sparks' | 'saps'>;
 
 /**
@@ -88,6 +92,8 @@ export class StudioAudioAdapter {
   private levels: Record<FxLoop, number> = fxLevels(undefined);
   /** C216: everything goes through one output, which bends the peaks instead of cutting them. */
   private output: { input: GainNode; shaper: WaveShaperNode } | null = null;
+  private listener: ((stream: MediaStream) => void) | null = null;
+  private tap: { gain: GainNode; shaper: WaveShaperNode; room: GainNode; stream: MediaStreamAudioDestinationNode } | null = null;
 
   constructor(preferences: FireAudioPreferences, onStatus: (status: FireAudioStatus) => void = () => {},
     factory: () => AudioContext = () => new AudioContext({ latencyHint: 'interactive' })) {
@@ -105,7 +111,38 @@ export class StudioAudioAdapter {
     shaper.curve = limiterCurve() as Float32Array<ArrayBuffer>;
     input.connect(shaper).connect(context.destination);
     this.output = { input, shaper };
+    this.openTap();
     return input;
+  }
+
+  /** C232a: gives the studio's sound to a clip, now or as soon as it exists; null ends it. */
+  record(listener: ((stream: MediaStream) => void) | null): void {
+    this.closeTap();
+    this.listener = listener;
+    this.openTap();
+  }
+
+  private clipGain(): number { return this.preferences.volume > 0 ? CLIP_VOLUME / this.preferences.volume : 0; }
+
+  private openTap(): void {
+    const context = this.context;
+    if (!this.listener || !this.output || !context || this.disposed) return;
+    const gain = context.createGain(), shaper = context.createWaveShaper(), room = context.createGain(), stream = context.createMediaStreamDestination();
+    gain.gain.value = this.clipGain();
+    shaper.curve = this.output.shaper.curve;
+    room.gain.value = CLIP_ROOM;
+    this.output.input.connect(gain).connect(shaper).connect(room).connect(stream);
+    this.tap = { gain, shaper, room, stream };
+    this.listener(stream.stream);
+  }
+
+  private closeTap(): void {
+    if (!this.tap) return;
+    this.output?.input.disconnect(this.tap.gain);
+    this.tap.gain.disconnect();
+    this.tap.shaper.disconnect();
+    this.tap.room.disconnect();
+    this.tap = null;
   }
 
   setPreferences(preferences: FireAudioPreferences): void {
@@ -114,6 +151,7 @@ export class StudioAudioAdapter {
     this.fire.setPreferences({ ...this.preferences, muted: this.preferences.muted || this.preferences.volume === 0 });
     if (this.preferences.muted || this.preferences.volume === 0) this.suspend();
     for (const gain of this.booms.values()) gain.gain.setTargetAtTime(this.preferences.volume * BOOM_GAIN, this.context!.currentTime, 0.01);
+    this.tap?.gain.gain.setTargetAtTime(this.clipGain(), this.context!.currentTime, 0.01);
     this.updateLoops();
   }
 
@@ -301,6 +339,8 @@ export class StudioAudioAdapter {
     if (this.disposed) return;
     this.disposed = true;
     this.suspend();
+    this.closeTap();
+    this.listener = null;
     this.fire.dispose();
     this.output?.input.disconnect();
     this.output?.shaper.disconnect();

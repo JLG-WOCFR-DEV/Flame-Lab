@@ -1,4 +1,5 @@
-import { recordClip } from '../src/app/useClipRecording.ts';
+import { clipExtension, recordClip } from '../src/app/useClipRecording.ts';
+import { clipSize, fitFrame } from '../src/app/clipFrame.ts';
 import { captureStudioPhoto } from '../src/app/sceneActions.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -317,6 +318,20 @@ test('Photo HD snapshots the larger fluid canvas, restores immediately, also on 
   assert.deepEqual(events, []);
 });
 
+test('C232a the film has a standard, even size the machine already draws, and fits whole in the free area', () => {
+  assert.deepEqual(clipSize('large', 390 * 844), { width: 1280, height: 720 });
+  assert.deepEqual(clipSize('vertical', 1280 * 800), { width: 720, height: 1280 });
+  assert.deepEqual(clipSize('large', 1728 * 1000), { width: 1920, height: 1080 });
+  assert.deepEqual(clipSize('vertical', 3840 * 2160), { width: 1080, height: 1920 });
+  for (const format of ['large', 'vertical']) for (const area of [{ left: 12, top: 80, right: 1268, bottom: 650 }, { left: 12, top: 120, right: 378, bottom: 630 }, { left: 0, top: 0, right: 5000, bottom: 5000 }]) {
+    const size = clipSize(format, 1e6), box = fitFrame(size, area);
+    assert.ok(box.scale <= 1 && box.left >= area.left - 1e-6 && box.top >= area.top - 1e-6 && box.left + box.width <= area.right + 1e-6 && box.top + box.height <= area.bottom + 1e-6);
+    assert.ok(Math.abs(box.width / box.height - size.width / size.height) < 1e-9);
+    assert.ok(Math.abs(box.left - area.left - (area.right - box.left - box.width)) < 1e-6, 'centred');
+  }
+  assert.equal(clipExtension('video/mp4;codecs=avc1.640028,mp4a.40.2'), 'mp4'); assert.equal(clipExtension('video/webm'), 'webm');
+});
+
 test('WebM waits for final data, releases tracks on stop, cancellation, codec refusal and error', async (t) => {
   let recorder, stops = 0, constructorFails = false, startFails = false;
   const original = Object.getOwnPropertyDescriptor(globalThis, 'MediaRecorder');
@@ -348,6 +363,11 @@ test('WebM waits for final data, releases tracks on stop, cancellation, codec re
   start(); recorder.onerror();
   start()(); recorder.onstop();
   assert.equal(errors.length, 2);
+  // C232a: the sound track is part of the stream, and is released with it.
+  const tracks = [{ stop() { stops++; } }], sound = { stop() { stops += 100; } };
+  recordClip({ captureStream: () => ({ getTracks: () => tracks, addTrack: (t) => tracks.push(t) }) }, 'video/webm', new AbortController().signal, (blob) => completed.push(blob), () => {}, sound)();
+  recorder.ondataavailable({ data: new Blob(['sound']) }); recorder.onstop();
+  assert.equal(stops, 105); assert.equal(await completed.pop().text(), 'sound'); stops = 4;
   constructorFails = true; assert.throws(() => start(), /codec/);
   constructorFails = false; startFails = true; assert.throws(() => start(), /start/);
   assert.equal(stops, 6);

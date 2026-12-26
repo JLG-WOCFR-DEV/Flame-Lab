@@ -38,6 +38,7 @@ Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 | **Basique** | Langues de feu, bûches, bougie, cabane | [C218](journal/C218.md) |
 | **Bougie** | La fonte et sa durée | [C207](journal/C207.md), [C202](journal/C202.md) |
 | **Cabane** | L'effondrement ; la difficulté du jeu | [C209](journal/C209.md), [C203](journal/C203.md) |
+| **Clip** | Exporter → Clip : le viseur, le format, le son | [C232a](journal/C232a.md) |
 | **Le reste** | Guide de première visite, Torche, bande-annonce | [C206](journal/C206.md), [C188](journal/C188.md), [C204](journal/C204.md) |
 
 C214, C215 et C216 sont acceptés (25 décembre). Seuls C177, C217, C218 et C219 comptent dans la règle 3 : les lots
@@ -50,7 +51,6 @@ Dans l'ordre.
 
 | Lot | Ce qu'on verra | Fini quand |
 |---|---|---|
-| **C232a · Le clip a du son** | L'enregistrement prend le son du studio ; cadrage 16:9 ou 9:16 | Un clip relu ailleurs a l'image et le son ensemble |
 | **C220 · La clairière** | Première image de l'app : arbres variés et lisibles, sol, pierres et écorce plus naturels, brume et lune, lumière qui va du chaud au froid | On la préfère à l'actuelle, sans téléchargement ni ouverture plus lente |
 | **C221 · Une flamme plus libre** | Fini les colonnes droites : grandes langues et petits tourbillons, morceaux qui se détachent, calmes et reprises, braises plus présentes | Préférée en vidéo à l'actuelle, avec de vrais feux filmés comme repère |
 | **C218b · Ultra** | Voir le [contrat](#ultra) | On reconnaît Ultra à l'aveugle sur une vidéo |
@@ -106,7 +106,7 @@ Un seul lieu nouveau à cette étape : **chalet** ou **forge**, au choix de l'ut
 |---|---|
 | **C192 · Rejouer** | Enregistrer dix secondes de gestes depuis un départ propre, puis les rejouer à l'identique |
 | **C230 et C231 · Filmer** | Poser des caméras, tracer un mouvement, ralentir, sur une bande de temps simple |
-| **C232 · Exporter** | En direct pour aller vite ; **image par image** pour la haute définition, sans saccade même en Ultra, avec le son |
+| **C232 · Exporter** | Le direct est fait ([C232a](journal/C232a.md)) ; reste l'**image par image** pour la haute définition, sans saccade même en Ultra, avec le son |
 | **C233 et C234 · Garder et partager** | Ses créations, ses favoris, un lien qui les rouvre |
 | **C235 · Finition** | Accessibilité, stabilité |
 | **C236 · Se montrer** | La bande-annonce, faite avec le studio lui-même |

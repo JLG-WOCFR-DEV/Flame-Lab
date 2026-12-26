@@ -4,17 +4,19 @@ import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import type { SceneDocument } from '../core/persistence/sceneDocument.ts';
 import { createShareUrl } from '../core/persistence/share.ts';
 import { urlWithFire } from './welcomeFire.ts';
+import { prepareSaving, saveFile } from '../shared/saveFile.ts';
 import { Icon } from './Icon.tsx';
 import { SheetDialog } from './SheetDialog.tsx';
 import { useDesktopCommands } from './useDesktopCommands.ts';
 
+import { ClipFinder } from './ClipFinder.tsx';
 import { useClipRecording } from './useClipRecording.ts';
 import type { HistoryView } from './sceneHistory.ts';
 
 import { SpectacleButton, type SpectacleAction } from './SpectacleButton.tsx';
 import type { ActionCapability, ActionId } from './actionCapabilities.ts';
 
-export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause, history, onUndo, onRedo, spectacle, exportMount, capabilities, onExportingChange, ambienceLink }: {
+export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause, history, onUndo, onRedo, spectacle, exportMount, capabilities, onExportingChange, ambienceLink, audio }: {
   ready: boolean; canvasRef: RefObject<HTMLCanvasElement | null>; coreRef: RefObject<FlameEngine | null>;
   snapshotDocument: () => SceneDocument; onReset: () => Promise<void>; notice: string;
   canRecoverDraft: boolean; onRecoverDraft: () => void;
@@ -27,6 +29,8 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   onExportingChange?: (exporting: boolean) => void;
   /** C204: the address naming the décor, weather and looks on screen. */
   ambienceLink: (href: string) => string;
+  /** C232a: a clip takes the studio's sound. */
+  audio: { muted: boolean; record: (feed: ((stream: MediaStream) => void) | null) => void };
 }) {
   const [speed, setSpeed] = useState(() => coreRef.current?.timeScale ?? 1);
   const canSpeed = typeof coreRef.current?.timeScale === 'number';
@@ -91,32 +95,41 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       if (alive.current) { setShareUrl(url); setMessage('Copie automatique indisponible. Sélectionnez et copiez le lien.'); }
     }
   };
-  const download = (blob: Blob, name: string, extension = 'png') => {
-    if (!alive.current) return;
+  const link = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${name}-${new Date().toISOString().replace(/[:.]/g, '-')}.${extension}`;
-    document.body.append(link);
-    link.click();
-    link.remove();
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
     downloads.current.set(url, setTimeout(() => { URL.revokeObjectURL(url); downloads.current.delete(url); }, 10_000));
   };
-  const clip = useClipRecording(ready, setMessage);
-  const clipBusy = clip.busy;
-  const localExporting = capturing || clipBusy || sheetOpen;
+  useEffect(() => { void prepareSaving(); }, []);
+  /** True once the file is with the person; otherwise the reason is shown. */
+  const download = async (blob: Blob, name: string, extension = 'png') => {
+    if (!alive.current) return false;
+    const outcome = await saveFile(blob, `${name}-${new Date().toISOString().replace(/[:.]/g, '-')}.${extension}`, link);
+    if (outcome !== 'saved' && alive.current) setMessage(outcome === 'declined' ? 'Fichier non enregistré.' : 'La page n’a pas pu enregistrer le fichier.');
+    return outcome === 'saved' && alive.current;
+  };
+  const clip = useClipRecording({ ready, canvasRef, coreRef, listen: audio.record, report: setMessage,
+    download: (blob, extension) => download(blob, `flame-lab-${snapshotDocument().preset}`, extension) });
+  const filming = clip.format !== null;
+  // C232a: a clip films whatever is played with; only a photo or a sheet holds the scene still.
+  const localExporting = capturing || sheetOpen;
   useEffect(() => { onExportingChange?.(localExporting); }, [localExporting, onExportingChange]);
   const canCapture = ready && !localExporting;
-  const canPhoto = canCapture && (!capabilities || capabilities['export-photo'].state !== 'unavailable');
-  const canSheet = canCapture && (!capabilities || capabilities['export-sheet'].state !== 'unavailable') && Boolean(coreRef.current?.exportFrames);
-  const canExport = canCapture;
-  const canClip = ready && !capturing && !sheetOpen && (!capabilities || capabilities['export-clip'].state !== 'unavailable' || clipBusy);
-  const toggleClip = () => {
-    const canvas = canvasRef.current;
-    if (!canvas || !canClip) return;
-    const preset = snapshotDocument().preset;
-    clip.toggle(canvas, (blob) => download(blob, `flame-lab-${preset}`, 'webm'));
+  const canExport = canCapture && !filming;
+  const canPhoto = canExport && (!capabilities || capabilities['export-photo'].state !== 'unavailable');
+  const canSheet = canExport && (!capabilities || capabilities['export-sheet'].state !== 'unavailable') && Boolean(coreRef.current?.exportFrames);
+  const canClip = canExport && clip.available && (!capabilities || capabilities['export-clip'].state !== 'unavailable');
+  const exportTrigger = useRef<HTMLDetailsElement>(null);
+  const openClip = () => {
+    if (exportTrigger.current) exportTrigger.current.open = false;
+    clip.shape(window.innerWidth < window.innerHeight ? 'vertical' : 'large');
   };
+  const closeClip = () => { clip.close(); exportTrigger.current?.querySelector('summary')?.focus({ preventScroll: true }); };
   const openSheet = () => {
     if (capabilities && capabilities['export-sheet'].state === 'unavailable') {
       setMessage(capabilities['export-sheet'].reason ?? 'La planche n’est pas disponible avec ce moteur.');
@@ -141,8 +154,7 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       }
       const blob = await captureStudioPhoto(canvas, core);
       if (!alive.current) return;
-      download(blob, `flame-lab-${preset}`);
-      setMessage('Photo PNG téléchargée.');
+      if (await download(blob, `flame-lab-${preset}`)) setMessage('Photo PNG téléchargée.');
     } catch (error) {
       if (alive.current) setMessage(error instanceof Error ? error.message : 'Photo impossible. Réessayez.');
     } finally { if (alive.current) setCapturing(false); }
@@ -161,11 +173,11 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   // The running/paused state is only true once the core is ready; before that,
   // or after a startup failure, the preparation status or error speaks alone.
   const runState = ready ? (paused ? 'Simulation en pause.' : 'Simulation en cours.') : '';
-  const statusMessage = [notice, runState, clipBusy && ready ? 'Enregistrement du clip WebM en cours.' : '', message].filter(Boolean).join(' ');
-  const exportMenu = <details className="export-menu"><summary className="surface" aria-label="Exporter la scène" title="Exporter : partager, photo, clip, planche"><Icon name="export" size={18} /></summary><div className="export-items surface">
+  const statusMessage = [notice, runState, message].filter(Boolean).join(' ');
+  const exportMenu = <details ref={exportTrigger} className="export-menu"><summary className="surface" aria-label="Exporter la scène" title="Exporter : partager, photo, clip, planche"><Icon name="export" size={18} /></summary><div className="export-items surface">
       <button ref={shareTrigger} type="button" disabled={!ready} onClick={() => { void share(); }}><Icon name="share" size={16} />Partager</button>
       <button type="button" disabled={!canPhoto} aria-busy={capturing} title={capabilities?.['export-photo'].reason} onClick={() => { void photo(); }}><Icon name="photo" size={16} />{capturing ? 'Photo…' : 'Photo'}</button>
-      <ClipButton clip={clip} disabled={!canClip} onClick={toggleClip} />
+      <button type="button" disabled={!canClip} title={clip.available ? 'Filmer la scène, avec le son' : 'Enregistrement impossible sur ce navigateur'} onClick={openClip}><Icon name="clip" size={16} />Clip</button>
       <button type="button" disabled={!canSheet} aria-haspopup="dialog" aria-expanded={sheetOpen} title={capabilities?.['export-sheet'].reason} onClick={openSheet}><SheetIcon />Planche</button>
       </div></details>;
   const play = (wanted: boolean) => { if (ready && paused === wanted) { onTogglePause(); setMessage(''); } };
@@ -203,6 +215,8 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
         onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={18} /></button>
     </div>
     {exportMount ? createPortal(exportMenu, exportMount) : exportMenu}
+    {/* Outside the hidden interface: a take can always be stopped. */}
+    {filming && createPortal(<ClipFinder clip={clip} muted={audio.muted} onClose={closeClip} />, canvasRef.current?.closest('.studio') ?? document.body)}
     {canRecoverDraft && <button type="button" className="recover-draft surface" disabled={!ready} onClick={() => {
       status.current?.focus({ preventScroll: true });
       onRecoverDraft();
@@ -222,13 +236,6 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
 const BULLET_SPEED = 0.02;
 const SPEEDS = [BULLET_SPEED, 0.1, 0.25, 0.5, 1, 1.5, 2] as const;
 const formatSpeed = (value: number) => String(value).replace('.', ',');
-
-function ClipButton({ clip, disabled, onClick }: { clip: ReturnType<typeof useClipRecording>; disabled: boolean; onClick: () => void }) {
-  return <button type="button" className="clip-button" disabled={disabled || !clip.available || clip.stopping}
-        aria-label={clip.busy ? 'Arrêter le clip' : 'Enregistrer un clip WebM'} aria-pressed={clip.busy}
-        title={clip.available ? 'Enregistrer le canevas en WebM' : 'Enregistrement WebM indisponible sur ce navigateur'}
-        onClick={onClick}>{clip.busy ? 'Arrêter' : 'Clip'}</button>;
-}
 
 /** C123: aria-disabled keeps the buttons focusable and their label readable. */
 function HistoryButton({ kind, ready, enabled, label, onClick }: { kind: 'undo' | 'redo'; ready: boolean; enabled: boolean; label: string; onClick: () => void }) {

@@ -40,6 +40,9 @@ import { DECOR_LIGHT_BOUNCE, DECOR_LIGHT_BOUNCE_REACH, DECOR_LIGHT_CLUSTER, DECO
   decorEntryPoint, decorFieldRead, decorLightList, decorLuma, decorSurfaceLight, decorVirtualSource, decorVisibility } from '../src/core/render/decorLight.ts';
 import { DecorLightField } from '../src/core/render/DecorLightField.ts';
 import { RENDER_PROFILES, RENDER_PROFILE_IDS, resolveProfileRenderPatch } from '../src/core/renderProfiles.ts';
+import { ULTRA_PROFILES, resolveProfileSmokeLook, resolveUltraRenderPatch, tierGlowRadiusScale } from '../src/core/render/ultraProfile.ts';
+import { fireShadowConfig, fireShadowOrigin } from '../src/core/render/fireShadowMap.ts';
+import { FireFieldLight } from '../src/core/render/FireFieldLight.ts';
 import { DEFAULT_DECOR_LIGHT, DEFAULT_HEAT_HAZE, PRESETS, getPreset } from '../src/core/presets.ts';
 import { HAZE_AIR_REFRACTIVITY, HAZE_AMBIENT, HAZE_CONTACT_CELLS, HAZE_EDGE_BAND, HAZE_MAX_OFFSET, HAZE_RESOLUTION_SCALE, HAZE_STEPS,
   hazeBoxSpan, hazeContactWeight, hazeDepthGuard, hazeEdgeFade, hazeGridSampler, hazeIndex, hazeLookup, hazeMarch, hazeOffset, hazePixels } from '../src/core/render/heatHaze.ts';
@@ -2470,4 +2473,75 @@ test('C221: pyroclastic smoke glow is neutral at 0, bounded, and deepens from or
   const field = (p) => ({ heat: 2, soot: 0.2, inside: Math.abs(p[0] - 8) < 20 });
   assert.equal(fireGlowGather(field, [8, 8, 8], off), 0);
   assert.ok(fireGlowGather(field, [8, 8, 8], on) > 0);
+});
+
+test('C218b: ultraProfile stays neutral on low/balanced tiers and scales pyroGlow, multiScatter, XL steps and C189 smoke', () => {
+  const bois = getPreset('bois');
+  const brasier = getPreset('brasier');
+  const cabane = getPreset('cabane');
+  const bougie = getPreset('bougie');
+  const fumee = getPreset('fumee');
+  const chalumeau = getPreset('chalumeau');
+  const baseBois = { ...DEFAULT_RENDER, ...bois.render };
+  for (const id of ['approx', 'fluid', 'balanced']) {
+    assert.deepEqual(resolveUltraRenderPatch(id, 'M', bois, baseBois), {
+      pyroGlow: baseBois.pyroGlow,
+      fireGlowRadius: baseBois.fireGlowRadius,
+    });
+    assert.equal(ULTRA_PROFILES[id].shadowMapSize, 0);
+  }
+  assert.equal(tierGlowRadiusScale('S'), 1);
+  assert.equal(tierGlowRadiusScale('M'), 1);
+  assert.ok(tierGlowRadiusScale('L') > 1 && tierGlowRadiusScale('XL') > tierGlowRadiusScale('L'));
+  const detailedL = resolveUltraRenderPatch('detailed', 'L', bois, baseBois);
+  const ultraXL = resolveUltraRenderPatch('ultra', 'XL', bois, baseBois);
+  assert.ok(detailedL.pyroGlow > baseBois.pyroGlow);
+  assert.ok(ultraXL.pyroGlow > detailedL.pyroGlow);
+  assert.ok(ultraXL.multiScatter >= 0.85 && detailedL.multiScatter >= 0.5);
+  assert.ok(ultraXL.fireGlowRadius > detailedL.fireGlowRadius && detailedL.fireGlowRadius > baseBois.fireGlowRadius);
+  assert.equal(ultraXL.raySteps, 160);
+  assert.equal(resolveUltraRenderPatch('ultra', 'XL', brasier, { ...DEFAULT_RENDER, ...brasier.render }).raySteps, 128);
+  // Cabane has no preset pyroGlow yet gains the profile floor in Détaillé/Ultra.
+  const cabaneUltra = resolveUltraRenderPatch('ultra', 'XL', cabane, { ...DEFAULT_RENDER, ...cabane.render });
+  assert.equal(cabaneUltra.pyroGlow, ULTRA_PROFILES.ultra.pyroGlowFloor);
+  assert.equal(resolveUltraRenderPatch('ultra', 'XL', bougie, { ...DEFAULT_RENDER, ...bougie.render }).pyroGlow, undefined);
+  assert.equal(resolveUltraRenderPatch('ultra', 'XL', chalumeau, { ...DEFAULT_RENDER, ...chalumeau.render }).pyroGlow, undefined);
+  // Sculpted smoke policy respects explicit choice, keeps SMOKE_LOOK on fumee, skips bougie/chalumeau.
+  assert.equal(resolveProfileSmokeLook('ultra', bois, false).enabled, false);
+  assert.equal(resolveProfileSmokeLook('balanced', bois, true).enabled, true);
+  assert.deepEqual(resolveProfileSmokeLook('ultra', fumee, null).params, SMOKE_LOOK);
+  assert.equal(resolveProfileSmokeLook('balanced', bois, null).enabled, false);
+  assert.equal(resolveProfileSmokeLook('ultra', bois, null).enabled, true);
+  assert.equal(resolveProfileSmokeLook('ultra', cabane, null).enabled, true);
+  assert.equal(resolveProfileSmokeLook('ultra', bougie, null).enabled, false);
+  assert.equal(resolveProfileSmokeLook('ultra', chalumeau, null).enabled, false);
+  assert.ok(resolveProfileSmokeLook('ultra', bois, null).params.rim < SMOKE_LOOK.rim, 'wood fire rim stays subtle');
+});
+
+test('C218b: fireShadowMap config, origin sway and FireFieldLight.disposeShadow are bounded and idempotent', () => {
+  const bois = getPreset('bois');
+  const cabane = getPreset('cabane');
+  const bougie = getPreset('bougie');
+  assert.equal(fireShadowConfig('balanced', bois, false).enabled, false);
+  assert.equal(fireShadowConfig('fluid', bois, false).enabled, false);
+  assert.equal(fireShadowConfig('ultra', bougie, false).enabled, false);
+  assert.equal(fireShadowConfig('ultra', bois, true).enabled, false);
+  const d = fireShadowConfig('detailed', bois, false);
+  const u = fireShadowConfig('ultra', bois, false);
+  assert.deepEqual([d.enabled, d.mapSize, u.enabled, u.mapSize], [true, 512, true, 1024]);
+  assert.ok(d.near > 0 && d.far > d.near && u.shadowFloor > 0 && u.shadowFloor < d.shadowFloor);
+  // Origin stays finite, clamped above near, still at activity 0, leans with wind.
+  const idle0 = fireShadowOrigin(bois, [0.1, -0.05], 0, [5, 0, 0], 0, d.near);
+  const idle1 = fireShadowOrigin(bois, [0.1, -0.05], 12.3, [5, 0, 0], 0, d.near);
+  assert.deepEqual(idle0, idle1);
+  const windy = fireShadowOrigin(bois, [0, 0], 4, [10, 0, -10], 1, d.near);
+  assert.ok(windy.every(Number.isFinite) && windy[1] >= d.near * 1.6);
+  assert.ok(windy[0] > 0.1 && windy[2] < -0.1);
+  const cabinPos = fireShadowOrigin(cabane, [-0.32, 0.55], 2, [0, 0, 0], 1, u.near);
+  assert.ok(cabinPos[0] > -0.4 && cabinPos[0] < -0.15 && cabinPos[2] > 0.35 && cabinPos[1] > 0.25);
+  // FireFieldLight shadow disposal is idempotent.
+  const light = new FireFieldLight({}, 1);
+  assert.ok(light.shadow && light.distance === 0);
+  light.disposeShadow();
+  light.disposeShadow();
 });

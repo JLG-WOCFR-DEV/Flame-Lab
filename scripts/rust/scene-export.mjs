@@ -14,12 +14,13 @@ import { placeCapsuleProp } from '../../src/core/props/placeProp.ts';
 const root = new URL('../../', import.meta.url);
 const read = p => readFileSync(new URL(p, root), 'utf8');
 const source = read('src/core/FlameCore.ts');
+const propsSource = read('src/core/render/sceneProps.ts').replace(/^export /gm, '');
 const compile = s => stripTypeScriptTypes(s);
 // C55: authored prop models are module data; pass them like FlameCore's PROP_MODELS.
 // C170: the capsule pose is shared with the aim (placeProp.ts) and passed in like THREE.
-const createProp = new Function('THREE', 'placeCapsuleProp', compile(source.slice(source.indexOf('function createPropMesh('))) + '\nreturn createPropMesh;')(THREE, placeCapsuleProp);
+const createProp = new Function('THREE', 'placeCapsuleProp', compile(propsSource.slice(propsSource.indexOf('function createPropMesh('), propsSource.indexOf('\n/**\n * C171.4:'))) + '\nreturn createPropMesh;')(THREE, placeCapsuleProp);
 const MODELS = { buche: BUCHE };
-const update = source.slice(source.indexOf('  private updateFireLight():'), source.indexOf('\n}\n\nfunction createPropMesh'));
+const update = source.slice(source.indexOf('  private updateFireLight():'), source.indexOf('\n}\n\n/** Colour of the key light'));
 const Probe = new Function('THREE', 'estimateBrushPower', compile(`class Probe {${update}}`) + '\nreturn Probe;')(THREE, estimateBrushPower);
 // C55: shortest decimal that parses back to the same float32 (Rust reads f32); values are unchanged.
 const f32 = v => { for (let p = 1; p <= 9; p++) { const s = Number(v.toPrecision(p)); if (Math.fround(s) === v) return s; } return v; };

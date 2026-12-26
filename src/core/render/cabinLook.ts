@@ -64,6 +64,8 @@ export class CabinLook {
   private mesh(geometry: THREE.BufferGeometry, material: THREE.Material, name: string): THREE.Mesh {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = `core/cabin-${name}`;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     this.group.add(mesh);
     this.owned.push(geometry, material);
     return mesh;

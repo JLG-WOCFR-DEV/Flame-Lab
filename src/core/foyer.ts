@@ -133,6 +133,7 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     burnCurve: LOGS_BURN_CURVE,
     // C210/C221: the film and the cooling of Bois, kept crisp above the logs with pyroclastic smoke glow.
     decorLight: 65,
+    heatHaze: 3.4,
     render: { ...base.render, pyroGlow: 0.85, sootExtinction: 12 },
     flameSheets: { body: 0, strength: 13, width: 0.11, soot: 0.22, fuel: 1.8, contrast: 1.3, pivot: 1.0, blue: 0.5 },
     ambience: 'clairiere',

@@ -34,7 +34,7 @@ Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 | Scène | À regarder ou à écouter | Lots |
 |---|---|---|
 | **Bûches** | Mode cheminée, sève, bois accéléré ; allumette ; eau et vapeur ; flammes sans trame | [C219](journal/C219.md), [C177](journal/C177.md), [C213](journal/C213.md), [C211](journal/C211.md) |
-| **Flamme libre** | Langues libres, volutes, calmes/reprises, fumée pyroclastique illuminée et braises (Bûches, Feu de bois, Brasier) | [C221](journal/C221.md) |
+| **Ultra et Détaillé** | Grille XL fidèle à M, fumée pyroclastique C189, ombres portées dynamiques du feu et air qui tremble (Bûches, Cabane, Brasier) | [C218b](journal/C218b.md) |
 | **Tornade, Explosion** | La plaine et la carrière, retouchées ; le son | [C219](journal/C219.md), [C217](journal/C217.md), [C212](journal/C212.md) |
 | **Basique** | Langues de feu, bûches, bougie, cabane | [C218](journal/C218.md) |
 | **Bougie** | La fonte et sa durée | [C207](journal/C207.md), [C202](journal/C202.md) |
@@ -42,7 +42,7 @@ Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 | **Clip** | Exporter → Clip : le viseur, le format, le son | [C232a](journal/C232a.md) |
 | **Le reste** | Guide de première visite, Torche, bande-annonce | [C206](journal/C206.md), [C188](journal/C188.md), [C204](journal/C204.md) |
 
-C214, C215, C216 (25 décembre) et C220 (26 décembre) sont acceptés. Seuls C177, C217, C218, C219 et C221 comptent dans la règle 3 : les lots
+C214, C215, C216 (25 décembre), C220 et C221 (26 décembre) sont acceptés. Seuls C177, C217, C218, C219 et C218b comptent dans la règle 3 : les lots
 plus anciens attendent encore un avis, mais ne bloquent plus rien.
 
 <a id="v08"></a>
@@ -53,8 +53,8 @@ Dans l'ordre.
 | Lot | Ce qu'on verra | Fini quand |
 |---|---|---|
 | **C220 · La clairière** | Fait ([C220](journal/C220.md)) : arbres variés, bouleaux, sapins retombants, fougères, tronc couché, sol et pierres moussues, brume et lune, lumière chaud → froid | Accepté (26 décembre) |
-| **C221 · Une flamme plus libre** | Fait ([C221](journal/C221.md)) : grandes langues libres, volutes charnues, calmes et reprises, fumée pyroclastique dense illuminée de l'intérieur et braises ravivées (Bûches, Feu de bois, Brasier) | À juger sur la planche et les vidéos 15 s / 10 s avant C218b |
-| **C218b · Ultra** | Voir le [contrat](#ultra) | On reconnaît Ultra à l'aveugle sur une vidéo |
+| **C221 · Une flamme plus libre** | Fait ([C221](journal/C221.md)) : grandes langues libres, volutes charnues, calmes et reprises, fumée pyroclastique dense illuminée de l'intérieur et braises ravivées (Bûches, Feu de bois, Brasier) | Accepté (26 décembre) |
+| **C218b · Ultra** | Fait sur Mac M4 ([C218b](journal/C218b.md)) : grille XL fidèle à M, fumée pyroclastique C189, ombres portées dynamiques du feu (shadow map cube) et air qui tremble ; passage RTX 4080 à lancer | À juger sur les planches et vidéos 10–15 s, puis mesure 1440p sur RTX 4080 |
 | **C239 · Scènes vitrines HD** | 1 à 2 sujets haute définition chargés à la demande en Détaillé/Ultra (un vrai arbre feuillu qui s'embrase avec découpe fine feuille par feuille, et un sujet détaillé maison/épave en `.glb` + `.ktx2`, licences vérifiées) | Les flammes lèchent à travers les feuilles et ouvertures sans ralentir l'ouverture du studio |
 | **C222 · Basique, suite** | Flammes cachées par ce qui est devant, bois qui se consume simplement, décor léger en plusieurs plans | Il donne envie de jouer sur une vraie petite machine |
 | **C223 · Accueil et catalogue** | Voir [ci-dessous](#accueil) | Un visiteur trouve quoi faire sans aide |

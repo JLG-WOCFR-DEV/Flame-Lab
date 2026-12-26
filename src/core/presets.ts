@@ -327,7 +327,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [1.78, 0.92, 2.25], target: [0, 0.66, 0], fov: 40 },
     lightGain: 26,
     decorLight: 130,
-    heatHaze: 2,
+    heatHaze: 3.0,
     // C77/C221: livelier, hotter embers rising through the billowing tongues.
     embers: { rate: 95, lifeMin: 1.1, lifeMax: 3.4, heatMin: 1450, heatMax: 1950, radius: 0.0024, intensity: 34, flutter: 17, kick: 0.95, shutter: 1 / 110 },
     // C210: less soot asked and fuel less dark than by default, or the tongues hang above the logs.
@@ -374,7 +374,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [3.3, 1.7, 4], target: [0, 1.25, 0], fov: 42 },
     lightGain: 8,
     decorLight: 1,
-    heatHaze: 3,
+    heatHaze: 3.6,
     embers: { rate: 130, lifeMin: 1.2, lifeMax: 3.6, heatMin: 1400, heatMax: 1900, radius: 0.0032, intensity: 32, flutter: 15, kick: 1.1, shutter: 1 / 110 },
     flameSheets: { body: 0.08, strength: 21, width: 0.09, contrast: 1.18, pivot: 0.48, blue: 0.5 },
   },
@@ -434,7 +434,8 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [1.8, 0.95, 2.3], target: [0, 0.58, 0], fov: 38 },
     lightGain: 26,
     decorLight: 60,
-    heatHaze: 2,
+    heatHaze: 3.2,
+    woodCell: 3 / 112,
     solidFuel: { soakRate: 0.12 },
     collapse: cabinCollapse(),
     ambience: 'clairiere',

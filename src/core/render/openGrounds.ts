@@ -141,15 +141,18 @@ export function buildPlain(group: THREE.Group, h: number, inputs: ClearingInputs
   soil.colorNode = inputs.shadow ? tint.mul(inputs.shadow) : tint;
   const bumps = relief(place.mul(5.2)).mul(0.16).add(relief(place.mul(60)).mul(0.17)).add(relief(place.mul(130)).mul(0.12)) as Node;
   soil.normalNode = transformNormalToView(normalize(vec3(0, 1, 0).add(vec3(bumps.x, 0, bumps.y).mul(near.mul(0.8).add(0.2)))));
-  add(new THREE.Mesh(own(ringGround(h, plainHeight)), soil), 'ground');
+  const groundMesh = add(new THREE.Mesh(own(ringGround(h, plainHeight)), soil), 'ground');
+  groundMesh.receiveShadow = true;
 
   const rock = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 }));
   rock.colorNode = mix(vec3(0.04, 0.03, 0.024), vec3(0.085, 0.062, 0.046), noise((positionWorld as Node).div(h).mul(14)).add(0.5).clamp(0, 1));
   const spots = treePlaces(PLAIN.stones, 1.5, 9, 77);
-  instances(roughGeometry(5, 37, 0.32, 0.06, 7), rock, spots.length, 'stones', (i, pose) => {
+  const plainStones = instances(roughGeometry(5, 37, 0.32, 0.06, 7), rock, spots.length, 'stones', (i, pose) => {
     const { x, z, turn, scale } = spots[i], size = (0.018 + 0.075 * hash(i + 11) ** 3) * h;
     pose.position.set(x * h, plainHeight(x, z) * h, z * h); pose.rotation.y = turn; pose.scale.set(size * 1.4, size * 0.7, size * scale);
   });
+  plainStones.castShadow = true;
+  plainStones.receiveShadow = true;
 
   dome((dir, flat) => {
     // A ceiling seen in perspective, turning about the axis of the whirl; it closes towards the horizon.
@@ -184,23 +187,28 @@ export function buildQuarry(group: THREE.Group, h: number, inputs: ClearingInput
   pit.normalNode = transformNormalToView(normalize((normalWorldGeometry as Node).add(relief(p.mul(34)).mul(0.26)).add(relief(p.mul(120)).mul(0.24))));
   const mesh = add(new THREE.Mesh(own(quarryGeometry()), pit), 'ground');
   mesh.scale.setScalar(h);
+  mesh.receiveShadow = true;
 
   const rock = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 }));
   rock.colorNode = mix(vec3(0.075, 0.064, 0.055), vec3(0.2, 0.172, 0.146), noise(p.mul(13)).add(fine.mul(0.3)).add(0.5).clamp(0, 1));
   // Rubble at the foot of the first bench, a few pieces rolled further in.
-  instances(roughGeometry(4, 53, 0.42, 0.05, 6), rock, QUARRY.rubble, 'rubble', (i, pose) => {
+  const rubbleMesh = instances(roughGeometry(4, 53, 0.42, 0.05, 6), rock, QUARRY.rubble, 'rubble', (i, pose) => {
     const a = hash(i + 5) * 2 * Math.PI, d = i % 6 === 0 ? 1.7 + 1.3 * hash(i + 71) : 2.95 + 0.5 * hash(i + 71), size = (0.022 + 0.11 * hash(i + 130) ** 3) * h;
     pose.position.set(Math.cos(a) * d * h, size * 0.15, Math.sin(a) * d * h); pose.rotation.set(hash(i + 9), hash(i + 8) * 6.3, hash(i + 7)); pose.scale.set(size * 1.2, size * 0.85, size);
   });
+  rubbleMesh.castShadow = true;
+  rubbleMesh.receiveShadow = true;
   // Concrete blocks, sunk and tipped by the shots before; the bands are nearly gone, gravel climbs their foot (C219).
   const paint = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 })), on = positionLocal as Node;
   const band = smoothstep(0.47, 0.53, (abs(fract(on.x.add(on.y.mul(0.5)).mul(2.5)).sub(0.5) as Node) as Node).mul(2)), worn = smoothstep(0.02, 0.4, noise(p.mul(17)).add(noise(p.mul(6)).mul(0.5)).add(fine.mul(0.4))).mul(0.6);
   const foot = smoothstep(0.075, 0.012, p.y.add(grain.mul(0.03)));
   paint.colorNode = mix(mix(vec3(0.15, 0.138, 0.122), mix(vec3(0.16, 0.034, 0.024), vec3(0.235, 0.218, 0.19), band), worn.mul(smoothstep(0.04, 0.12, abs(on.y).oneMinus()))).mul(grain.mul(0.35).add(broad.mul(0.2)).add(0.85)), gravel, foot);
   const blocks = blockPlaces();
-  instances(chippedBlock(), paint, blocks.length, 'blocks', (i, pose) => {
+  const blocksMesh = instances(chippedBlock(), paint, blocks.length, 'blocks', (i, pose) => {
     const { x, z, turn, tip, roll, sink } = blocks[i]; pose.position.set(x * h, (0.075 - sink) * h, z * h); pose.rotation.set(tip, turn, roll, 'YXZ'); pose.scale.set(0.38 * h, 0.15 * h, 0.11 * h);
   });
+  blocksMesh.castShadow = true;
+  blocksMesh.receiveShadow = true;
 
   dome((dir, flat) => {
     // The last light lies low on one side: the black smoke stands out against it.

@@ -124,6 +124,7 @@ export class EmberBed {
     moundMesh.position.set(center[0], 0, center[1]);
     moundMesh.name = 'core/ash';
     moundMesh.renderOrder = -1;
+    moundMesh.receiveShadow = true;
 
     // Coals: three shapes, turned and flattened; one draw each.
     const places = coalPlaces(center), coal = this.coalMaterial(bark, noise, heatAt);
@@ -141,6 +142,7 @@ export class EmberBed {
         mesh.setMatrixAt(i, pose.matrix);
       });
       mesh.name = 'core/coals';
+      mesh.receiveShadow = true;
       this.owned.push(geometry, mesh);
       this.group.add(mesh);
     }
@@ -161,6 +163,8 @@ export class EmberBed {
         mesh.setMatrixAt(k, pose.matrix);
       });
       mesh.name = 'core/stones';
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       this.owned.push(geometry, mesh);
       this.group.add(mesh);
     }

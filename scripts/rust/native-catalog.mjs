@@ -53,7 +53,8 @@ if (process.argv.includes('--corridor-trace')) {
 }
 
 const source = await readFile(new URL('../../src/core/FlameCore.ts', import.meta.url), 'utf8');
-const nozzleSource = source.slice(source.indexOf('function createNozzleProp()'), source.indexOf('function modelGeometry('));
+const propsSource = await readFile(new URL('../../src/core/render/sceneProps.ts', import.meta.url), 'utf8');
+const nozzleSource = propsSource.slice(propsSource.indexOf('function createNozzleProp()'), propsSource.indexOf('function modelGeometry('));
 const nozzle = new Function('THREE', stripTypeScriptTypes(nozzleSource) + '\nreturn createNozzleProp();')(THREE);
 nozzle.children[2].material.emissiveIntensity = 2.5;
 const { meshSnapshot, sceneRecipe } = await import('./scene-export.mjs');

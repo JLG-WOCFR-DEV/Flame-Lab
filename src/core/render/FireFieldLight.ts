@@ -14,7 +14,7 @@
  * the wax and a faint light of the room.
  */
 import * as THREE from 'three/webgpu';
-import { Fn, If, cameraViewMatrix, mix, normalWorld, normalWorldGeometry, positionWorld, vec3, vec4 } from 'three/tsl';
+import { Fn, If, cameraViewMatrix, float, mix, normalWorld, normalWorldGeometry, pointShadow, positionWorld, uniform, vec3, vec4 } from 'three/tsl';
 import { DECOR_LIGHT_LUMA } from './decorLight.ts';
 import type { DecorLightField } from './DecorLightField.ts';
 import { FLAME_SHADOW, type FlameShadows } from './flameShadows.ts';
@@ -38,6 +38,10 @@ export class FireFieldLight extends THREE.Light {
   /** One light per field: a rebuilt recipe gets a new light, so no compiled material keeps the old textures. */
   readonly field: DecorLightField;
   readonly shadows?: FlameShadows;
+  /** C218b: optional cube shadow map (Détaillé 512, Ultra 1024); enabled only via applyFireShadowMap(). */
+  readonly shadow = new THREE.PointLight().shadow;
+  distance = 0;
+  readonly shadowFloor = uniform(1);
 
   constructor(field: DecorLightField, intensity = 1, shadows?: FlameShadows) {
     super(0xffffff, intensity);
@@ -45,19 +49,42 @@ export class FireFieldLight extends THREE.Light {
     this.shadows = shadows;
     this.name = 'core/fire-field-light';
   }
+
+  disposeShadow(): void {
+    this.shadow.dispose();
+  }
 }
 
 class FireFieldLightNode extends (THREE.AnalyticLightNode as unknown as new (light: THREE.Light) => Node) {
   static get type(): string { return 'FireFieldLightNode'; }
 
+  setupShadowNode(): Node {
+    return pointShadow(this.light as unknown as THREE.PointLight);
+  }
+
   setup(builder: Node): void {
     if (builder.material?.userData.litByFlame && (this.light as FireFieldLight).shadows) { this.setupFlame(builder); return; }
-    const surface = (this.light as FireFieldLight).field.surfaceLight(positionWorld, normalWorld);
+    const fieldLight = this.light as FireFieldLight;
+    const baseColor: Node = this.baseColorNode || this.colorNode;
+    this.colorNode = baseColor;
+    const receiveShadow = Boolean(fieldLight.castShadow && builder.object.receiveShadow && builder.renderer.shadowMap?.enabled);
+    if (fieldLight.castShadow) {
+      if (receiveShadow) {
+        this.setupShadow(builder);
+        this.colorNode = baseColor;
+      }
+    } else if (this.shadowNode !== null) {
+      this.disposeShadow();
+    }
+    const surface = fieldLight.field.surfaceLight(positionWorld, normalWorld);
     // colorNode = light.color × light.intensity (AnalyticLightNode.update, once per frame).
-    builder.context.irradiance.addAssign(surface.ambient.mul(this.colorNode));
+    builder.context.irradiance.addAssign(surface.ambient.mul(baseColor));
+    const directColor = receiveShadow && this.shadowNode
+      ? surface.direct.mul(baseColor).mul(mix(fieldLight.shadowFloor, float(1), this.shadowNode))
+      : surface.direct.mul(baseColor);
     builder.lightsNode.setupDirectLight(builder, this, {
       lightDirection: cameraViewMatrix.mul(vec4(surface.toLight, 0)).xyz.normalize(),
-      lightColor: surface.direct.mul(this.colorNode),
+      lightColor: directColor,
     });
   }
 

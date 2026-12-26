@@ -611,6 +611,7 @@ export class FlameVolumeRenderer {
     if (this.disposed) return;
     const p = on ? this.smokeLookParams : SMOKE_LOOK_OFF, u = this.smokeUniforms;
     u.openness.value = p.openness; u.tears.value = p.tears; u.tone.value = p.tone; u.shoulder.value = p.shoulder;
+    u.rimColour.value.set(...rimColour(this.params.lightColor, p.rim));
     if (on) this.temporalPass.resetHistory();
     if (this.smokeLook === on) return;
     if (on) {
@@ -1334,7 +1335,7 @@ export class FlameVolumeRenderer {
         const position = origin.add(direction.mul(t));
         const uvw = position.sub(u.boxMin).div(u.boxSize);
         const warped = uvw.toVar();
-        const tear: Node = smokeLight && float(-1).toVar();
+        const detailX = smokeLight ? float(0).toVar() : null;
         If(u.detailOctaves.greaterThan(0.5), () => {
           // C127: the lattice material reads the same noise in its lattices, a few kilobytes that stay
           // in the texture cache; the other keeps the reads of before in the 64³ volume (the recipes' image).
@@ -1385,7 +1386,7 @@ export class FlameVolumeRenderer {
             });
           });
           warped.assign(uvw.add(detail.mul(cellUvw).mul(u.detailAmplitude)));
-          if (tear) tear.assign(read(position.mul(vec3(...TEAR_FREQUENCY).mul(u.detailScale)).add(smoke.tearPhase)).y.add(detail.x.mul(TEAR_FINE)));
+          if (detailX) detailX.assign(detail.x);
         });
         const s = texture3D(solver.scalars, warped, 0);
         const heat = s.y.toVar();
@@ -1401,11 +1402,15 @@ export class FlameVolumeRenderer {
           heat.assign(sharpen(heat, low.b));
           soot.assign(sharpen(soot, low.a));
         });
-        // C178 (mirror: smokeCoolness, tearFactor): thin cool smoke carved by the detail noise.
+        // C178/C189 T1 (mirror: smokeCoolness, tearFactor): read tear noise only inside cool visible smoke.
         const coolness: Node = smokeLight && float(1).sub(smoothstep(u.heatFloor.mul(0.5), u.heatFloor.add(0.35), heat)).toVar();
-        if (tear) {
-          const thin = exp(u.sootExtinction.mul(soot).mul(solver.grid.cellSize * TEAR_CELLS).negate());
-          soot.mulAssign(float(1).sub(smoke.tears.mul(thin).mul(coolness).mul(smoothstep(TEAR_NOISE[0], TEAR_NOISE[1], tear))));
+        if (smokeLight) {
+          If(soot.greaterThan(0).and(coolness.greaterThan(0)).and(smoke.tears.greaterThan(0)).and(u.detailOctaves.greaterThan(0.5)), () => {
+            const readTear = (coordinate: Node): Node => (lattice ? latticeDetailNode(this.detailLattices!, coordinate) : texture3D(solver.noise, coordinate, 0).xyz.sub(0.5));
+            const tear = readTear(position.mul(vec3(...TEAR_FREQUENCY).mul(u.detailScale)).add(smoke.tearPhase)).y.add(detailX!.mul(TEAR_FINE));
+            const thin = exp(u.sootExtinction.mul(soot).mul(solver.grid.cellSize * TEAR_CELLS).negate());
+            soot.mulAssign(float(1).sub(smoke.tears.mul(thin).mul(coolness).mul(smoothstep(TEAR_NOISE[0], TEAR_NOISE[1], tear))));
+          });
         }
         // C221 (mirror: flameShading.ts): billowing pyroclastic smoke factor and conservative edge carving.
         const pyroBillow = float(0.5).toVar();

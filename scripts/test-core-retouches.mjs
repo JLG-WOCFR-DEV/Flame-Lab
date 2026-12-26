@@ -23,7 +23,10 @@ test('grilles : S et M gardent les réglages des bûches, L et XL reçoivent le 
     assert.ok(own.heatUpRate > logs.solidFuel.heatUpRate && own.heatUpRate < 1); assert.equal(own.pyrolysisRate, logs.solidFuel.pyrolysisRate);
   }
   assert.ok(onFinerCells(logs.solidFuel, 1e-4, logs.woodCell).fuelYield <= 2 * logs.solidFuel.fuelYield, 'borné');
-  for (const preset of PRESETS) assert.equal(preset.woodCell, undefined, preset.id);
+  for (const preset of PRESETS) {
+    if (preset.id === 'cabane') assert.equal(preset.woodCell, createGridSpec('M', preset.worldHeight, preset.aspect).cellSize, 'cabane réglée en M (C218b)');
+    else assert.equal(preset.woodCell, undefined, preset.id);
+  }
 });
 
 test('petit bois : pas deux brindilles pareilles, tordues, au-dessus du sol', () => {

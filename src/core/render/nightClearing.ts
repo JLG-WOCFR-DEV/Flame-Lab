@@ -144,7 +144,8 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
   soil.normalNode = transformNormalToView(soilN);
   soil.roughnessNode = mix(float(0.86), float(0.99), fine.x.mul(0.5).add(0.5).clamp(0, 1));
   soil.emissiveNode = moonFill(tint, soilN, 0.06);
-  add(new THREE.Mesh(ground, soil), 'ground');
+  const groundMesh = add(new THREE.Mesh(ground, soil), 'ground');
+  groundMesh.receiveShadow = true;
 
   // --- Grass: instanced bent blades swayed on the GPU ---
   const blade = own(new THREE.InstancedBufferGeometry());
@@ -184,6 +185,7 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
   grass.emissiveNode = vec3(0.008, 0.016, 0.036).mul(smoothstep(1.35, 4.2, length(place))).mul(up.mul(up)).mul(0.55);
   const meadow = add(new THREE.Mesh(blade, grass), 'grass');
   meadow.frustumCulled = false;
+  meadow.receiveShadow = true;
 
   // --- Layout helper ---
   const layout = clearingForestLayout();
@@ -194,6 +196,7 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
     spots: readonly T[],
     name: string,
     set: (spot: T, i: number) => void,
+    castShadow = true,
   ) => {
     if (spots.length === 0) { geometry.dispose(); return null; }
     const mesh = own(new THREE.InstancedMesh(own(geometry), material, spots.length));
@@ -205,6 +208,8 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
       pose.updateMatrix();
       mesh.setMatrixAt(i, pose.matrix);
     });
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
     return add(mesh, name);
   };
@@ -362,7 +367,7 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
       pose.position.set(spot.x * h, (groundHeight(spot.x, spot.z) - 0.006) * h, spot.z * h);
       pose.rotation.y = spot.turn;
       pose.scale.set(size, size * 0.85, size);
-    });
+    }, false);
   }
 
   instances(stumpGeometry(1.9), mossyBark, layout.stumps, 'stumps', (spot) => {
@@ -379,6 +384,8 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
   fallenMesh.position.set(fl.x * h, (groundHeight(fl.x, fl.z) - 0.032) * h, fl.z * h);
   fallenMesh.rotation.set(0, fl.turn, 0.04);
   fallenMesh.scale.setScalar(logLen);
+  fallenMesh.castShadow = true;
+  fallenMesh.receiveShadow = true;
   add(fallenMesh, 'fallen');
 
   // --- Low layered mist: two soft concentric open cylinders fading at silhouettes & from above ---

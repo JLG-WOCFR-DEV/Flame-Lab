@@ -1,60 +1,129 @@
 # Flame Lab · Feuille de route
 
-**La seule à suivre.** Mise à jour le 25 décembre 2026. Elle remplace l'ordre des quatre plans
-précédents ([liste en bas](#anciens-plans)), qui restent la référence pour le détail technique d'un lot.
+**La seule à suivre.** Mise à jour le 26 décembre 2026, d'après trois avis croisés sur l'app. Les anciens plans
+([liste en bas](#anciens-plans)) restent la référence pour le détail technique d'un lot.
 
-**La cible.** Un feu aussi beau qu'un vrai, qu'on allume, nourrit, ravive et éteint soi-même.
+**La cible.** Un feu aussi beau qu'un vrai, qu'on allume, nourrit, ravive et éteint soi-même. On doit pouvoir
+le regarder trente minutes, y jouer, et en tirer une séquence qu'on a envie de montrer.
 Tous les effets sont visuels.
+
+| Étape | Promesse | Verrou de sortie |
+|---|---|---|
+| [**v0.8**](#v08) | Impressionner dès les premières secondes | Trois vidéos de 15 s côte à côte (Basique, Équilibré sur M4, Ultra sur RTX 4080), un essai sur un vrai téléphone, les deux tests en échec réparés |
+| [**v0.9**](#v09) | Un feu vivant, qu'on a envie d'explorer | Une prise de 60 s sans coupure : allumer, papier, pluie ou eau, bûche qui s'affaisse, braises |
+| [**v1.0**](#v10) | Créer et partager | Une séquence de 10 s créée, recadrée et exportée avec le son depuis le studio : c'est la nouvelle bande-annonce |
+
+On ne passe pas à l'étape suivante sans l'accord de l'utilisateur sur ces vidéos. Les numéros de version sont
+des noms d'étape : la version du projet ne change qu'à sa demande.
 
 ## Règles
 
-1. Un lot = une chose que l'utilisateur voit ou entend.
+1. Un lot = une chose que l'utilisateur voit ou entend. Seule exception : la charnière C237.
 2. Une remarque de l'utilisateur passe devant la suite de la liste.
-3. Pas plus de trois lots d'image ou de son d'affilée sans son avis.
-4. Pas de campagne de mesures sans un défaut visible à corriger.
-5. Le découpage du code se fait au passage, dans le lot qui en a besoin.
+3. Pas plus de trois lots d'image ou de son d'affilée sans son avis, demandé sur une comparaison **en mouvement**
+   de 10 à 20 s, toujours avec les mêmes cadrages.
+4. Pas de campagne de mesures sans un défaut visible à corriger ; un contrôle léger à chaque verrou.
+5. L'ouverture reste immédiate : ce qui est lourd se charge après l'apparition du feu, ou pas du tout.
+6. `FlameCore.ts` (3 074 lignes) ne grossit plus. Un lot qui y touche en sort un bloc cohérent.
+7. Pas de nouveau script npm sans en retirer un (192 aujourd'hui), jusqu'au lanceur unique de C237.
 
 ## À juger
 
-Livrés et vérifiés sur le Mac M4, sans avis de l'utilisateur pour l'instant. C214, C215 et C216 sont acceptés (25 décembre).
+Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 
-| Lot | À regarder |
+| Scène | À regarder ou à écouter | Lots |
+|---|---|---|
+| **Bûches** | Mode cheminée, sève, bois accéléré ; allumette ; eau et vapeur | [C177](journal/C177.md), [C213](journal/C213.md), [C211](journal/C211.md) |
+| **Tornade, Explosion** | La plaine et la carrière ; le son | [C217](journal/C217.md), [C212](journal/C212.md) |
+| **Basique** | Langues de feu, bûches, bougie, cabane | [C218](journal/C218.md) |
+| **Bougie** | La fonte et sa durée | [C207](journal/C207.md), [C202](journal/C202.md) |
+| **Cabane** | L'effondrement ; la difficulté du jeu | [C209](journal/C209.md), [C203](journal/C203.md) |
+| **Le reste** | Guide de première visite, Torche, bande-annonce | [C206](journal/C206.md), [C188](journal/C188.md), [C204](journal/C204.md) |
+
+C214, C215 et C216 sont acceptés (25 décembre). Seuls C177, C217 et C218 comptent dans la règle 3 : les lots
+plus anciens attendent encore un avis, mais ne bloquent plus rien.
+
+<a id="v08"></a>
+## v0.8 · Impressionner tout de suite
+
+Dans l'ordre.
+
+| Lot | Ce qu'on verra | Fini quand |
+|---|---|---|
+| **C219 · Retouches** | Plus de rayons de soleil au sol de la carrière, blocs rayés mieux posés, poussière de la Tornade moins dessinée, visée de l'arrosoir plus discrète, trame fine effacée dans les flammes des Bûches | Aucun de ces défauts ne se voit sur une capture |
+| **C232a · Le clip a du son** | L'enregistrement prend le son du studio ; cadrage 16:9 ou 9:16 | Un clip relu ailleurs a l'image et le son ensemble |
+| **C220 · La clairière** | Première image de l'app : arbres variés et lisibles, sol, pierres et écorce plus naturels, brume et lune, lumière qui va du chaud au froid | On la préfère à l'actuelle, sans téléchargement ni ouverture plus lente |
+| **C221 · Une flamme plus libre** | Fini les colonnes droites : grandes langues et petits tourbillons, morceaux qui se détachent, calmes et reprises, braises plus présentes | Préférée en vidéo à l'actuelle, avec de vrais feux filmés comme repère |
+| **C218b · Ultra** | Voir le [contrat](#ultra) | On reconnaît Ultra à l'aveugle sur une vidéo |
+| **C222 · Basique, suite** | Flammes cachées par ce qui est devant, bois qui se consume simplement, décor léger en plusieurs plans | Il donne envie de jouer sur une vraie petite machine |
+| **C223 · Accueil et catalogue** | Voir [ci-dessous](#accueil) | Un visiteur trouve quoi faire sans aide |
+| **C224 · De vraies machines** | Un vrai téléphone, Safari, Windows avec la RTX 4080, un ordinateur modeste | Chaque machine a son essai écrit, défauts compris |
+
+<a id="ultra"></a>
+**Contrat d'Ultra (C218b).** Sur la RTX 4080, même cadrage en M, Détaillé et Ultra :
+
+1. La flamme garde la hauteur et la chaleur de M, avec des langues plus fines. La grille L avait perdu cela
+   avant C215 ; vérifier la grille XL.
+2. La fumée sculptée allégée ([C189](ROADMAP_FLAME_LAB_2026_12_20.md#image)) sur les Bûches.
+3. Air qui tremble, lumière dans la fumée et ombres au sol visibles en mouvement.
+4. En option, un paquet de décor haute définition (textures `.ktx2`, végétation, rochers), chargé après le feu
+   et réservé à Détaillé et Ultra. Licences vérifiées avant tout ajout.
+
+<a id="accueil"></a>
+**Accueil (C223).** Un seul écran, qui se découvre peu à peu, et non trois modes séparés :
+
+- *au repos*, l'interface s'efface après quelques secondes ;
+- *au contact*, les trois ou quatre gestes utiles reviennent ;
+- *à la demande*, un seul bouton ouvre le studio : caméras, réglages, exports.
+
+Le catalogue met en avant Bûches, Bougie sur table, Cabane, Tornade, Explosion, Brasier et Torche. Lance-flammes,
+Fumée, Festival, Couloir, Arène et Chalumeau passent au « Laboratoire », toujours accessibles. Le guide de
+première visite valide un effet sur le feu, et non plus la durée d'un clic.
+
+**Cadences visées**, à vérifier sur de vraies machines : 60 images par seconde partout, sauf Basique (30 au
+moins) et Ultra en 4K (30). Détaillé et Ultra se jugent en 1440p.
+
+<a id="v09"></a>
+## v0.9 · Un feu vivant
+
+| Lot | Ce qu'on verra | Bornes |
+|---|---|---|
+| **C237 · Charnière**, en premier | Rien de neuf à l'écran, sauf une scène enregistrée qui retrouve son décor, sa météo et son foyer | Document de scène v3 avec migration sûre depuis la v2 ; allumage, bûches et lumière sortis de `FlameCore.ts` ; un lanceur unique pour les bancs |
+| **C225 · Petits combustibles** | Le papier d'abord : il existe déjà, caché derrière `?papier=on`. Puis la pomme de pin | Deux matières, pas six |
+| **C198 · Une bûche s'affaisse** | Entière, puis creusée et tombée dans les braises | Deux états d'abord, un seul calcul d'obstacle à la rupture, comme pour la Cabane |
+| **C174 · Déplacer une bûche** | La prendre et la reposer | Après C198 |
+| **C226 · L'eau laisse des traces** | Bois et sol mouillés, ruissellement, reprise plus lente | |
+| **C227 · La météo agit** | Pluie sur le foyer, vent dans les herbes et les branches, brouillard éclairé | |
+| **C228 · Le son a un lieu** | Craquements situés, écho propre à la forêt et à la carrière, nuit discrète, vrais silences | |
+| **C229 · Rester et s'approcher** | Mode cheminée longue durée avec minuterie ; vue macro sur une fissure, une goutte de cire, une braise | |
+| **C238 · Trois petits défis** | Allumer sous la pluie, tenir trois minutes avec deux bûches, souffler la bougie | Sans nouveau moteur |
+
+Un seul lieu nouveau à cette étape : **chalet** ou **forge**, au choix de l'utilisateur.
+
+<a id="v10"></a>
+## v1.0 · Créer et partager
+
+| Lot | Ce qu'on pourra faire |
 |---|---|
-| [C218](journal/C218.md) | Le mode Basique : langues de feu, bûches, bougie, cabane |
-| [C217](journal/C217.md) | La plaine de la Tornade, la carrière de l'Explosion |
-| [C177](journal/C177.md) | Le mode cheminée, dix minutes ; la sève qui éclate ; le bois accéléré |
-| [C213](journal/C213.md) | L'allumette et la prise du feu ; **le son** |
-| [C212](journal/C212.md) | Tornade et Explosion ; **le son** |
-| [C211](journal/C211.md) | Eau sur les bûches, poudres, explosion, vapeur ; **le son** |
-| [C209](journal/C209.md), [C203](journal/C203.md) | L'effondrement de la cabane ; la difficulté du jeu |
-| [C207](journal/C207.md), [C202](journal/C202.md) | La bougie qui fond, sa durée |
-| [C206](journal/C206.md) | Le guide de la première visite : texte et rythme |
-| [C204](journal/C204.md) | La bande-annonce de 30 s |
-| [C188](journal/C188.md) | La Torche en nappes |
+| **C192 · Rejouer** | Enregistrer dix secondes de gestes depuis un départ propre, puis les rejouer à l'identique |
+| **C230 et C231 · Filmer** | Poser des caméras, tracer un mouvement, ralentir, sur une bande de temps simple |
+| **C232 · Exporter** | En direct pour aller vite ; **image par image** pour la haute définition, sans saccade même en Ultra, avec le son |
+| **C233 et C234 · Garder et partager** | Ses créations, ses favoris, un lien qui les rouvre |
+| **C235 · Finition** | Accessibilité, stabilité |
+| **C236 · Se montrer** | La bande-annonce, faite avec le studio lui-même |
 
-## Prochains lots, dans l'ordre
+Deux promesses à ne pas confondre : **rejouer** une séquence recalcule le feu depuis son départ et permet de
+changer de caméra ; **garder les dix dernières secondes** (C177.4 du [plan du foyer](ROADMAP_NEON_FOYER_2026_12_14.md))
+ne sauve qu'une vidéo d'un feu déjà en cours.
 
-### 1. L'avis de l'utilisateur
+## Au passage
 
-Trois lots d'image et de son attendent (C177, C217, C218) : la règle 3 s'applique. Ses remarques passent devant la suite.
-
-### 2. C218, seconde moitié · Ultra sur la grosse machine
-
-- **Détaillé et Ultra** : essai sur la RTX 4080, avec une fumée sculptée moins coûteuse
-  (C189 du [plan du 20 décembre](ROADMAP_FLAME_LAB_2026_12_20.md#perf)).
-
-**Fini quand** Ultra montre un détail qu'on ne voit pas en M. Basique est livré ([C218](journal/C218.md)).
-
-### Au passage
-
-- `FlameCore.ts` dépasse 3 000 lignes. C177 a sorti ce qu'il ajoutait (`hearthKeeper.ts`) ; l'allumage, les
-  bûches ajoutées et la lumière du foyer restent à sortir au prochain lot qui y travaille.
 - `npm run app:explosion` échoue depuis avant C214 : la gerbe de l'outil Explosion monte à 65 % du cadre,
-  son seuil de 42 % date de C9. Choisir la hauteur voulue, puis remettre le test d'accord.
-- `npm run studio:palette:browser` s'arrête en route : ses réglages de palette ont rejoint l'inspecteur le
-  10 décembre. Le remettre à jour au prochain lot qui touche la palette ; son cadrage (`--framing`) passe.
+  son seuil de 42 % date de C9. À régler dans C219.
+- `npm run studio:palette:browser` s'arrête en route : ses réglages ont rejoint l'inspecteur le 10 décembre.
+  À régler avant le verrou de la v0.8.
+- `project-status.json` date du 22 décembre : le remettre à jour à chaque verrou.
 - `three` est figé sur une version de développement : passer à la r188 publiée dès sa sortie.
-- Déplacer une bûche en feu (C174) et l'affaissement du charbon (C198) attendent l'avis sur C177.
 
 ## En réserve
 
@@ -62,12 +131,13 @@ Rien n'est supprimé. Chaque piste a sa condition de reprise.
 
 | Piste | Reprise si |
 |---|---|
-| Rejouer une séquence de gestes (C192), autres mini-scènes (C191) | le mode cheminée est retenu |
+| Autres lieux (plage), autres matières (feuilles, bois humide, cire), propagation à une forêt | la v0.9 est retenue |
 | Planches pour Unreal 5.9 (C180), sorties EXR (C197) | un projet Unreal précis en a besoin |
 | Pyro-VJ, instrument musical (C193) | l'utilisateur s'en sert |
 | Échange avec Particles (P01–P04, C200) | le studio est jugé fini |
 | Bureau natif GPUI ou NSH (C199) | un seul des deux est choisi ; Electron reste d'ici là |
 | Âge de la fumée (C179) | la fumée sculptée allégée est retenue |
+| Techniques neuronales | un gain visible est démontré, avec repli classique |
 | Moteur Rust/wasm | gelé depuis le 25 novembre ; il doit seulement continuer à se construire |
 | Rattle (C183) | écarté comme outil ; l'idée de contrat sert quand on optimise un calcul |
 

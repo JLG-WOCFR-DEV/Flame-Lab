@@ -203,7 +203,7 @@ const context = {
   commitDocument(document) { context.documentRef.current = document; context.presetId = document.preset; context.tier = document.tier; },
   attachAudio: () => () => {},
   watchSceneCamera: () => ({ flush() {}, take() {}, cancel() {}, dispose() {} }),
-  createSceneSession: () => ({ clear() {}, dispose() {}, reattach: () => false, load: async () => {
+  createSceneSession: () => ({ clear() {}, dispose() {}, setProfile() {}, reattach: () => false, load: async () => {
     events.push('decor:load');
     if (failDecor) { failDecor = false; throw new Error('Décor indisponible'); }
     return true;
@@ -388,7 +388,7 @@ async function withStudioTabs(run) {
       documentRef: { current: createSceneDocument('bois', 'S') },
       studioSceneRef: { current: null },
       coreRef: { current: core }, hostRef: { current: host },
-      decorRef: { current: { clear() {}, dispose() {}, async load() { return true; } } },
+      decorRef: { current: { clear() {}, dispose() {}, setProfile() {}, async load() { return true; } } },
       cameraWatchRef: { current: null }, simplePreviewRef: { current: null },
       preparingRef: { current: false }, decorReadyRef: { current: true }, paddleRequestRef: { current: null },
       spectacleRef: { current: null }, startStudioSpectacle,

@@ -171,6 +171,8 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .recipe-art--explosion { background-image: url('/effect-library/explosion-card.webp'); }
 .scene-link[href*='scene=piece'] > .recipe-art--bois { background-image: url('/effect-library/scene-piece-card.webp'); }
 .scene-link[href*='scene=bougie'] > .recipe-art--bougie { background-image: url('/effect-library/scene-bougie-card.webp'); }
+.scene-link[href*='scene=arbre'] > .recipe-art--brasier { background-image: url('/effect-library/scene-arbre-card.webp'); }
+.scene-link[href*='scene=ruine'] > .recipe-art--brasier { background-image: url('/effect-library/scene-ruine-card.webp'); }
 .preset-name { padding: 7px 8px 0; font-size: 10px; white-space: nowrap; }
 .preset-index { position: absolute; top: 5px; left: 6px; color: #b9a99a; font: 8px ui-monospace, monospace; }
 .expert-drawer { position: fixed; inset: 12px 12px 12px auto; margin: 0; padding: 0; width: 380px; max-width: calc(100% - 24px); height: calc(100dvh - 24px); max-height: none; border: 1px solid var(--border); border-radius: 14px; color: var(--text); background: #171619; box-shadow: 0 12px 80px rgb(0 0 0 / 50%); overflow: hidden; }

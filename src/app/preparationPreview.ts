@@ -9,6 +9,8 @@ export const PREVIEW_ATLAS: Readonly<Record<PresetId, string>> = {
 export const PREVIEW_SCENE_ATLAS = {
   piece: { preset: 'bois', atlas: 'scene-piece' },
   bougie: { preset: 'bougie', atlas: 'scene-bougie' },
+  arbre: { preset: 'brasier', atlas: 'scene-arbre' },
+  ruine: { preset: 'brasier', atlas: 'scene-ruine' },
   // C172: not a catalogue scene, the logs that burn out in their clearing (welcomeFire.ts).
   buches: { preset: 'bois', atlas: 'scene-buches' },
 };

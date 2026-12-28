@@ -1135,6 +1135,144 @@
       "commit": "f9238c70105696e8a0835c0d6f81ab69c863871f",
       "browserVersion": "159.0.8154.113",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
+    },
+    {
+      "id": "scene-arbre",
+      "label": "Arbre en feu",
+      "preset": "brasier",
+      "scene": "arbre",
+      "warmupSeconds": 8,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          3.599999999999999,
+          1.7200000000000002,
+          4.4
+        ],
+        "target": [
+          0,
+          1.5,
+          0
+        ],
+        "fov": 44
+      },
+      "grid": [
+        64,
+        112,
+        64
+      ],
+      "renderScale": 0.75,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.5,
+        1
+      ],
+      "firstStep": 480,
+      "lastStep": 686,
+      "cardStep": 596,
+      "minQuality": 30,
+      "src": "/effect-library/scene-arbre-atlas.webp",
+      "byteLength": 353350,
+      "sha256": "3fc82e3ce2f4dd690ae456a945d9def3191cddc3a09578af5e9addf527813044",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "card": {
+        "src": "/effect-library/scene-arbre-card.webp",
+        "byteLength": 8994,
+        "sha256": "5f9407d8ce30bbd4242ff187a019d24d8587e4a0114bc22489dfe7475df57d1d",
+        "dimensions": [
+          480,
+          160
+        ]
+      },
+      "capturedOn": "2026-12-28",
+      "commit": "64242f2490f403cfccc323294315760baeedc3ac",
+      "browserVersion": "159.0.8154.113",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
+    },
+    {
+      "id": "scene-ruine",
+      "label": "Grange en feu",
+      "preset": "brasier",
+      "scene": "ruine",
+      "warmupSeconds": 8,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          2.95,
+          1.5199999999999996,
+          3.65
+        ],
+        "target": [
+          0.04000000000000001,
+          0.9599999999999999,
+          0
+        ],
+        "fov": 44
+      },
+      "grid": [
+        64,
+        112,
+        64
+      ],
+      "renderScale": 0.75,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.54,
+        1
+      ],
+      "firstStep": 480,
+      "lastStep": 686,
+      "cardStep": 596,
+      "minQuality": 30,
+      "src": "/effect-library/scene-ruine-atlas.webp",
+      "byteLength": 250316,
+      "sha256": "4d1cd9ba431baa8cf8e6b5ab7842e1312391a4fe3b57937439b3c8c1c2cbbad7",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "card": {
+        "src": "/effect-library/scene-ruine-card.webp",
+        "byteLength": 7242,
+        "sha256": "ffb4bb9a892339cba9bec0d70350d09cd439f24aaadea246fb6012ed39343e39",
+        "dimensions": [
+          480,
+          160
+        ]
+      },
+      "capturedOn": "2026-12-28",
+      "commit": "64242f2490f403cfccc323294315760baeedc3ac",
+      "browserVersion": "159.0.8154.113",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     }
   ]
 }

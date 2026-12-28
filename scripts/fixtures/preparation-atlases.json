@@ -1120,8 +1120,8 @@
       "cardStep": 416,
       "minQuality": 30,
       "src": "/effect-library/scene-buches-atlas.webp",
-      "byteLength": 226100,
-      "sha256": "ab63075181a541843bd379ea85fd7d040b74d401e4bbe444ce122013f767be7d",
+      "byteLength": 253788,
+      "sha256": "a816f826267a40ebaf74532f5b4960e8a822e558bcb1f5af9f93b63b867fb17b",
       "dimensions": [
         3072,
         2304
@@ -1131,8 +1131,8 @@
       "rows": 6,
       "frameCount": 48,
       "fps": 16,
-      "capturedOn": "2026-12-26",
-      "commit": "f9238c70105696e8a0835c0d6f81ab69c863871f",
+      "capturedOn": "2026-12-28",
+      "commit": "557a9588b692c7bac51f61d5536d9f6d1db96828",
       "browserVersion": "159.0.8154.113",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },

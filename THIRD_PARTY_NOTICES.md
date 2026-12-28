@@ -159,3 +159,19 @@ Pour WebM, le shell sait utiliser un exécutable **FFmpeg** installé séparéme
 avec l’encodeur **libvpx-vp9**. FFmpeg est sous LGPL-2.1-or-later ou GPL selon
 les options de compilation de la distribution. libvpx est sous BSD-3-Clause.
 Aucun de ces deux binaires n’est distribué par Flame Lab.
+
+## Scènes vitrines HD et Basis Universal — C239
+
+`public/scene-library/arbre-hd.glb` et `public/scene-library/ruine-hd.glb`, ainsi
+que les 11 textures `.ktx2` sous `public/scene-library/hd/`, sont des ressources
+originales générées de manière procédurale pour Flame Lab (aucun modèle ou image
+tiers téléchargé). Les textures sont encodées localement en Basis Universal
+v2.50.0 (`ETC1S` pour l’albédo opaque, `UASTC LDR 4x4` pour les normales, l’ORM
+et le feuillage RGBA).
+
+Le transcodeur Runtime `public/basis/basis_transcoder.js` et
+`public/basis/basis_transcoder.wasm` provient tel quel du paquet épinglé
+`three@0.188.0-dev.bbb0634` (`examples/jsm/libs/basis/`), issu de
+[BinomialLLC/basis_universal](https://github.com/BinomialLLC/basis_universal),
+distribué sous licence **Apache-2.0**. Il n’est chargé à la demande que dans les
+scènes vitrines HD en profil `Détaillé` ou `Ultra`.

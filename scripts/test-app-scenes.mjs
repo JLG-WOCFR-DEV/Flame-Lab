@@ -7,10 +7,12 @@ import { parseAst } from 'rolldown/parseAst';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { STUDIO_SCENES, admitStudioScene, getStudioScene, movedStudioScene, studioSceneEditState, studioSceneUrl, withoutStudioDecorAnchor } from '../src/app/scenes/catalogue.ts';
+import { BASIS_TRANSCODER_ASSETS, HD_TEXTURE_MANIFEST, shouldLoadHdTextures } from '../src/app/scenes/hdTextures.ts';
 import { urlWithFire } from '../src/app/welcomeFire.ts';
 import { hasScenePositions } from '../src/app/placedRecipe.ts';
 import { assembleDecor, disposeDecor } from '../src/app/scenes/decor.ts';
 import { createSceneSession, prepareSceneDecor } from '../src/app/scenes/session.ts';
+import { OBSTACLE_LIMITS } from '../src/core/obstacles/contracts.ts';
 import { applyStudioScene } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
 import { readStudioScene } from '../src/app/sceneState.ts';
@@ -62,7 +64,7 @@ if (process.argv.includes('--browser')) {
 } else {
   test('catalogue: URL-only ids, explicit scene over autosave, compatible C6 sharing', () => {
     const fallback = createSceneDocument('torche', 'S');
-    for (const scene of STUDIO_SCENES) {
+    for (const scene of STUDIO_SCENES.filter((entry) => !entry.hd)) {
       const url = studioSceneUrl(`${base}?unrelated=keep#old`, scene, 'torche', 'M');
       const admitted = admitStudioScene(url, fallback);
       assert.equal(admitted.scene, scene);
@@ -114,7 +116,7 @@ if (process.argv.includes('--browser')) {
       .flatMap((node) => node.declarations).filter((node) => node.init?.type === 'ArrowFunctionExpression');
     const evaluate = (source, node, context) => runInNewContext(`(${source.code.slice(node.start, node.end)})`, context);
 
-    for (const scene of STUDIO_SCENES) for (const variant of ['immediate', 'shared', 'blocked-storage']) {
+    for (const scene of STUDIO_SCENES.filter((entry) => !entry.hd)) for (const variant of ['immediate', 'shared', 'blocked-storage']) {
       const oldAutosave = serializeSceneDocument(createSceneDocument('torche', 'L'));
       const storage = {
         getItem(key) {
@@ -222,7 +224,7 @@ if (process.argv.includes('--browser')) {
 
   test('real glTF assets: open hood/flue through the ceiling at every tier, bounded geometry (CPU occupancy only)', async () => {
     globalThis.ProgressEvent ??= class ProgressEvent extends Event { constructor(type, init) { super(type); Object.assign(this, init); } };
-    for (const scene of STUDIO_SCENES) {
+    for (const scene of STUDIO_SCENES.filter((entry) => !entry.hd)) {
       const gltf = await new GLTFLoader().parseAsync(await readFile(new URL(`../public${scene.asset}`, import.meta.url), 'utf8'), '');
       let replacedCeilingDisposals = 0;
       gltf.scene.getObjectByName('Plafond_coupe')?.geometry.addEventListener('dispose', () => replacedCeilingDisposals++);
@@ -418,6 +420,110 @@ if (process.argv.includes('--browser')) {
     root.add(new THREE.Mesh(geometry, material), new THREE.Mesh(geometry, [material, material]));
     disposeDecor(root); disposeDecor(root);
     assert.deepEqual({ geometries, materials, textures }, { geometries: 1, materials: 1, textures: 1 });
+  });
+
+  test('C239: HD showcase GLBs, KTX2 textures, Basis transcoder, SAT voxelization S/M/L/XL and lazy HD gating', async () => {
+    globalThis.ProgressEvent ??= class ProgressEvent extends Event { constructor(type, init) { super(type); Object.assign(this, init); } };
+    const ktxMagic = Buffer.from([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a]);
+    for (const asset of BASIS_TRANSCODER_ASSETS) {
+      const bytes = await readFile(new URL(`../public${asset}`, import.meta.url));
+      assert.ok(bytes.length > 1024, `transcoder present: ${asset}`);
+    }
+    const allKtx = new Set();
+    for (const entry of Object.values(HD_TEXTURE_MANIFEST)) {
+      allKtx.add(entry.albedo);
+      allKtx.add(entry.normal);
+      if (entry.orm) allKtx.add(entry.orm);
+    }
+    assert.equal(allKtx.size, 11);
+    for (const url of allKtx) {
+      const bytes = await readFile(new URL(`../public${url}`, import.meta.url));
+      assert.ok(bytes.subarray(0, 12).equals(ktxMagic), `KTX2 magic: ${url}`);
+    }
+    assert.equal(shouldLoadHdTextures(undefined), false);
+    assert.equal(shouldLoadHdTextures('approx'), false);
+    assert.equal(shouldLoadHdTextures('fluid'), false);
+    assert.equal(shouldLoadHdTextures('balanced'), false);
+    assert.equal(shouldLoadHdTextures('detailed'), true);
+    assert.equal(shouldLoadHdTextures('ultra'), true);
+
+    const hdScenes = STUDIO_SCENES.filter((entry) => entry.hd);
+    assert.deepEqual(hdScenes.map((s) => s.id), ['arbre', 'ruine']);
+    for (const scene of hdScenes) {
+      const bytes = await readFile(new URL(`../public${scene.asset}`, import.meta.url));
+      const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      const gltf = await new GLTFLoader().parseAsync(ab, '');
+      const { root, meshes } = assembleDecor(gltf.scene, scene);
+      try {
+        assert.ok(root.userData.showcase);
+        assert.equal(root.userData.hdState, 'fallback');
+        assert.equal(typeof root.userData.bindSolver, 'function');
+        assert.ok(Array.isArray(scene.brushes) && scene.brushes.length > 0 && scene.brushes.length <= 5);
+        assert.ok(meshes.length > 0 && meshes.length <= OBSTACLE_LIMITS.meshes);
+        const totalTris = meshes.reduce((sum, mesh) => sum + (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position').count) / 3, 0);
+        assert.ok(totalTris <= OBSTACLE_LIMITS.triangles, `${scene.id}: ${totalTris} tris`);
+        for (const tier of ['S', 'M', 'L', 'XL']) {
+          const grid = createGridSpec(tier, 3.6, [1.18, 2, 1.18]);
+          const mask = voxelizeObstacles({ grid, floorCenter: [0, 0, 0], meshes: snapshots(meshes) });
+          if (scene.id === 'arbre') {
+            assert.equal(sample(mask, grid, [0, 0.5, 0]), 255, `${tier}: arbre trunk solid`);
+            assert.equal(sample(mask, grid, [0.55, 2.2, 0.0]), 0, `${tier}: arbre canopy open`);
+            assert.equal(sample(mask, grid, [0.0, 2.0, 0.0]), 0, `${tier}: arbre central chimney open`);
+          } else {
+            assert.equal(sample(mask, grid, [0, 0.72, -0.62]), 255, `${tier}: ruine rear wall solid`);
+            assert.equal(sample(mask, grid, [-0.56, 1.52, 0.34]), 255, `${tier}: ruine left roof solid`);
+            assert.equal(sample(mask, grid, [0, 0.45, 0.62]), 0, `${tier}: ruine doorway open`);
+            assert.equal(sample(mask, grid, [0.55, 0.72, 0.62]), 0, `${tier}: ruine front window open`);
+            assert.equal(sample(mask, grid, [0.78, 0.72, 0.0]), 0, `${tier}: ruine side window open`);
+            assert.equal(sample(mask, grid, [0.25, 1.45, 0.0]), 0, `${tier}: ruine roof breach open`);
+          }
+        }
+      } finally {
+        root.userData.showcase.dispose();
+        disposeDecor(root);
+      }
+    }
+
+    // Verify lazy HD upgrade + abortable downgrade disposal in createSceneSession.
+    const arbre = hdScenes[0];
+    const arbreBytes = await readFile(new URL(`../public${arbre.asset}`, import.meta.url));
+    let hdLoads = 0, hdDisposed = 0;
+    const makeFakeTex = () => {
+      const tex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+      tex.addEventListener('dispose', () => { hdDisposed++; });
+      return tex;
+    };
+    const core = Object.assign(fakeCore(), { presetId: 'brasier', renderProfile: 'balanced', renderer: {} });
+    const session = createSceneSession(core, {
+      load: async () => (await new GLTFLoader().parseAsync(arbreBytes.buffer.slice(arbreBytes.byteOffset, arbreBytes.byteOffset + arbreBytes.byteLength), '')).scene,
+      mask: async (grid) => new Uint8Array(grid.cellCount),
+      loadHd: async () => {
+        hdLoads++;
+        const list = [makeFakeTex(), makeFakeTex(), makeFakeTex(), makeFakeTex(), makeFakeTex()];
+        return {
+          map: {
+            bark: { albedo: list[0], normal: list[1], orm: list[2] },
+            oakLeaf: { albedo: list[3], normal: list[4] },
+          },
+          list,
+          dispose() { for (const t of list) t.dispose(); },
+        };
+      },
+    });
+    try {
+      assert.equal(await session.load(arbre), true);
+      assert.equal(hdLoads, 0, 'balanced never loads HD KTX2');
+      assert.equal(core.props[0].userData.hdState, 'fallback');
+      session.setProfile('detailed');
+      assert.equal(await core.props[0].userData.hdReady, true);
+      assert.equal(hdLoads, 1);
+      assert.equal(core.props[0].userData.hdState, 'ready');
+      session.setProfile('balanced');
+      assert.equal(core.props[0].userData.hdState, 'fallback');
+      assert.equal(hdDisposed, 5, 'downgrade releases every HD texture');
+    } finally {
+      session.dispose();
+    }
   });
 }
 

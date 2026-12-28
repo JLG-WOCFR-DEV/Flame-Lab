@@ -46,6 +46,7 @@ const cardCrops = {
   cabane: [0.5, 0.42, 1], festival: [0.5, 0.46, 1, 0.64], couloir: [0.5, 0.62, 1],
   arene: [0.5, 0.58, 1], tornade: [0.5, 0.4, 1, 0.72], chalumeau: [0.45, 0.55, 0.9],
   explosion: [0.5, 0.49, 1], 'scene-piece': [0.5, 0.56, 1], 'scene-bougie': [0.5, 0.49, 0.82],
+  'scene-arbre': [0.5, 0.50, 1], 'scene-ruine': [0.5, 0.54, 1],
   'scene-buches': [0.5, 0.6, 1, 0.62],
 };
 const targets = [
@@ -57,8 +58,8 @@ const targets = [
     minQuality: 30 },
 ].map((entry) => ({
   // C212 : la clairière de nuit pèse dans l'atlas ; même plancher de qualité que l'accueil.
-  ...(entry.id === 'tornade' || entry.id === 'explosion' ? { minQuality: 30 } : {}),
-  ...entry, cardCrop: cardCrops[entry.id], warmupSeconds: entry.id === 'cabane' ? 32 : entry.id === 'tornade' ? 8 : entry.id === 'explosion' ? 3 : 5,
+  ...(entry.id === 'tornade' || entry.id === 'explosion' || entry.id === 'scene-arbre' || entry.id === 'scene-ruine' ? { minQuality: 30 } : {}),
+  ...entry, cardCrop: cardCrops[entry.id], warmupSeconds: entry.id === 'cabane' ? 32 : entry.id === 'tornade' || entry.id === 'scene-arbre' || entry.id === 'scene-ruine' ? 8 : entry.id === 'explosion' ? 3 : 5,
   toolInput: entry.id === 'couloir' ? {
     tool: 'porte', active: true, point: [0, 1.5, 0], cameraForward: [1, 0, 0],
   } : null,

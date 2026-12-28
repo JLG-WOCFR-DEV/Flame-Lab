@@ -90,7 +90,7 @@ globalThis.ProgressEvent ??= class extends Event {
     Object.assign(this, data);
   }
 };
-for (const scene of STUDIO_SCENES) {
+for (const scene of STUDIO_SCENES.filter((entry) => !entry.hd)) {
   const { scene: model } = await new GLTFLoader().parseAsync(
     await readFile(new URL('../../public' + scene.asset, import.meta.url), 'utf8'), '',
   );

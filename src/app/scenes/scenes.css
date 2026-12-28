@@ -5,3 +5,4 @@
 .scene-link .preset-name { white-space: normal; line-height: 1.4; }
 .scene-link[aria-current="page"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .scene-link[aria-disabled="true"] { opacity: .45; cursor: wait; }
+.scene-badge { display: inline-block; margin-left: 6px; padding: 1px 5px; font-size: 10px; font-weight: 700; letter-spacing: .04em; border-radius: 4px; color: var(--accent); background: var(--accent-soft); vertical-align: middle; }

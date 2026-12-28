@@ -4,7 +4,7 @@ export const MAX_DEEP_LINK_LENGTH = 16_384;
 // STUDIO_SCENES, PRESETS, GRID_TIERS, AMBIENCES and WEATHERS; key order defines the canonical query.
 // C204: the fire on screen (welcomeFire.ts) and the ambience (ambienceLink.ts) are named by shared links.
 export const DEEP_LINK_QUERY_VALUES = Object.freeze({
-  scene: Object.freeze(['piece', 'bougie']),
+  scene: Object.freeze(['piece', 'bougie', 'arbre', 'ruine']),
   preset: Object.freeze(['bougie', 'bois', 'torche', 'brasier', 'lance', 'fumee', 'cabane', 'festival', 'couloir', 'arene', 'tornade', 'chalumeau', 'explosion']),
   tier: Object.freeze(['S', 'M', 'L', 'XL']),
   foyer: Object.freeze(['buches', 'buches-froid']),

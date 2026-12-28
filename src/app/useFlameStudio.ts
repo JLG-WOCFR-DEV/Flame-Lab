@@ -1099,6 +1099,7 @@ export function useFlameStudio() {
     if (ready && core?.setRenderProfile && previous !== 'approx' && next !== 'approx') {
       core.setRenderProfile(next);
       core.setRenderParams(studioRenderOverrides(documentRef.current, next));
+      decorRef.current?.setProfile(next);
     } else {
       setPaddleActive(false);
       retry();

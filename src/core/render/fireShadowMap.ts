@@ -73,12 +73,14 @@ export function fireShadowOrigin(
   wind: readonly [number, number, number],
   activity: number,
   near: number,
+  overrideY?: number | null,
 ): [number, number, number] {
   const h = preset.worldHeight;
   const isCabin = Boolean(preset.collapse?.length);
   const bx = isCabin ? baseXZ[0] + 0.04 : baseXZ[0];
   const bz = isCabin ? baseXZ[1] - 0.08 : baseXZ[1];
-  const y0 = isCabin ? 0.34 : (preset.burnCurve !== undefined || preset.id === 'bois') ? h * 0.25 : h * 0.22;
+  const defaultY = isCabin ? 0.34 : (preset.burnCurve !== undefined || preset.id === 'bois') ? h * 0.25 : h * 0.22;
+  const y0 = typeof overrideY === 'number' && Number.isFinite(overrideY) && overrideY > 0 ? overrideY : defaultY;
   const life = Math.max(0, Math.min(1.5, Number.isFinite(activity) ? activity : 0));
   const amp = Math.min(1, life);
   const t = Number.isFinite(time) ? time : 0;

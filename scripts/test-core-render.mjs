@@ -43,6 +43,7 @@ import { RENDER_PROFILES, RENDER_PROFILE_IDS, resolveProfileRenderPatch } from '
 import { ULTRA_PROFILES, resolveProfileSmokeLook, resolveUltraRenderPatch, tierGlowRadiusScale } from '../src/core/render/ultraProfile.ts';
 import { fireShadowConfig, fireShadowOrigin } from '../src/core/render/fireShadowMap.ts';
 import { FireFieldLight } from '../src/core/render/FireFieldLight.ts';
+import { showcaseHeatProfile, showcaseSlotForMesh } from '../src/core/render/showcaseLook.ts';
 import { DEFAULT_DECOR_LIGHT, DEFAULT_HEAT_HAZE, PRESETS, getPreset } from '../src/core/presets.ts';
 import { HAZE_AIR_REFRACTIVITY, HAZE_AMBIENT, HAZE_CONTACT_CELLS, HAZE_EDGE_BAND, HAZE_MAX_OFFSET, HAZE_RESOLUTION_SCALE, HAZE_STEPS,
   hazeBoxSpan, hazeContactWeight, hazeDepthGuard, hazeEdgeFade, hazeGridSampler, hazeIndex, hazeLookup, hazeMarch, hazeOffset, hazePixels } from '../src/core/render/heatHaze.ts';
@@ -2544,4 +2545,24 @@ test('C218b: fireShadowMap config, origin sway and FireFieldLight.disposeShadow 
   assert.ok(light.shadow && light.distance === 0);
   light.disposeShadow();
   light.disposeShadow();
+});
+
+test('C239: fireShadowOrigin overrideY and showcaseLook slot/heat helpers', () => {
+  const brasier = getPreset('brasier');
+  const d = fireShadowConfig('detailed', brasier, false);
+  const autoY = fireShadowOrigin(brasier, [0, 0], 0, [0, 0, 0], 0, d.near);
+  const override = fireShadowOrigin(brasier, [0, 0], 0, [0, 0, 0], 0, d.near, 0.92);
+  assert.equal(override[1], 0.92);
+  assert.notEqual(override[1], autoY[1]);
+  assert.equal(fireShadowOrigin(brasier, [0, 0], 0, [0, 0, 0], 0, d.near, null)[1], autoY[1]);
+  assert.equal(showcaseSlotForMesh('Arbre_tronc'), 'bark');
+  assert.equal(showcaseSlotForMesh('Arbre_rameaux'), 'bark');
+  assert.equal(showcaseSlotForMesh('Arbre_feuillage'), 'oakLeaf');
+  assert.equal(showcaseSlotForMesh('Ruine_pierre'), 'stone');
+  assert.equal(showcaseSlotForMesh('Ruine_bois'), 'timber');
+  assert.equal(showcaseSlotForMesh('Ruine_charpente'), 'timber');
+  assert.equal(showcaseSlotForMesh('Ruine_ferraille'), 'iron');
+  assert.equal(showcaseSlotForMesh('Unknown'), null);
+  assert.ok(showcaseHeatProfile('oakLeaf').translucency > 0 && showcaseHeatProfile('oakLeaf').ember > 1);
+  assert.ok(showcaseHeatProfile('bark').ember > showcaseHeatProfile('stone').ember);
 });

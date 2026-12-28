@@ -2,6 +2,7 @@ import { BoxGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
 import type { StudioScene } from './catalogue.ts';
 import { addChimney, openChimneyCeiling } from './chimney.ts';
 import { addStillLife } from './stillLife.ts';
+import { createShowcaseController } from '../../core/render/showcaseLook.ts';
 
 export { disposeDecor } from './disposeDecor.ts';
 
@@ -20,6 +21,29 @@ export function assembleDecor(model: Group, scene: StudioScene, modelCandle = fa
   model.position.set(...scene.position);
   root.add(model);
   root.updateMatrixWorld(true);
+  if (scene.hd) {
+    // C239: HD showcase GLB — foliage, twigs, mullions & exposed rafters are visual-only;
+    // only closed solid structural meshes enter the SAT obstacle mask.
+    const solidNames = new Set(scene.id === 'arbre' ? ['Arbre_tronc'] : ['Ruine_pierre', 'Ruine_bois']);
+    const solids: Mesh[] = [];
+    model.traverse((object) => {
+      if (!(object as Mesh).isMesh) return;
+      const mesh = object as Mesh;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      if (solidNames.has(mesh.name)) solids.push(mesh);
+    });
+    const showcase = createShowcaseController(root);
+    root.userData.showcase = showcase;
+    root.userData.bindSolver = (binding: Parameters<typeof showcase.bindSolver>[0]) => showcase.bindSolver(binding);
+    root.userData.decorLight = scene.decorLight;
+    root.userData.shadowOriginY = scene.shadowOriginY;
+    root.userData.ambience = scene.ambience;
+    root.userData.sceneBrushes = scene.brushes;
+    root.userData.hdState = 'fallback';
+    root.updateMatrixWorld(true);
+    return { root, meshes: solids };
+  }
   // Open the authored facade cutaway while keeping the actual ceiling visible
   // from this camera below it. All meshes still participate in the mask.
   model.traverse((object) => {

@@ -29,8 +29,10 @@ import type { SmokeLookParams } from './render/smokeLook.ts';
 import { recipeSheets, sheetsSuit, type FlameSheetParams } from './render/flameSheets.ts';
 import { FireFieldLight, registerFireFieldLight } from './render/FireFieldLight.ts';
 import { FlameShadows, type FireOccluder } from './render/flameShadows.ts';
-import { createFanProp, createFlowArrows, createJetTrail, createLanceProp, createShockRing, guideRim, placeJetTrail } from './render/guideProps.ts';
-import { BLAST_LOOK, POWDERS, PyroSession, blastLight, powderFlame, powderHold, powderLight, type PowderId } from './fx/pyro.ts';
+import { createFanProp, createFlowArrows, createJetTrail, createLanceProp, createShockRing, guideRim, updateGuideMeshes } from './render/guideProps.ts';
+import { advancePunchState, advanceWeatherSteam } from './render/coreFx.ts';
+import type { ShowcaseSolverBinding } from './render/showcaseLook.ts';
+import { BLAST_LOOK, POWDERS, PyroSession, powderFlame, powderLight, type PowderId } from './fx/pyro.ts';
 import { Ambience, Weather, type AmbienceId, type WeatherId } from './render/ambience.ts';
 import { FuelTrail, clampToFloor, type TrailSource } from './sim/fuelTrail.ts';
 import { ReactiveProps, type ReactivePropId } from './sim/reactiveProps.ts';
@@ -171,6 +173,12 @@ export class FlameCore implements FlameEngine {
   private fireField: FireFieldLight | null = null;
   /** C208: shapes of the decor that hide the candle's flame from the things around it. */
   private readonly flameShadows = new FlameShadows();
+  /** C239: optional showcase overrides carried on attached extraProps. */
+  private extraDecorLight: number | null = null;
+  private extraShadowOriginY: number | null = null;
+  private extraSceneBrushes: readonly FlameBrush[] | null = null;
+  private extraAmbience: AmbienceId | null = null;
+  private extraBindSolver: ((binding: ShowcaseSolverBinding | null) => void) | null = null;
   /** C125: forced model (bench, rollback); null lets the profile and the recipe decide. */
   private fireLightOverride: FireLightModel | null = null;
   private fireModel: FireLightModel = 'point';
@@ -801,7 +809,28 @@ export class FlameCore implements FlameEngine {
     // C208: a decor lists the plain shapes that hide the flame (guarded: CPU harnesses skip the constructor).
     const lit = objects.find((object) => object.userData.fireOccluders);
     this.flameShadows?.setOccluders((lit?.userData.fireOccluders ?? []) as readonly FireOccluder[], lit?.position);
-    this.applyFireShadowMap();
+    // C239: showcase GLB scenes supply optional light gain, shadow origin height, ambience, brushes and solver binder.
+    const meta = objects.find((object) => object.userData && (
+      object.userData.decorLight !== undefined || object.userData.shadowOriginY !== undefined
+      || object.userData.sceneBrushes !== undefined || object.userData.ambience !== undefined
+      || typeof object.userData.bindSolver === 'function'
+    ));
+    this.extraDecorLight = typeof meta?.userData.decorLight === 'number' ? meta.userData.decorLight : null;
+    this.extraShadowOriginY = typeof meta?.userData.shadowOriginY === 'number' ? meta.userData.shadowOriginY : null;
+    this.extraSceneBrushes = Array.isArray(meta?.userData.sceneBrushes) ? meta.userData.sceneBrushes as readonly FlameBrush[] : null;
+    this.extraAmbience = typeof meta?.userData.ambience === 'string' ? meta.userData.ambience as AmbienceId : null;
+    this.extraBindSolver = typeof meta?.userData.bindSolver === 'function'
+      ? meta.userData.bindSolver as (binding: ShowcaseSolverBinding | null) => void : null;
+    if (this.coalBed) this.coalBed.mesh.visible = !this.extraSceneBrushes;
+    this.applyFireLightModel();
+    if (this.solver) {
+      this.syncBrushes();
+      this.extraBindSolver?.({ solver: this.solver, time: this.solver.uniforms.time });
+    }
+    if (this.ambience && this.ambienceChoice === null && this.preset) {
+      const targetAmbience = this.extraAmbience ?? this.preset.ambience ?? 'studio';
+      if (targetAmbience !== this.ambience.id) this.ambience.apply(targetAmbience, this.preset.worldHeight);
+    }
   }
 
   /** C125: the light model in force: the GPU light field, or the CPU point light. */
@@ -830,7 +859,7 @@ export class FlameCore implements FlameEngine {
     if (!field) return;
     // (Guarded: CPU harnesses build a core without the constructor, so without a profile.)
     const spec = RENDER_PROFILES[this.renderProfileId ?? 'balanced'];
-    const recipe = this.preset.decorLight ?? DEFAULT_DECOR_LIGHT;
+    const recipe = this.extraDecorLight ?? this.preset.decorLight ?? DEFAULT_DECOR_LIGHT;
     const gain = this.fireLightOverride === 'point' ? 0
       : recipe * (this.fireLightOverride === 'field' ? Math.max(spec.decorLight, 1) : spec.decorLight);
     const on = gain > 0;
@@ -874,6 +903,7 @@ export class FlameCore implements FlameEngine {
       this.solver.effectiveWind,
       this.metrics.activity.fire,
       cfg.near,
+      this.extraShadowOriginY,
     );
     field.position.set(origin[0], origin[1], origin[2]);
   }
@@ -1336,25 +1366,22 @@ export class FlameCore implements FlameEngine {
 
   /** Per frame: weather time, the fire that tints the drops, steam where drops meet flames. */
   private advanceWeather(dt: number): void {
-    const weather = this.weather;
-    const time = this.solver?.simulationTime ?? 0;
-    // The décors move on the same clock and wind, with or without rain (grass, embers of the forge).
-    if (weather) { weather.time.value = time; if (this.solver) weather.setWind(this.solver.effectiveWind); }
-    if (!weather || weather.id === 'aucune') { this.weatherSteam?.update([], time); return; }
-    const [fx, fy, fz] = this.fireCenter();
-    const fire = Math.min(1.5, this.metrics.activity.fire);
-    weather.fire.value.set(fx, fy + this.preset.worldHeight * 0.15, fz, fire);
-    weather.fireColor.value.copy(this.fireLight.color);
-    this.weatherPuffClock += dt;
-    const every = weather.id === 'pluie' ? 0.12 : 0.3;
-    if (fire > 0.2 && this.weatherPuffClock >= every) {
-      this.weatherPuffClock = 0;
-      const h = this.preset.worldHeight;
-      const k = this.weatherPuffCount++;
-      const angle = k * 2.39996, radius = h * 0.08 * ((k * 0.618) % 1);
-      this.weatherPuffs[k % 16] = { x: fx + Math.cos(angle) * radius, y: fy + h * (0.1 + 0.15 * ((k * 0.37) % 1)), z: fz + Math.sin(angle) * radius, born: time, height: h * 0.25, phase: k * 2.39996 };
-    }
-    this.weatherSteam.update(this.weatherPuffs, time, fire);
+    if (!this.weather && !this.weatherSteam) return;
+    const state = { clock: this.weatherPuffClock, count: this.weatherPuffCount, puffs: this.weatherPuffs };
+    advanceWeatherSteam(
+      this.weather,
+      this.weatherSteam,
+      state,
+      dt,
+      this.solver?.simulationTime ?? 0,
+      this.solver?.effectiveWind ?? null,
+      this.fireCenter(),
+      this.preset.worldHeight,
+      this.metrics.activity.fire,
+      this.fireLight.color,
+    );
+    this.weatherPuffClock = state.clock;
+    this.weatherPuffCount = state.count;
   }
 
   private advanceEffects(dt: number, room: number): readonly FlameBrush[] {
@@ -1503,36 +1530,8 @@ export class FlameCore implements FlameEngine {
 
   /** Decay of the punch, on simulated time (a pause freezes it). */
   private applyPunch(dt: number): void {
-    const punch = this.punch;
-    if (!punch || !this.volume) return;
-    punch.flash *= Math.exp(-dt / 0.22);
-    punch.shake *= Math.exp(-dt / 0.12);
-    punch.powder *= Math.exp(-dt / 2.4);
-    punch.blast *= Math.exp(-dt / BLAST_LOOK.seconds);
-    punch.thrown *= Math.exp(-dt / 1.6);
-    if (punch.blast < 1e-3) punch.blast = 0;
-    if (punch.thrown < 1e-3) punch.thrown = 0;
-    this.hiss = this.hiss > 1e-3 ? this.hiss * Math.exp(-dt / 0.25) : 0;
-    if (punch.flash < 1e-3) punch.flash = 0;
-    if (punch.shake < 1e-3) punch.shake = 0;
-    if (punch.powder < 1e-3) punch.powder = 0;
-    this.volume.flashGain.value = punch.flash;
-    this.volume.powderAmount.value = powderHold(punch.powder);
-    this.volume.blast.level = Math.max(punch.blast, 0.7 * Math.max(0, punch.powder * 4 - 3));
-    this.volume.blast.edge = punch.thrown;
-    if (this.fireField) {
-      const amount = this.volume.powderAmount.value, tint = this.powderTint, soft = blastLight(punch.blast, punch.shock);
-      this.fireField.color.setRGB(soft * (1 + (tint.r - 1) * amount), soft * (1 + (tint.g - 1) * amount), soft * (1 + (tint.b - 1) * amount));
-    }
-    const ring = this.shockRing;
-    if (punch.shock < 1 && this.preset.blast) { punch.shock = Math.min(1, punch.shock + dt / 0.4); ring.visible = false; }
-    else if (punch.shock < 1) {
-      punch.shock = Math.min(1, punch.shock + dt / 0.4);
-      const h = this.preset.worldHeight;
-      ring.visible = true;
-      ring.scale.setScalar(h * (0.05 + 0.75 * punch.shock));
-      (ring.material as THREE.MeshBasicNodeMaterial).opacity = 0.35 * (1 - punch.shock) ** 2;
-    } else ring.visible = false;
+    if (!this.punch || !this.volume) return;
+    this.hiss = advancePunchState(this.punch, this.hiss, dt, this.volume, this.fireField, this.powderTint, this.shockRing, this.preset.worldHeight, Boolean(this.preset.blast));
   }
 
   /** Simulated seconds per wall second (0.25 to 2); above 1 the substep budget still caps it. */
@@ -1683,7 +1682,7 @@ export class FlameCore implements FlameEngine {
 
   /** Transient brushes from tools (lance-flammes, eau, souffle…), replaced as a set. */
   setToolBrushes(brushes: readonly FlameBrush[]): void {
-    const room = MAX_BRUSHES - this.preset.brushes.length;
+    const room = MAX_BRUSHES - (this.extraSceneBrushes ?? this.preset.brushes).length;
     this.sessionBrushes = NO_BRUSHES;
     this.toolBrushes = brushes.slice(0, Math.max(0, room));
     this.syncBrushes();
@@ -2018,6 +2017,11 @@ export class FlameCore implements FlameEngine {
       this.scene.add(this.coalBed.mesh);
     }
     this.preset = preset;
+    this.extraDecorLight = null;
+    this.extraShadowOriginY = null;
+    this.extraSceneBrushes = null;
+    this.extraAmbience = null;
+    this.extraBindSolver = null;
     // C52: only recipes with combustible solids get a wood box (and its passes).
     // C53: collapse groups bring their own layout, whose box includes the debris.
     const layout = prepared?.fuel ? prepared.fuel.collapse : preset.solidFuel && preset.collapse
@@ -2070,7 +2074,7 @@ export class FlameCore implements FlameEngine {
     if (this.weather && this.weather.id !== 'aucune') this.weather.set(this.weather.id, this.solver.bounds, preset.worldHeight);
     if (this.floorMesh) this.bindFloorShadow();
     // Ambience and weather follow the new recipe's size (the clearing reads the shadow bound above).
-    if (this.ambience) this.ambience.apply(this.ambienceChoice ?? preset.ambience ?? 'studio', preset.worldHeight);
+    if (this.ambience) this.ambience.apply(this.ambienceChoice ?? this.extraAmbience ?? preset.ambience ?? 'studio', preset.worldHeight);
     // C125: a new field, so a new light (guarded: CPU harnesses build a core without the constructor).
     if (this.fireLight) {
       if (this.fireField) {
@@ -2255,12 +2259,13 @@ export class FlameCore implements FlameEngine {
     // C67: then the spells, in the slots the score leaves (reserved at cast time).
     const spells = this.advanceSpells();
     // C66: then the carried tool (pilot, jet), only in first-person recipes.
-    const carried = this.advanceCarried(dt, MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length);
+    const activeCount = (this.extraSceneBrushes ?? this.preset.brushes).length;
+    const carried = this.advanceCarried(dt, MAX_BRUSHES - activeCount - show.length - spells.length);
     // Pyrotechnics (detonation, powders) and later CPU effects take the room the score, spells and carried tool leave.
-    let fx = this.advanceEffects(dt, MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length);
+    let fx = this.advanceEffects(dt, MAX_BRUSHES - activeCount - show.length - spells.length - carried.length);
     // C203: the firebrands, with the water of the step before.
-    if (this.rescueRun) fx = [...this.rescueRun.step(dt, this.solver.simulationTime, this.sessionBrushes, input.active && input.tool === 'eau'), ...fx].slice(0, MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length - 1);
-    input.room = MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length - fx.length;
+    if (this.rescueRun) fx = [...this.rescueRun.step(dt, this.solver.simulationTime, this.sessionBrushes, input.active && input.tool === 'eau'), ...fx].slice(0, MAX_BRUSHES - activeCount - show.length - spells.length - carried.length - 1);
+    input.room = MAX_BRUSHES - activeCount - show.length - spells.length - carried.length - fx.length;
     // Remember the old count before the borrowed session buffer is overwritten:
     // the last release step must remove stale tool slots from the solver too.
     const previousCount = this.toolBrushes.length;
@@ -2324,7 +2329,7 @@ export class FlameCore implements FlameEngine {
     }
     const reachingFire = runoff?.intercepted ? NO_BRUSHES : brushes;
     const water = runoff?.impacts.length ? [...reachingFire, ...runoff.impacts] : reachingFire;
-    for (const source of this.recipeBrushes) {
+    for (const source of (this.extraSceneBrushes ?? this.recipeBrushes)) {
       // C202: a wick that is out has nothing left to wet; its smoke is not the wetted flame.
       combined[count++] = this.wick && !this.wick.lit ? source : this.wetFuel?.apply(source, water, this.preset.worldHeight, dt, this.solver.simulationTime) ?? source;
     }
@@ -2429,7 +2434,8 @@ export class FlameCore implements FlameEngine {
   }
 
   private syncBrushes(): void {
-    this.solver.setBrushes([...this.recipeBrushes.map(b => b.id === 'nappe' ? b : this.wetFuel?.effective(b) ?? b), ...this.toolBrushes]);
+    const active = this.extraSceneBrushes ?? this.recipeBrushes;
+    this.solver.setBrushes([...active.map(b => b.id === 'nappe' ? b : this.wetFuel?.effective(b) ?? b), ...this.toolBrushes]);
   }
 
   private clearProps(): void {
@@ -2682,12 +2688,13 @@ export class FlameCore implements FlameEngine {
   private activity(): void {
     let rest = 0, tools = 0;
     // C202: against the whole flame of the candle, not what is left of it.
-    const whole = this.wick ? this.preset.brushes : this.recipeBrushes;
+    const active = this.extraSceneBrushes ?? this.recipeBrushes;
+    const whole = this.wick ? this.preset.brushes : active;
     // C171.1: after the priming of a development variant, the wood burns on the GPU only and is
     // not counted here (no readback): the gauge reads the tools alone, or the recipe's `burnCurve`.
     for (let i = 0; i < whole.length; i += 1) rest += estimateBrushPower(whole[i]);
     for (let i = 0; i < this.toolBrushes.length; i += 1) if (this.toolBrushes[i].id !== 'seve') tools += estimateBrushPower(this.toolBrushes[i]);
-    const burning = this.wetFuel || this.wick ? this.recipeBrushes.reduce((sum, b) =>
+    const burning = this.wetFuel || this.wick ? active.reduce((sum, b) =>
       sum + estimateBrushPower(this.wetFuel?.effective(b) ?? b), 0) * (this.wick && !this.wick.lit ? 0 : 1) : rest;
     const fire = this.foyerSession ? this.foyerSession.estimateFireActivity(this.preset, this.solver.simulationTime, burning, tools, rest) : (rest > 0 ? Math.min(2, (burning + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0));
     const held = (this.toolInput?.active === true && (this.toolInput.tool === 'lance' || this.toolInput.tool === 'gaz'))
@@ -2736,50 +2743,14 @@ export class FlameCore implements FlameEngine {
     }
     this.paper?.meshes.update(this.paper.fire, this.metrics.activity.fire, now);
     const h = this.preset.worldHeight;
-    const aim = this.toolInput;
-    lance.visible = !this.view && aim?.tool === 'lance';
-    this.jetTrail.visible = lance.visible;
     // Rims catch the fire: colour × CPU light estimate (no readback).
     guideRim.value.copy(this.fireLight.color).multiplyScalar(Math.min(1.2, 0.15 + this.metrics.activity.fire * 0.45));
-    if (lance.visible && aim) {
-      // The jet starts at the aim point along the tool's own direction (tools.ts):
-      // the gun is held beside it, barrel parallel to the jet, and glowing dots
-      // trace the jet's path, straight out then rising with buoyancy.
-      const [px, py, pz] = aim.point;
-      const [fx, fy, fz] = aim.cameraForward;
-      const dir = this.propToward.set(fx, Math.max(fy, 0) + 0.1, fz).normalize();
-      const cam = this.camera.position;
-      const distance = Math.max(1e-3, Math.hypot(px - cam.x, py - cam.y, pz - cam.z));
-      const size = Math.min(distance * 0.42, h * 0.5);
-      const right = this.propRight.setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
-      const up = this.propUp.setFromMatrixColumn(this.camera.matrixWorld, 1).normalize();
-      const side = size * 0.3, drop = size * 0.22, back = size * 0.12;
-      lance.position.set(px + right.x * side - up.x * drop - dir.x * back, py + right.y * side - up.y * drop - dir.y * back, pz + right.z * side - up.z * drop - dir.z * back);
-      lance.scale.setScalar(size);
-      lance.lookAt(lance.position.x + dir.x, lance.position.y + dir.y, lance.position.z + dir.z);
-      this.jetStart.set(px, py, pz);
-      placeJetTrail(this.jetTrail, this.jetStart, dir, h * 0.4, 0.35, Math.max(h * 0.008, size * 0.02), (now * 6) % 16);
-      const tip = lance.getObjectByName('core/lance-pilot') as THREE.Mesh | undefined;
-      const glow = tip?.material as THREE.MeshStandardNodeMaterial | undefined;
-      if (glow) glow.emissiveIntensity = aim.active ? 6 : 1.5;
-    }
-    const [wx, , wz] = this.solver.effectiveWind;
-    const speed = Math.hypot(wx, wz);
-    // C208: among the things of a table the air is a draught of the room, not a fan.
-    fan.visible = !this.view && speed > 0.02 && !this.flameShadows?.dressed;
-    if (fan.visible) {
-      const { min, size } = this.solver.bounds;
-      const ux = wx / speed, uz = wz / speed;
-      const centerX = min.x + size.x / 2, centerZ = min.z + size.z / 2;
-      // Upwind, just outside the domain box along the wind direction.
-      const reach = Math.abs(ux) * size.x / 2 + Math.abs(uz) * size.z / 2 + h * 0.18;
-      const scale = h * 0.55;
-      fan.position.set(centerX - ux * reach, min.y, centerZ - uz * reach);
-      fan.scale.setScalar(scale);
-      fan.lookAt(centerX, min.y, centerZ);
-      const rotor = fan.getObjectByName('core/fan-rotor');
-      if (rotor) rotor.rotation.z += dt * Math.min(40, 4 + speed * 12);
-    }
+    updateGuideMeshes({
+      lance, fan, jetTrail: this.jetTrail, viewActive: Boolean(this.view), aim: this.toolInput, camera: this.camera,
+      worldHeight: h, bounds: this.solver.bounds, effectiveWind: this.solver.effectiveWind,
+      dressed: Boolean(this.flameShadows?.dressed), now, dt,
+      scratchRight: this.propRight, scratchUp: this.propUp, scratchToward: this.propToward, scratchJetStart: this.jetStart,
+    });
   }
 
   /** C213: the eye gets used to the night when the logs are cold: moonlight on the wood, gone once the fire is up. */
@@ -2812,6 +2783,7 @@ export class FlameCore implements FlameEngine {
         this.solver.effectiveWind,
         this.metrics.activity.fire,
         this.fireField.shadow.camera.near,
+        this.extraShadowOriginY,
       );
       this.fireField.position.set(origin[0], origin[1], origin[2]);
     }

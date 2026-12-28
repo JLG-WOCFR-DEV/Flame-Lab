@@ -9,6 +9,7 @@ import {
   positionViewDirection, pow, select, smoothstep, texture3D, uniform, vec3,
 } from 'three/tsl';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
+import type { ToolAim } from '../engine/FlameEngine.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TSL node typing, as in the other render files.
 type Node = any;
@@ -208,4 +209,68 @@ function uniformOpacity(material: THREE.Material): Node {
   const u = uniform(0);
   u.onObjectUpdate(() => material.opacity);
   return u as unknown as Node;
+}
+
+export interface GuideMeshUpdate {
+  readonly lance: THREE.Group;
+  readonly fan: THREE.Group;
+  readonly jetTrail: THREE.InstancedMesh;
+  readonly viewActive: boolean;
+  readonly aim: ToolAim | null;
+  readonly camera: THREE.PerspectiveCamera;
+  readonly worldHeight: number;
+  readonly bounds: { readonly min: THREE.Vector3; readonly size: THREE.Vector3 };
+  readonly effectiveWind: readonly [number, number, number];
+  readonly dressed: boolean;
+  readonly now: number;
+  readonly dt: number;
+  readonly scratchRight: THREE.Vector3;
+  readonly scratchUp: THREE.Vector3;
+  readonly scratchToward: THREE.Vector3;
+  readonly scratchJetStart: THREE.Vector3;
+}
+
+/** C239 (Rule 6 extraction from FlameCore.ts): place the guide lance, jet trail and wind fan. */
+export function updateGuideMeshes(u: GuideMeshUpdate): void {
+  const { lance, fan, jetTrail, viewActive, aim, camera, worldHeight: h, bounds, effectiveWind, dressed, now, dt } = u;
+  lance.visible = !viewActive && aim?.tool === 'lance';
+  jetTrail.visible = lance.visible;
+  if (lance.visible && aim) {
+    const [px, py, pz] = aim.point;
+    const [fx, fy, fz] = aim.cameraForward;
+    const dir = u.scratchToward.set(fx, Math.max(fy, 0) + 0.1, fz).normalize();
+    const cam = camera.position;
+    const distance = Math.max(1e-3, Math.hypot(px - cam.x, py - cam.y, pz - cam.z));
+    const size = Math.min(distance * 0.42, h * 0.5);
+    const right = u.scratchRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+    const up = u.scratchUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+    const side = size * 0.3, drop = size * 0.22, back = size * 0.12;
+    lance.position.set(
+      px + right.x * side - up.x * drop - dir.x * back,
+      py + right.y * side - up.y * drop - dir.y * back,
+      pz + right.z * side - up.z * drop - dir.z * back,
+    );
+    lance.scale.setScalar(size);
+    lance.lookAt(lance.position.x + dir.x, lance.position.y + dir.y, lance.position.z + dir.z);
+    u.scratchJetStart.set(px, py, pz);
+    placeJetTrail(jetTrail, u.scratchJetStart, dir, h * 0.4, 0.35, Math.max(h * 0.008, size * 0.02), (now * 6) % 16);
+    const tip = lance.getObjectByName('core/lance-pilot') as THREE.Mesh | undefined;
+    const glow = tip?.material as THREE.MeshStandardNodeMaterial | undefined;
+    if (glow) glow.emissiveIntensity = aim.active ? 6 : 1.5;
+  }
+  const [wx, , wz] = effectiveWind;
+  const speed = Math.hypot(wx, wz);
+  fan.visible = !viewActive && speed > 0.02 && !dressed;
+  if (fan.visible) {
+    const { min, size } = bounds;
+    const ux = wx / speed, uz = wz / speed;
+    const centerX = min.x + size.x / 2, centerZ = min.z + size.z / 2;
+    const reach = Math.abs(ux) * size.x / 2 + Math.abs(uz) * size.z / 2 + h * 0.18;
+    const scale = h * 0.55;
+    fan.position.set(centerX - ux * reach, min.y, centerZ - uz * reach);
+    fan.scale.setScalar(scale);
+    fan.lookAt(centerX, min.y, centerZ);
+    const rotor = fan.getObjectByName('core/fan-rotor');
+    if (rotor) rotor.rotation.z += dt * Math.min(40, 4 + speed * 12);
+  }
 }

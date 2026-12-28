@@ -2,11 +2,13 @@ import type { CameraPose } from '../../core/FlameCore.ts';
 import { createSceneDocument, parseSceneDocument, serializeSceneDocument, validateSceneDocument, type SceneDocument } from '../../core/persistence/index.ts';
 import { decorPositionId, positionableDecor } from '../../core/persistence/scenePositions.ts';
 import type { PresetId } from '../../core/presets.ts';
+import type { AmbienceId } from '../../core/render/ambience.ts';
 import { GRID_TIERS, type GridTier } from '../../core/sim/gridSpec.ts';
-import type { Vec3 } from '../../core/sim/emitters.ts';
+import { createBrush, type FlameBrush, type Vec3 } from '../../core/sim/emitters.ts';
 import type { WindGust } from '../../core/sim/windGust.ts';
+import type { HdTextureSlot } from './hdTextures.ts';
 
-export type StudioSceneId = 'piece' | 'bougie';
+export type StudioSceneId = 'piece' | 'bougie' | 'arbre' | 'ruine';
 export interface StudioScene {
   readonly id: StudioSceneId;
   readonly label: string;
@@ -18,6 +20,13 @@ export interface StudioScene {
   readonly camera: CameraPose;
   /** Air of the room, set when the scene opens; the wind controls show it and change it. */
   readonly draught?: WindGust;
+  /** C239: HD showcase scene (.glb + lazy Basis Universal .ktx2 textures in Détaillé/Ultra). */
+  readonly hd?: boolean;
+  readonly ambience?: AmbienceId;
+  readonly decorLight?: number;
+  readonly shadowOriginY?: number;
+  readonly hdSlots?: readonly HdTextureSlot[];
+  readonly brushes?: readonly FlameBrush[];
 }
 
 // Served under the build base (relative builds, artifact hosting); '/' in the dev server and in Node tests.
@@ -34,6 +43,29 @@ export const STUDIO_SCENES: readonly StudioScene[] = [
     camera: { position: [0.21, 0.14, 0.3], target: [0, 0.055, 0], fov: 38 },
     // C208: a breath now and then, or the shadows would stand still.
     draught: { frequency: 24, peak: [0.36, 0, 0.12], spread: 30, variation: 70, durationVariation: 50, gapVariation: 60 } },
+  { id: 'arbre', label: 'Arbre en feu', description: 'Chêne feuillu HD (.glb + .ktx2) : les flammes lèchent à travers les feuilles découpées.',
+    asset: withBase('/scene-library/arbre-hd.glb'), preset: 'brasier', hd: true, ambience: 'clairiere',
+    decorLight: 16.5, shadowOriginY: 0.95, hdSlots: ['bark', 'oakLeaf'],
+    scale: [1, 1, 1], position: [0, 0, 0],
+    camera: { position: [3.6, 1.72, 4.4], target: [0, 1.5, 0], fov: 44 },
+    brushes: [
+      createBrush('arbre-base-a', { kind: 'fuel', shape: 'sphere', a: [0.22, 0.28, 0.10], radius: 0.19, softness: 0.08, fuelRate: 5.5, heat: 0.88, flicker: 0.72 }),
+      createBrush('arbre-base-b', { kind: 'fuel', shape: 'sphere', a: [-0.20, 0.30, -0.12], radius: 0.18, softness: 0.08, fuelRate: 4.8, heat: 0.85, flicker: 0.74 }),
+      createBrush('arbre-fourche', { kind: 'fuel', shape: 'capsule', a: [0.02, 0.98, 0.04], b: [0.04, 1.46, -0.02], radius: 0.17, softness: 0.07, fuelRate: 6.8, heat: 0.92, flicker: 0.8 }),
+      createBrush('arbre-branche-a', { kind: 'fuel', shape: 'sphere', a: [0.46, 1.76, 0.20], radius: 0.16, softness: 0.07, fuelRate: 4.6, heat: 0.86, flicker: 0.78 }),
+      createBrush('arbre-branche-b', { kind: 'fuel', shape: 'sphere', a: [-0.40, 1.68, -0.20], radius: 0.16, softness: 0.07, fuelRate: 4.4, heat: 0.84, flicker: 0.78 }),
+    ] },
+  { id: 'ruine', label: 'Grange en feu', description: 'Grange en pierre et charpente HD (.glb + .ktx2) : flammes par la porte, les fenêtres et le toit.',
+    asset: withBase('/scene-library/ruine-hd.glb'), preset: 'brasier', hd: true, ambience: 'clairiere',
+    decorLight: 12, shadowOriginY: 0.62, hdSlots: ['stone', 'timber'],
+    scale: [1, 1, 1], position: [0, 0, 0],
+    camera: { position: [2.95, 1.52, 3.65], target: [0.04, 0.96, 0], fov: 44 },
+    brushes: [
+      createBrush('ruine-coeur', { kind: 'fuel', shape: 'box', a: [-0.04, 0.30, -0.08], b: [0.36, 0.12, 0.26], radius: 0.07, softness: 0.07, fuelRate: 5.8, heat: 0.90, flicker: 0.75 }),
+      createBrush('ruine-porte', { kind: 'fuel', shape: 'capsule', a: [0.0, 0.24, 0.50], b: [0.0, 0.58, 0.62], radius: 0.13, softness: 0.06, fuelRate: 4.6, heat: 0.88, flicker: 0.76, direction: [0, 0.72, 0.68], speed: 1.4, velocityResponse: 6 }),
+      createBrush('ruine-fenetre', { kind: 'fuel', shape: 'sphere', a: [0.55, 0.68, 0.56], radius: 0.11, softness: 0.06, fuelRate: 3.8, heat: 0.86, flicker: 0.78, direction: [0.12, 0.78, 0.58], speed: 1.3, velocityResponse: 6 }),
+      createBrush('ruine-toit', { kind: 'fuel', shape: 'capsule', a: [0.06, 1.12, 0.0], b: [0.32, 1.30, 0.02], radius: 0.17, softness: 0.08, fuelRate: 5.4, heat: 0.90, flicker: 0.78 }),
+    ] },
 ];
 
 export function getStudioScene(id: string | null): StudioScene | null {

@@ -56,7 +56,7 @@ export function PresetBar({ selected, logs = false, tier, disabled, onSelect }: 
           }}
           href={urlWithFire(studioSceneUrl(location.href, entry, entry.preset, tier), null)} title={entry.description}>
           <span className={`recipe-art recipe-art--${entry.preset}`} aria-hidden="true" />
-          <span className="preset-name">{entry.label}</span>
+          <span className="preset-name">{entry.label}{entry.hd ? <span className="scene-badge">HD</span> : null}</span>
         </a>)}
       </nav> : <nav className="preset-bar" aria-label="Choisir une recette">
         {PRESETS.map((preset) => <button key={preset.id} type="button" className="preset" aria-pressed={!scene && selected === preset.id}

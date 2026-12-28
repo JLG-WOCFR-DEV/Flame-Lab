@@ -79,6 +79,43 @@ function smoothNormals(geometry: THREE.BufferGeometry, facets: number): THREE.Bu
 
 export interface CoalPlace { readonly x: number; readonly y: number; readonly z: number; readonly size: number; readonly seed: number }
 
+export interface HearthStonePlace {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly rx: number;
+  readonly ry: number;
+  readonly rz: number;
+  readonly rotX: number;
+  readonly rotY: number;
+  readonly rotZ: number;
+  readonly index: number;
+}
+
+/** Deterministic ring of field stones around the hearth, shared by EmberBed and polar shadows (C240). */
+export function hearthStonePlaces(center: readonly [number, number]): HearthStonePlace[] {
+  return Array.from({ length: BED_LOOK.stones }, (_, i) => {
+    const h = (n: number) => hash(i * 17 + n);
+    const angle = (i + 0.35 * (h(1) - 0.5)) / BED_LOOK.stones * 2 * Math.PI;
+    const r = BED_LOOK.ring * (0.97 + 0.08 * h(2));
+    const wide = 0.105 + 0.035 * h(3);
+    const tall = 0.052 + 0.026 * h(4);
+    const deep = 0.07 + 0.022 * h(5);
+    return {
+      x: center[0] + Math.cos(angle) * r,
+      y: tall * 0.5,
+      z: center[1] + Math.sin(angle) * r,
+      rx: wide,
+      ry: tall,
+      rz: deep,
+      rotX: (h(6) - 0.5) * 0.25,
+      rotY: Math.PI / 2 - angle + (h(7) - 0.5) * 0.5,
+      rotZ: (h(8) - 0.5) * 0.3,
+      index: i,
+    };
+  });
+}
+
 /** Height of the ash at (x, z) from the centre: a mound that thins out to the floor. */
 export function ashHeight(x: number, z: number): number {
   const r = Math.hypot(x, z) / BED_LOOK.reach;
@@ -149,16 +186,15 @@ export class EmberBed {
 
     // Stones: a ring with gaps, each its own turn and size.
     const stone = this.stoneMaterial(noise, heatAt, center);
+    const stonePlaces = hearthStonePlaces(center);
     for (let shape = 0; shape < 3; shape += 1) {
       const geometry = roughGeometry(11, 31 + shape * 7, 0.3, 0.022, 8);
-      const mine = Array.from({ length: BED_LOOK.stones }, (_, i) => i).filter((i) => i % 3 === shape);
+      const mine = stonePlaces.filter((place) => place.index % 3 === shape);
       const mesh = new THREE.InstancedMesh(geometry, stone, mine.length);
-      mine.forEach((i, k) => {
-        const h = (n: number) => hash(i * 17 + n), angle = (i + 0.35 * (h(1) - 0.5)) / BED_LOOK.stones * 2 * Math.PI;
-        const r = BED_LOOK.ring * (0.97 + 0.08 * h(2)), wide = 0.105 + 0.035 * h(3), tall = 0.052 + 0.026 * h(4), deep = 0.07 + 0.022 * h(5);
-        pose.position.set(center[0] + Math.cos(angle) * r, tall * 0.5, center[1] + Math.sin(angle) * r);
-        pose.rotation.set((h(6) - 0.5) * 0.25, Math.PI / 2 - angle + (h(7) - 0.5) * 0.5, (h(8) - 0.5) * 0.3);
-        pose.scale.set(wide, tall, deep);
+      mine.forEach((place, k) => {
+        pose.position.set(place.x, place.y, place.z);
+        pose.rotation.set(place.rotX, place.rotY, place.rotZ);
+        pose.scale.set(place.rx, place.ry, place.rz);
         pose.updateMatrix();
         mesh.setMatrixAt(k, pose.matrix);
       });

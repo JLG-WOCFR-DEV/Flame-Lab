@@ -175,3 +175,37 @@ Le transcodeur Runtime `public/basis/basis_transcoder.js` et
 [BinomialLLC/basis_universal](https://github.com/BinomialLLC/basis_universal),
 distribué sous licence **Apache-2.0**. Il n’est chargé à la demande que dans les
 scènes vitrines HD en profil `Détaillé` ou `Ultra`.
+
+## Portages algorithmiques TSL (`vercel-labs/vgpu`) — C240
+
+`src/core/render/polarShadows.ts` (carte d’ombres radiales polaires 2D
+précalculée sur CPU) et `src/core/render/windBend.ts` (flexion de végétation
+préservant la longueur et frémissement de feuillage, GPU Gems 3 ch. 16) sont des
+portages indépendants en TypeScript / TSL pur des algorithmes publiés dans
+[vercel-labs/vgpu](https://github.com/vercel-labs/vgpu) (`campfire.wgsl` et
+`length-preserving-wind-bend.wgsl`), sous licence **MIT**. Aucune dépendance
+`vgpu` n’est ajoutée au projet.
+
+```text
+MIT License
+
+Copyright (c) 2025 Vercel, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```

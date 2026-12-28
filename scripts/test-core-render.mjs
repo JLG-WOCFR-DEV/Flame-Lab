@@ -23,8 +23,13 @@ import { Ambience, AMBIENCES, Weather } from '../src/core/render/ambience.ts';
 import { QUARRY, blockPlaces, plainHeight, quarryGeometry } from '../src/core/render/openGrounds.ts';
 import {
   birchGeometry, bladePlaces, broadleafGeometry, CLEARING, clearingForestLayout,
-  fallenLogGeometry, fernGeometry, firGeometry, groundHeight, MOON_AZIMUTH, stumpGeometry, treePlaces, trunkGeometry,
+  fallenLogGeometry, fernGeometry, firGeometry, groundHeight, MOON_AZIMUTH, needlePlaces, stumpGeometry, treePlaces, trunkGeometry,
 } from '../src/core/render/nightClearing.ts';
+import {
+  POLAR_SHADOW, buildPolarShadowData, polarShadowPoint, polarShadowUv, seenPastOccluder, stoneContactAo,
+} from '../src/core/render/polarShadows.ts';
+import { windBendMain, windDetailFlutter, windSmoothCurve, windTriangleWave } from '../src/core/render/windBend.ts';
+import { hearthStonePlaces } from '../src/core/render/emberBed.ts';
 import { DETAIL_FLOW_MAX_SPEED, DETAIL_FLOW_PERIOD, blendFlowDetail, flowDetailWithFineOctave, clampFlowVelocity, detailFlowCoordinate, detailFlowOffset, detailFlowPhases } from '../src/core/render/detailFlow.ts';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
   blackbodyLutCoordinate, combineDetailOctaves, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint,
@@ -2565,4 +2570,76 @@ test('C239: fireShadowOrigin overrideY and showcaseLook slot/heat helpers', () =
   assert.equal(showcaseSlotForMesh('Unknown'), null);
   assert.ok(showcaseHeatProfile('oakLeaf').translucency > 0 && showcaseHeatProfile('oakLeaf').ember > 1);
   assert.ok(showcaseHeatProfile('bark').ember > showcaseHeatProfile('stone').ember);
+});
+
+test('C240: polar shadows, length-preserving wind bend, needles and hearth stone layout', () => {
+  // Polar UV <-> point round-trip across angles including seam around ±π.
+  for (const [dx, dz] of [[0.5, 0], [-0.5, 0.001], [-0.5, -0.001], [0.8, 1.4], [-2.1, -0.9], [0, -3.5]]) {
+    const [u, v] = polarShadowUv(dx, dz, 0.23, 6.5);
+    assert.ok(u >= 0 && u < 1 && v >= 0 && v <= 1, `uv bounds ${u},${v}`);
+    const [rx, rz] = polarShadowPoint(u, v, 0.23, 6.5);
+    assert.ok(Math.hypot(rx - dx, rz - dz) < 1e-6, `round-trip ${dx},${dz} -> ${rx},${rz}`);
+  }
+  const occ = { x: 0.9, y: 0.08, z: 0, rx: 0.14, ry: 0.1, rz: 0.18, yaw: 0.2 };
+  // Point between fire and stone stays fully lit; point behind stone is shadowed and softens with distance.
+  const front = seenPastOccluder(0.45, 0, 0, 0, 0.28, 0, 0.12, occ);
+  const behindNear = seenPastOccluder(1.28, 0, 0, 0, 0.28, 0, 0.12, occ);
+  const behindFar = seenPastOccluder(2.8, 0, 0, 0, 0.28, 0, 0.12, occ);
+  assert.equal(front, 1, 'front of stone must not be shadowed');
+  assert.ok(behindNear < 0.35, `behind stone near=${behindNear}`);
+  assert.ok(behindFar > behindNear, `shadow must soften with distance: ${behindNear} -> ${behindFar}`);
+  assert.ok(stoneContactAo(occ.x + 0.16, occ.z, [occ]) < 0.95);
+  assert.equal(stoneContactAo(5, 5, [occ]), 1);
+
+  const bytes = buildPolarShadowData({
+    center: [0, 0], lampY: 0.28, lampRadius: 0.12, near: 0.24, far: 5.0, occluders: [occ], width: 128, height: 32,
+  });
+  assert.equal(bytes.length, 128 * 32 * 4);
+  const minVis = Math.floor(POLAR_SHADOW.minVisibility * 255);
+  let minSeen = 255;
+  for (let i = 0; i < bytes.length; i += 4) {
+    assert.ok(bytes[i] >= minVis, `minVisibility violated: ${bytes[i]} < ${minVis}`);
+    minSeen = Math.min(minSeen, bytes[i]);
+  }
+  assert.ok(minSeen < 160, `expected shadowed texels in polar map, minSeen=${minSeen}`);
+
+  // Length-preserving wind bend keeps roots pinned, preserves length exactly and returns identity on zero wind.
+  assert.deepEqual(windBendMain([0, 0, 0], [1, -0.5], 0.8), [0, 0, 0]);
+  assert.deepEqual(windBendMain([0.1, 0.5, -0.05], [0, 0], 0.8), [0.1, 0.5, -0.05]);
+  for (const p of [[0.02, 0.4, 0.01], [-0.08, 0.9, 0.12], [0, 1.4, 0]]) {
+    const bent = windBendMain(p, [0.45, -0.22], 0.65);
+    assert.ok(Math.abs(Math.hypot(...bent) - Math.hypot(...p)) < 1e-6, `length changed: ${p} -> ${bent}`);
+    assert.ok(bent[0] > p[0] && bent[2] < p[2]);
+  }
+  assert.ok(windTriangleWave(0.5) === 1 && windSmoothCurve(0.5) === 0.5);
+  const fl = windDetailFlutter([0, 1, 0], 1.23, [0.4, 0.9], [0.02, 0.01]);
+  assert.ok(fl.every(Number.isFinite) && Math.hypot(...fl) <= 0.031);
+
+  // Hearth stones & needles are deterministic and valid.
+  const stones = hearthStonePlaces([0.05, -0.02]);
+  assert.equal(stones.length, 14);
+  assert.deepEqual(stones, hearthStonePlaces([0.05, -0.02]));
+  assert.ok(stones.every((s) => s.rx > 0 && s.ry > 0 && s.rz > 0 && Number.isFinite(s.rotY)));
+  const needles = needlePlaces();
+  assert.equal(needles.length, CLEARING.needles);
+  assert.ok(needles.every((n) => Math.hypot(n.x, n.z) >= 0.29 - 1e-9 && n.len > 0 && Number.isFinite(n.pitch)));
+
+  // Ambience accepts hearthStones + setShadowMapActive and disposes polar map + needles cleanly.
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b0b0e);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 8), new THREE.MeshStandardNodeMaterial());
+  const weather = new Weather();
+  const ambience = new Ambience(scene, floor, weather);
+  ambience.apply('clairiere', 1.8, {
+    hearthCenter: [0, 0],
+    hearthStones: stones.map(({ x, y, z, rx, ry, rz, rotY }) => ({ x, y, z, rx, ry, rz, yaw: rotY })),
+  });
+  ambience.setShadowMapActive(true);
+  ambience.setShadowMapActive(false);
+  assert.ok(ambience.group.getObjectByName('core/clearing-needles'), 'clearing needles mesh');
+  const owned = new Set(); let released = 0;
+  ambience.group.traverse((o) => { if (o.geometry) { owned.add(o.geometry); owned.add(o.material); } });
+  for (const item of owned) item.addEventListener('dispose', () => { released += 1; });
+  ambience.apply('studio', 1.8);
+  assert.equal(released, owned.size);
+  ambience.dispose(); weather.dispose();
 });

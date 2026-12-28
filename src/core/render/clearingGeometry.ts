@@ -11,12 +11,13 @@ export const CLEARING = {
   earth: 0.62,
   meadow: 6.5,
   blades: 30000,
+  needles: 32000,
   trunks: 12,
   birches: 7,
   firs: 48,
   broadleaves: 10,
   stones: 24,
-  ferns: 48,
+  ferns: 108,
   stumps: 3,
   /** Nearest tree: beyond the usual camera distance (at most 2.2 h). */
   trees: 3.5,
@@ -55,6 +56,34 @@ export function groundHeight(x: number, z: number): number {
 }
 
 export interface Blade { readonly x: number; readonly z: number; readonly tall: number; readonly seed: number }
+export interface NeedlePlace {
+  readonly x: number;
+  readonly z: number;
+  readonly len: number;
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly seed: number;
+}
+
+/** Deterministic fallen pine needles & fine twigs ringing the hearth stones outward (C240). */
+export function needlePlaces(count: number = CLEARING.needles, innerRadius = 0.29): NeedlePlace[] {
+  const outerRadius = 3.9;
+  const span = Math.max(outerRadius - innerRadius, 1e-4);
+  return Array.from({ length: count }, (_, i) => {
+    const share = (i + hash(i * 0.73 + 17)) / count;
+    const r = innerRadius + span * share ** 1.35;
+    const angle = i * 2.3999632 + (hash(i + 511) - 0.5) * 0.35;
+    const s = hash(i + 2027);
+    return {
+      x: Math.cos(angle) * r,
+      z: Math.sin(angle) * r,
+      len: 0.022 + 0.03 * hash(i + 997),
+      yaw: hash(i + 1543) * 2 * Math.PI,
+      pitch: -0.14 + 0.38 * hash(i + 3011),
+      seed: s,
+    };
+  });
+}
 
 /** Blades of grass: none on the bare earth, thinner in the distance, in tufts. */
 export function bladePlaces(count: number = CLEARING.blades): Blade[] {
@@ -260,24 +289,31 @@ export function clearingForestLayout(): ClearingForestLayout {
     ...birches.slice(0, 3).map((b) => ({ x: b.x, z: b.z })),
   ];
   for (let i = 0; i < CLEARING.ferns; i += 1) {
-    const useAnchor = i < 34;
+    const useAnchor = i < 62;
     let x = 0;
     let z = 0;
     if (useAnchor) {
       const anchor = anchors[i % anchors.length];
       const a = hash(i * 4.3 + 211) * 2 * Math.PI;
-      const dist = 0.16 + 0.48 * hash(i * 2.9 + 307);
+      const dist = 0.16 + 0.52 * hash(i * 2.9 + 307);
       x = anchor.x + Math.cos(a) * dist;
       z = anchor.z + Math.sin(a) * dist;
+    } else if (i < 88) {
+      // Frame the left and right flanks behind the hearth outside the flat circle.
+      const side = i % 2 === 0 ? -1 : 1;
+      const a = Math.PI * 0.5 + side * (0.45 + 0.85 * hash(i * 1.7 + 911));
+      const r = 1.48 + 2.0 * hash(i * 2.3 + 733);
+      x = Math.cos(a) * r;
+      z = Math.sin(a) * r;
     } else {
       const a = (i / CLEARING.ferns) * 2 * Math.PI + hash(i + 401) * 0.8;
-      const r = 1.9 + 3.7 * hash(i * 2.1 + 503);
+      const r = 1.8 + 3.8 * hash(i * 2.1 + 503);
       x = Math.cos(a) * r;
       z = Math.sin(a) * r;
     }
     const r = Math.hypot(x, z);
-    if (r < 1.65) {
-      const k = 1.65 / Math.max(r, 1e-4);
+    if (r < 1.36) {
+      const k = 1.36 / Math.max(r, 1e-4);
       x *= k;
       z *= k;
     }

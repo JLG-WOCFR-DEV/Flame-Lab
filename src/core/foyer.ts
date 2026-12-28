@@ -135,6 +135,8 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     decorLight: 65,
     heatHaze: 3.4,
     render: { ...base.render, pyroGlow: 0.85, sootExtinction: 12 },
+    // C240: livelier velocity-streaked sparks on ?foyer=buches only (C37 Bois untouched).
+    embers: { ...base.embers, rate: 135, radius: 0.0031, intensity: 68, shutter: 1 / 42, kick: 1.15, heatMin: 1550, heatMax: 2150 },
     flameSheets: { body: 0, strength: 13, width: 0.11, soot: 0.22, fuel: 1.8, contrast: 1.3, pivot: 1.0, blue: 0.5 },
     ambience: 'clairiere',
     ...(preheated ? { preheat: FOYER_PREHEAT } : {}),

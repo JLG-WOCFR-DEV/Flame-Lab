@@ -33,8 +33,7 @@ Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 
 | Scène | À regarder ou à écouter | Lots |
 |---|---|---|
-| **Bûches** | Mode cheminée, sève, bois accéléré ; allumette ; eau et vapeur ; flammes sans trame | [C219](journal/C219.md), [C177](journal/C177.md), [C213](journal/C213.md), [C211](journal/C211.md) |
-| **Scènes vitrines HD** | Arbre en feu (feuilles découpées) et Grange en feu (`.glb` + `.ktx2` chargés à la demande en Détaillé/Ultra) | [C239](journal/C239.md) |
+| **Bûches** | Mode cheminée, sève, bois accéléré ; allumette ; eau et vapeur ; flammes sans trame ; clairière façon Campfire (ombres polaires 2D, aiguilles, vent sans étirement, étincelles) | [C240](journal/C240.md), [C219](journal/C219.md), [C177](journal/C177.md), [C213](journal/C213.md), [C211](journal/C211.md) |
 | **Tornade, Explosion** | La plaine et la carrière, retouchées ; le son | [C219](journal/C219.md), [C217](journal/C217.md), [C212](journal/C212.md) |
 | **Basique** | Langues de feu, bûches, bougie, cabane | [C218](journal/C218.md) |
 | **Bougie** | La fonte et sa durée | [C207](journal/C207.md), [C202](journal/C202.md) |
@@ -42,7 +41,7 @@ Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 | **Clip** | Exporter → Clip : le viseur, le format, le son | [C232a](journal/C232a.md) |
 | **Le reste** | Guide de première visite, Torche, bande-annonce | [C206](journal/C206.md), [C188](journal/C188.md), [C204](journal/C204.md) |
 
-C214, C215, C216 (25 décembre), C220, C221 (26 décembre) et C218b sur Mac M4 (28 décembre) sont acceptés. Seuls C177, C217, C218, C219 et C239 comptent dans la règle 3 : les lots
+C214, C215, C216 (25 décembre), C220, C221 (26 décembre), C218b sur Mac M4 (28 décembre) et C239 (29 décembre) sont acceptés. Seuls C177, C217, C218, C219 et C240 comptent dans la règle 3 : les lots
 plus anciens attendent encore un avis, mais ne bloquent plus rien.
 
 <a id="v08"></a>
@@ -55,8 +54,9 @@ Dans l'ordre.
 | **C220 · La clairière** | Fait ([C220](journal/C220.md)) : arbres variés, bouleaux, sapins retombants, fougères, tronc couché, sol et pierres moussues, brume et lune, lumière chaud → froid | Accepté (26 décembre) |
 | **C221 · Une flamme plus libre** | Fait ([C221](journal/C221.md)) : grandes langues libres, volutes charnues, calmes et reprises, fumée pyroclastique dense illuminée de l'intérieur et braises ravivées (Bûches, Feu de bois, Brasier) | Accepté (26 décembre) |
 | **C218b · Ultra** | Fait sur Mac M4 ([C218b](journal/C218b.md)) : grille XL fidèle à M, fumée pyroclastique C189, ombres portées dynamiques du feu (shadow map cube) et air qui tremble ; passage RTX 4080 à lancer | Accepté sur Mac M4 (28 décembre ; passe RTX 4080 en attente) |
-| **C239 · Scènes vitrines HD** | Fait ([C239](journal/C239.md)) : Arbre en feu et Grange en feu en `.glb` + `.ktx2` chargés à la demande en Détaillé/Ultra, ouverture du studio inchangée | À juger sur les planches et vidéos 12 s |
-| **C222 · Basique, suite** | Flammes cachées par ce qui est devant, bois qui se consume simplement, décor léger en plusieurs plans | Il donne envie de jouer sur une vraie petite machine |
+| **C239 · Scènes vitrines HD** | Fait ([C239](journal/C239.md)) : Arbre en feu et Grange en feu en `.glb` + `.ktx2` chargés à la demande en Détaillé/Ultra, ouverture du studio inchangée | Accepté (29 décembre ; passe RTX 4080 en attente) |
+| **C240 · Clairière façon Campfire** | Fait ([C240](journal/C240.md)) : portages TSL pur MIT (`vgpu.sh/registry` : ombres radiales polaires 2D, 32 000 aiguilles de pin, micro-relief, vent sans étirement, brume bleue resserrée, lune/bouleaux adoucis, étincelles étirées sur `?foyer=buches`) | À juger sur avant/après et vidéo 12 s |
+| **C222 · Basique, suite** | Flammes cachées par ce qui est devant, bois qui se consume simplement, décor léger en plusieurs plans (piste MIT `edge-adaptive-upscale` pour petites machines) | Il donne envie de jouer sur une vraie petite machine |
 | **C223 · Accueil et catalogue** | Voir [ci-dessous](#accueil) | Un visiteur trouve quoi faire sans aide |
 | **C224 · De vraies machines** | Un vrai téléphone, Safari, Windows avec la RTX 4080, un ordinateur modeste | Chaque machine a son essai écrit, défauts compris |
 
@@ -89,12 +89,12 @@ moins) et Ultra en 4K (30). Détaillé et Ultra se jugent en 1440p.
 |---|---|---|
 | **C237 · Charnière**, en premier | Rien de neuf à l'écran, sauf une scène enregistrée qui retrouve son décor, sa météo et son foyer | Document de scène v3 avec migration sûre depuis la v2 ; allumage, bûches et lumière sortis de `FlameCore.ts` ; un lanceur unique pour les bancs |
 | **C225 · Petits combustibles** | Le papier d'abord : il existe déjà, caché derrière `?papier=on`. Puis la pomme de pin | Deux matières, pas six |
-| **C198 · Une bûche s'affaisse** | Entière, puis creusée et tombée dans les braises | Deux états d'abord, un seul calcul d'obstacle à la rupture, comme pour la Cabane |
+| **C198 · Une bûche s'affaisse** | Entière, puis creusée et tombée dans les braises | Deux états d'abord, un seul calcul d'obstacle à la rupture, comme pour la Cabane (pistes MIT `fire-spread` et `breakable-rods` de `vgpu.sh/registry` pour propager sur maillage / casser des tiges) |
 | **C174 · Déplacer une bûche** | La prendre et la reposer | Après C198 |
-| **C226 · L'eau laisse des traces** | Bois et sol mouillés, ruissellement, reprise plus lente | |
-| **C227 · La météo agit** | Pluie sur le foyer, vent dans les herbes et les branches, brouillard éclairé | |
+| **C226 · L'eau laisse des traces** | Bois et sol mouillés, ruissellement, reprise plus lente | Piste MIT `wetting-history` (double marque film/tache + packing `rgba16float`) |
+| **C227 · La météo agit** | Pluie sur le foyer, vent dans les herbes et les branches, brouillard éclairé | Pistes MIT `froxel-volumetric-fog` et `length-preserving-wind-bend` (déjà porté dans C240) |
 | **C228 · Le son a un lieu** | Craquements situés, écho propre à la forêt et à la carrière, nuit discrète, vrais silences | |
-| **C229 · Rester et s'approcher** | Mode cheminée longue durée avec minuterie ; vue macro sur une fissure, une goutte de cire, une braise | |
+| **C229 · Rester et s'approcher** | Mode cheminée longue durée avec minuterie ; vue macro sur une fissure, une goutte de cire, une braise | Piste MIT `volume-loop` (`ashfall`) pour mode cheminée très basse conso |
 | **C238 · Trois petits défis** | Allumer sous la pluie, tenir trois minutes avec deux bûches, souffler la bougie | Sans nouveau moteur |
 
 Un seul lieu nouveau à cette étape : **chalet** ou **forge**, au choix de l'utilisateur.

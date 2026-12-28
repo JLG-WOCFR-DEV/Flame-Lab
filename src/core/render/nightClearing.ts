@@ -16,6 +16,8 @@ import {
   normalWorldGeometry, normalize, positionGeometry, positionLocal, positionWorld, sin, smoothstep, transformNormalToView, uv, varying, vec2, vec3,
 } from 'three/tsl';
 import { roughGeometry } from './emberBed.ts';
+import { createPolarShadowTexture, samplePolarShadowNode, type PolarShadowOccluder } from './polarShadows.ts';
+import { windBendMainNode, windDetailFlutterNode } from './windBend.ts';
 import {
   CLEARING,
   MOON_AZIMUTH,
@@ -29,6 +31,7 @@ import {
   firGeometry,
   groundHeight,
   hash,
+  needlePlaces,
   ringGround,
   smooth,
   stumpGeometry,
@@ -38,6 +41,7 @@ import {
   type ClearingForestLayout,
   type FallenLogPlace,
   type FernPlace,
+  type NeedlePlace,
   type StonePlace,
   type TreePlace,
 } from './clearingGeometry.ts';
@@ -55,6 +59,7 @@ export {
   firGeometry,
   groundHeight,
   hash,
+  needlePlaces,
   ringGround,
   smooth,
   stumpGeometry,
@@ -64,6 +69,7 @@ export {
   type ClearingForestLayout,
   type FallenLogPlace,
   type FernPlace,
+  type NeedlePlace,
   type StonePlace,
   type TreePlace,
 };
@@ -77,9 +83,14 @@ export interface ClearingInputs {
   readonly slant: Node;
   /** Shadow of the smoke on the ground, as on the studio floor; null when there is none. */
   readonly shadow: Node | null;
+  /** Optional hearth centre & ring stone occluders for baked 2D polar shadows (C240). */
+  readonly hearthCenter?: readonly [number, number];
+  readonly hearthStones?: readonly PolarShadowOccluder[];
+  /** Optional uniform modulating polar shadows (reduced when cube shadow map is active). */
+  readonly polarShadowStrength?: Node;
 }
 
-const NIGHT = { zenith: [0.0014, 0.0026, 0.0072], horizon: [0.0068, 0.0112, 0.022] } as const;
+const NIGHT = { zenith: [0.0014, 0.0028, 0.0082], horizon: [0.008, 0.014, 0.029] } as const;
 /** Colour of the far haze (linear), shared by the fog, the sky and the background. */
 export const NIGHT_HAZE = new THREE.Color(...NIGHT.horizon);
 
@@ -123,31 +134,118 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
   moonLight.position.set(MOON_DIR[0] * h * 24, MOON_DIR[1] * h * 24, MOON_DIR[2] * h * 24);
   add(moonLight, 'moonlight');
 
+  // --- Layout + baked 2D polar shadow map (C240, 0 compute passes per frame) ---
+  const layout = clearingForestLayout();
+  const polarCenter: readonly [number, number] = inputs.hearthCenter ?? [0, 0];
+  const polarNear = 0.23 * h;
+  const polarFar = 6.5 * h;
+  const polarOccluders: PolarShadowOccluder[] = [
+    ...(inputs.hearthStones ?? []),
+    ...layout.stones
+      .filter((s) => Math.hypot(s.x, s.z) < 4.5)
+      .map((s) => ({
+        x: s.x * h,
+        y: (groundHeight(s.x, s.z) + s.size * 0.14) * h,
+        z: s.z * h,
+        rx: s.size * 1.28 * h,
+        ry: s.size * 0.72 * h,
+        rz: s.size * s.scale * h,
+        yaw: s.turn,
+      })),
+    ...layout.trunks
+      .filter((t) => Math.hypot(t.x, t.z) < 5.2)
+      .map((t) => ({
+        x: t.x * h,
+        y: (groundHeight(t.x, t.z) + 1.5 * t.scale) * h,
+        z: t.z * h,
+        rx: 0.22 * h * t.scale,
+        ry: 3.0 * h * t.scale,
+        rz: 0.22 * h * t.scale,
+      })),
+  ];
+  const polarTex = own(createPolarShadowTexture({
+    center: polarCenter,
+    lampY: 0.15 * h,
+    lampRadius: 0.11 * h,
+    near: polarNear,
+    far: polarFar,
+    occluders: polarOccluders,
+    heightAt: (wx, wz) => groundHeight(wx / h, wz / h) * h,
+  }));
+  const polarStrength = inputs.polarShadowStrength ?? float(1);
+  const polarShadow = samplePolarShadowNode(polarTex, positionWorld, polarCenter, polarNear, polarFar, polarStrength) as Node;
+  const groundShade = (inputs.shadow ? polarShadow.mul(inputs.shadow) : polarShadow) as Node;
+
   // --- Ground: ash ring, damp earth, pine needles, dead leaves and moss ---
   const ground = own(ringGround(h, groundHeight));
   const soil = own(new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 }));
   const broad = noise(place.mul(1.45)).toVar() as Node;
-  const med = relief(place.mul(13)).toVar() as Node;
-  const fine = relief(place.mul(58)).toVar() as Node;
+  const med = relief(place.mul(16)).toVar() as Node;
+  const fine = relief(place.mul(68)).toVar() as Node;
   const r = length(place).toVar() as Node;
-  const ashEdge = smoothstep(0.76, 0.44, r.add(broad.mul(0.08)).add(med.x.mul(0.04)));
-  const grown = smoothstep(CLEARING.earth * 0.88, CLEARING.earth * 2.05, r.add(broad.mul(0.36)).add(med.x.mul(0.1)));
+  const ashEdge = smoothstep(0.62, 0.34, r.add(broad.mul(0.06)).add(med.x.mul(0.03)));
+  const grown = smoothstep(0.36, 1.15, r.add(broad.mul(0.22)).add(med.x.mul(0.08)));
   const dampEarth = mix(vec3(0.026, 0.019, 0.014), vec3(0.056, 0.04, 0.027), med.x.mul(0.55).add(fine.x.mul(0.45)).add(0.5).clamp(0, 1));
   const ashed = mix(dampEarth, vec3(0.034, 0.031, 0.029), ashEdge.mul(0.55));
-  const needleLitter = mix(vec3(0.04, 0.026, 0.014), vec3(0.072, 0.046, 0.022), med.x.mul(0.5).add(fine.x.mul(0.5)).add(0.48).clamp(0, 1));
+  const needleLitter = mix(vec3(0.056, 0.035, 0.017), vec3(0.096, 0.059, 0.027), med.x.mul(0.5).add(fine.x.mul(0.5)).add(0.48).clamp(0, 1));
   const mossPatch = mix(vec3(0.018, 0.03, 0.012), vec3(0.044, 0.06, 0.022), broad.mul(0.5).add(fine.x.mul(0.4)).add(0.52).clamp(0, 1));
-  const litter = mix(needleLitter, mossPatch, smoothstep(-0.22, 0.36, broad.add(med.x.mul(0.32))));
-  const tint = mix(ashed, litter, grown).mul(fine.x.mul(0.28).add(0.92)).toVar() as Node;
-  const nearSoil = smoothstep(7.0, 1.5, r).toVar() as Node;
-  const soilN = normalize((normalWorldGeometry as Node).add(vec3(med.y, 0, med.z).mul(0.14).mul(nearSoil)).add(vec3(fine.y, 0, fine.z).mul(0.1).mul(nearSoil))).toVar() as Node;
-  soil.colorNode = inputs.shadow ? tint.mul(inputs.shadow) : tint;
+  const litter = mix(needleLitter, mossPatch, smoothstep(-0.18, 0.42, broad.add(med.x.mul(0.3))));
+  const tint = mix(ashed, litter, grown).mul(fine.x.mul(0.34).add(0.9)).toVar() as Node;
+  const nearSoil = smoothstep(6.0, 0.6, r).toVar() as Node;
+  const soilN = normalize((normalWorldGeometry as Node).add(vec3(med.y, 0, med.z).mul(0.22).mul(nearSoil)).add(vec3(fine.y, 0, fine.z).mul(0.16).mul(nearSoil))).toVar() as Node;
+  soil.colorNode = tint.mul(groundShade);
   soil.normalNode = transformNormalToView(soilN);
-  soil.roughnessNode = mix(float(0.86), float(0.99), fine.x.mul(0.5).add(0.5).clamp(0, 1));
+  soil.roughnessNode = mix(float(0.8), float(0.98), fine.x.mul(0.5).add(0.5).clamp(0, 1));
   soil.emissiveNode = moonFill(tint, soilN, 0.06);
   const groundMesh = add(new THREE.Mesh(ground, soil), 'ground');
   groundMesh.receiveShadow = true;
 
-  // --- Grass: instanced bent blades swayed on the GPU ---
+  // --- Pine needles: 32 000 instanced ribbons catching grazing firelight (C240) ---
+  const needleGeo = own(new THREE.InstancedBufferGeometry());
+  needleGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+    -0.5, 0, -0.5,
+    0.5, 0, -0.5,
+    -0.42, 0.09, 0.5,
+    0.42, 0.09, 0.5,
+  ], 3));
+  needleGeo.setIndex([0, 1, 2, 2, 1, 3]);
+  const needleSpots = needlePlaces();
+  const needlePosArr = new Float32Array(needleSpots.length * 4);
+  const needleRotArr = new Float32Array(needleSpots.length * 4);
+  needleSpots.forEach((n, i) => {
+    needlePosArr.set([n.x * h, (groundHeight(n.x, n.z) + 0.0022) * h, n.z * h, n.len * h], i * 4);
+    needleRotArr.set([n.yaw, n.pitch, n.seed, 0.72 + 0.56 * hash(i + 4099)], i * 4);
+  });
+  needleGeo.setAttribute('needlePos', new THREE.InstancedBufferAttribute(needlePosArr, 4));
+  needleGeo.setAttribute('needleRot', new THREE.InstancedBufferAttribute(needleRotArr, 4));
+  needleGeo.instanceCount = needleSpots.length;
+  const needleMat = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.86, metalness: 0, side: THREE.DoubleSide }));
+  const nPos = attribute('needlePos', 'vec4') as unknown as Node;
+  const nRot = attribute('needleRot', 'vec4') as unknown as Node;
+  const ng = positionGeometry as Node;
+  const nc = cos(nRot.x);
+  const ns = sin(nRot.x);
+  const nWidth = ng.x.mul(h * 0.0024).mul(nRot.w);
+  const nAlong = ng.z.mul(nPos.w);
+  const nLift = ng.y.mul(nPos.w).add(ng.z.add(0.5).mul(nPos.w).mul(nRot.y));
+  needleMat.positionNode = vec3(
+    nPos.x.add(nWidth.mul(nc)).add(nAlong.mul(ns)),
+    nPos.y.add(nLift),
+    nPos.z.sub(nWidth.mul(ns)).add(nAlong.mul(nc)),
+  );
+  const nSeed = varying(nRot.z) as Node;
+  const nNormal = varying(normalize(vec3(ns.mul(0.2), 0.96, nc.mul(0.2))));
+  const nBase = mix(vec3(0.054, 0.031, 0.013), vec3(0.102, 0.058, 0.023), nSeed);
+  const nDark = mix(nBase, vec3(0.028, 0.018, 0.009), smoothstep(0.68, 0.95, nSeed));
+  needleMat.colorNode = nDark.mul(groundShade);
+  needleMat.normalNode = transformNormalToView(nNormal);
+  needleMat.roughnessNode = mix(float(0.78), float(0.94), nSeed);
+  needleMat.emissiveNode = moonFill(nDark, nNormal, 0.03);
+  const needleMesh = add(new THREE.Mesh(needleGeo, needleMat), 'needles');
+  needleMesh.frustumCulled = false;
+  needleMesh.receiveShadow = true;
+
+  // --- Grass: instanced bent blades with length-preserving wind bend (C240) ---
   const blade = own(new THREE.InstancedBufferGeometry());
   blade.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -0.75, 0.4, 0, 0.75, 0.4, 0, -0.42, 0.75, 0, 0.42, 0.75, 0, 0, 1, 0], 3));
   blade.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]);
@@ -165,22 +263,21 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
   const foot = attribute('foot', 'vec4') as unknown as Node;
   const look = attribute('look', 'vec2') as unknown as Node;
   const g = positionGeometry as Node;
-  const facing = vec2(cos(look.x), sin(look.x));
-  const bend = g.y.mul(g.y).mul(foot.w);
+  const facing: Node = vec2(cos(look.x), sin(look.x));
   const gust = sin(inputs.time.mul(1.3).add(foot.x.add(foot.z).mul(2.2 / h)).add(look.x)).mul(0.1).add(sin(inputs.time.mul(3.1).add(look.x.mul(3))).mul(0.035));
-  const lean = vec2(facing.y.negate(), facing.x).mul(look.y.mul(0.75).add(0.15)).add(vec2(gust, gust.mul(0.6))).add(inputs.slant.mul(0.9));
+  const windVec = vec2(facing.y.negate(), facing.x).mul(look.y.mul(0.75).add(0.15)).add(vec2(gust, gust.mul(0.6))).add(inputs.slant.mul(0.9));
   const wide = g.x.mul(h * 0.0027).mul(look.y.mul(0.6).add(0.7));
-  grass.positionNode = vec3(
-    foot.x.add(facing.x.mul(wide)).add(lean.x.mul(bend)),
-    foot.y.add(g.y.mul(foot.w)).sub(length(lean).mul(bend).mul(0.35)),
-    foot.z.add(facing.y.mul(wide)).add(lean.y.mul(bend)),
-  );
+  const rootLocal = vec3(facing.x.mul(wide), g.y.mul(foot.w), facing.y.mul(wide));
+  const bentBlade = windBendMainNode(rootLocal, windVec.mul(0.28), float(1.15 / h));
+  const flutterNormal = vec3(facing.y.negate(), 0.35, facing.x);
+  const flutterBlade = windDetailFlutterNode(flutterNormal, inputs.time, vec2(look.x, look.y.mul(2.3)), vec2(g.y.mul(0.008 * h), g.y.mul(0.004 * h)));
+  grass.positionNode = vec3(foot.x, foot.y, foot.z).add(bentBlade).add(flutterBlade);
   const inward = normalize(vec3(foot.x.negate(), 0, foot.z.negate()));
   grass.normalNode = transformNormalToView(varying(normalize(inward.mul(0.72).add(vec3(facing.x.mul(0.32), 0.78, facing.y.mul(0.32))))));
   const young = varying(look.y) as Node;
   const up = varying(g.y) as Node;
   const green = mix(vec3(0.045, 0.088, 0.024), vec3(0.095, 0.128, 0.034), young);
-  grass.colorNode = mix(green, vec3(0.22, 0.155, 0.055), young.pow(3.4)).mul(up.mul(0.92).add(0.06));
+  grass.colorNode = mix(green, vec3(0.22, 0.155, 0.055), young.pow(3.4)).mul(up.mul(0.92).add(0.06)).mul(polarShadow);
   grass.roughnessNode = mix(float(0.92), float(0.58), up);
   grass.emissiveNode = vec3(0.008, 0.016, 0.036).mul(smoothstep(1.35, 4.2, length(place))).mul(up.mul(up)).mul(0.55);
   const meadow = add(new THREE.Mesh(blade, grass), 'grass');
@@ -188,7 +285,6 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
   meadow.receiveShadow = true;
 
   // --- Layout helper ---
-  const layout = clearingForestLayout();
   const pose = new THREE.Object3D();
   const instances = <T>(
     geometry: THREE.BufferGeometry,
@@ -256,7 +352,7 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
   const knot = noise(p.mul(vec3(11, 15, 11)));
   const darkBand = smoothstep(0.38, 0.58, lenticel).mul(0.78).max(smoothstep(0.52, 0.7, knot));
   const collar = smoothstep(0.2, 0.03, (positionLocal as Node).y.add(paper.x.mul(0.045)));
-  const papery = mix(vec3(0.17, 0.165, 0.158), vec3(0.3, 0.29, 0.275), paper.x.mul(0.5).add(0.5).clamp(0, 1));
+  const papery = mix(vec3(0.11, 0.115, 0.125), vec3(0.20, 0.205, 0.215), paper.x.mul(0.5).add(0.5).clamp(0, 1));
   const birchCol = mix(mix(papery, vec3(0.038, 0.033, 0.029), darkBand), vec3(0.024, 0.02, 0.018), collar.mul(0.88)).toVar() as Node;
   const birchN = normalize((normalWorldGeometry as Node).add(vec3(paper.y.mul(0.14), paper.z.mul(0.28), paper.x.mul(0.14)))).toVar() as Node;
   birchBark.colorNode = birchCol;
@@ -283,21 +379,19 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
   foliage.normalNode = transformNormalToView(leafN);
   foliage.emissiveNode = moonFill(leafCol, leafN, 0.52);
 
-  // Ferns: gentle GPU wind sway pinned at root.
+  // Ferns: length-preserving GPU wind sway & flutter pinned at root (C240).
   const fernMat = own(new THREE.MeshStandardNodeMaterial({ roughness: 0.82, metalness: 0, side: THREE.DoubleSide }));
   const fLocal = positionLocal as Node;
   const fTip = smoothstep(0.0, 0.85, length(fLocal.xz).add(fLocal.y.mul(0.6)));
   const fPhase = (positionWorld as Node).x.mul(1.7).add((positionWorld as Node).z.mul(1.3));
-  const fSway = sin(inputs.time.mul(1.15).add(fPhase)).mul(0.065).add(sin(inputs.time.mul(2.4).add(fPhase.mul(1.8))).mul(0.022));
-  fernMat.positionNode = vec3(
-    fLocal.x.add(fTip.mul(fTip).mul(fSway.add(inputs.slant.x.mul(0.18)))),
-    fLocal.y,
-    fLocal.z.add(fTip.mul(fTip).mul(fSway.mul(0.6).add(inputs.slant.y.mul(0.18)))),
-  );
+  const fWind = vec2(inputs.slant.x.mul(0.22).add(0.05), inputs.slant.y.mul(0.22).add(0.03));
+  const fBent = windBendMainNode(fLocal, fWind, float(0.85));
+  const fFlutter = windDetailFlutterNode(vec3(0, 1, 0), inputs.time, vec2(fPhase, fPhase.mul(0.7)), vec2(fTip.mul(0.016), fTip.mul(0.009)));
+  fernMat.positionNode = fBent.add(fFlutter);
   const fVar = varying(fTip) as Node;
   const fernCol = mix(vec3(0.014, 0.03, 0.01), vec3(0.045, 0.07, 0.022), fVar.mul(0.75).add(0.2).clamp(0, 1)).toVar() as Node;
   const fernN = normalize((normalWorldGeometry as Node).add(vec3(0, 0.3, 0))).toVar() as Node;
-  fernMat.colorNode = fernCol;
+  fernMat.colorNode = fernCol.mul(mix(polarShadow, float(1), fVar.mul(0.5)));
   fernMat.normalNode = transformNormalToView(fernN);
   fernMat.emissiveNode = moonFill(fernCol, fernN, 0.18);
 
@@ -388,10 +482,11 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
   fallenMesh.receiveShadow = true;
   add(fallenMesh, 'fallen');
 
-  // --- Low layered mist: two soft concentric open cylinders fading at silhouettes & from above ---
+  // --- Low layered mist: three soft concentric open cylinders fading at silhouettes & from above ---
   const mistLayers = [
-    { r: 5.4, tall: 1.35, y: 0.52, alpha: 0.12, speed: 0.018, scale: 3.2, seed: 1.4 },
-    { r: 9.8, tall: 2.25, y: 0.8, alpha: 0.18, speed: 0.011, scale: 2.1, seed: 7.9 },
+    { r: 3.6, tall: 1.05, y: 0.36, alpha: 0.09, speed: 0.022, scale: 3.6, seed: 4.1 },
+    { r: 5.4, tall: 1.35, y: 0.52, alpha: 0.13, speed: 0.018, scale: 3.2, seed: 1.4 },
+    { r: 9.8, tall: 2.25, y: 0.8, alpha: 0.19, speed: 0.011, scale: 2.1, seed: 7.9 },
   ];
   for (const layer of mistLayers) {
     const mistMat = own(new THREE.MeshBasicNodeMaterial({
@@ -423,20 +518,20 @@ export function buildClearing(group: THREE.Group, h: number, inputs: ClearingInp
   const air = mix(vec3(...NIGHT.horizon), vec3(...NIGHT.zenith), smoothstep(0, 0.56, dir.y));
 
   // Subtle atmospheric moonlight scatter across the sky.
-  const haloTight = mu.max(0).pow(240).mul(0.28);
-  const haloWide = mu.max(0).pow(22).mul(0.065);
-  const scatter = vec3(0.42, 0.56, 0.88).mul(haloWide).add(vec3(0.78, 0.86, 1.0).mul(haloTight));
+  const haloTight = mu.max(0).pow(200).mul(0.2);
+  const haloWide = mu.max(0).pow(16).mul(0.085);
+  const scatter = vec3(0.42, 0.56, 0.88).mul(haloWide).add(vec3(0.74, 0.82, 0.98).mul(haloTight));
 
-  // Crisp moon disc with subtle lunar maria and slight gibbous limb shading.
+  // Softer moon disc so the hearth flame remains the primary visual focus (C240).
   const moonRight = vec3(...MOON_RIGHT);
   const moonUp = vec3(...MOON_UP);
   const rel = dir.sub(moonVec);
   const mx = dot(rel, moonRight);
   const my = dot(rel, moonUp);
-  const disc = smoothstep(0.99942, 0.99966, mu);
+  const disc = smoothstep(0.99956, 0.99974, mu);
   const maria = smoothstep(-0.22, 0.48, noise(vec2(mx, my).mul(82)).add(noise(vec2(mx, my).mul(190)).mul(0.45)));
   const gibbous = smoothstep(-0.022, 0.015, mx.add(0.008));
-  const moonTone = mix(vec3(0.72, 0.77, 0.86), vec3(1.22, 1.26, 1.34), maria.mul(0.52).add(0.48)).mul(mix(float(0.32), float(1.0), gibbous));
+  const moonTone = mix(vec3(0.46, 0.52, 0.64), vec3(0.78, 0.84, 0.94), maria.mul(0.52).add(0.48)).mul(mix(float(0.32), float(1.0), gibbous));
 
   // Thin drifting night clouds backlit in silver near the moon.
   const lift = dir.y.max(0.03).add(0.16);

@@ -11,9 +11,10 @@
 import * as THREE from 'three/webgpu';
 import {
   abs, attribute, clamp, float, floor, fract, mix, mx_noise_float, positionLocal, positionWorld,
-  select, sin, smoothstep, texture, texture3D, uniform, uv, vec3,
+  select, sin, smoothstep, texture, texture3D, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
+import { windDetailFlutterNode } from './windBend.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TSL node typing, as in the other render files.
 type Node = any;
@@ -137,7 +138,7 @@ export function createShowcaseFoliageMaterial(
     alpha = proc.alpha;
   }
 
-  // Subtle thermal leaf flutter driven by local heat and world position.
+  // Subtle thermal leaf flutter + length-preserving edge flutter (C240).
   if (binding) {
     const phase = (positionWorld as Node).x.mul(9.2).add((positionWorld as Node).y.mul(6.7)).add((positionWorld as Node).z.mul(8.3));
     const amp = float(0.004).add(hot.mul(0.022));
@@ -145,7 +146,8 @@ export function createShowcaseFoliageMaterial(
     const flutter = sin(t.mul(11.4).add(phase.mul(2.1))).mul(0.35);
     const tip = float(1).sub(st.y).clamp(0, 1);
     const offset = vec3(gust.add(flutter), flutter.mul(0.5), gust.mul(-0.65)).mul(amp.mul(tip));
-    material.positionNode = (positionLocal as Node).add(offset);
+    const edgeFlutter = windDetailFlutterNode(vec3(1, 0.35, 0.65), t, vec2(phase, phase.mul(0.6)), vec2(tip.mul(0.008), tip.mul(0.004)));
+    material.positionNode = (positionLocal as Node).add(offset).add(edgeFlutter);
   }
 
   // Scorch: dark forest green -> warm parched amber -> charred leaf margin.

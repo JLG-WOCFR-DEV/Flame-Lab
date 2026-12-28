@@ -8,12 +8,10 @@ import type { WindGust } from './sim/windGust.ts';
  * leaves it and no field is read back.
  */
 import * as THREE from 'three/webgpu';
-import {
-  float, materialColor, positionWorld, select, texture3D, vec3,
-} from 'three/tsl';
 import { createPaddleHeat } from './render/heatedMetal.ts';
 import { createCoalBed } from './render/coalBed.ts';
-import { HearthLook, hasHearthLook, type WoodLook } from './render/hearthLook.ts';
+import { HearthLook, hasHearthLook, hearthCenter, type WoodLook } from './render/hearthLook.ts';
+import { hearthStonePlaces } from './render/emberBed.ts';
 import { CabinLook, hasCabinLook } from './render/cabinLook.ts';
 import { CandleLook } from './render/candleLook.ts';
 import { CANDLE_WICK, CandleWick, SMOULDER } from './candle.ts';
@@ -33,7 +31,7 @@ import { createFanProp, createFlowArrows, createJetTrail, createLanceProp, creat
 import { advancePunchState, advanceWeatherSteam } from './render/coreFx.ts';
 import type { ShowcaseSolverBinding } from './render/showcaseLook.ts';
 import { BLAST_LOOK, POWDERS, PyroSession, powderFlame, powderLight, type PowderId } from './fx/pyro.ts';
-import { Ambience, Weather, type AmbienceId, type WeatherId } from './render/ambience.ts';
+import { Ambience, Weather, bindFloorSmokeShadow, type AmbienceApplyOptions, type AmbienceId, type WeatherId } from './render/ambience.ts';
 import { FuelTrail, clampToFloor, type TrailSource } from './sim/fuelTrail.ts';
 import { ReactiveProps, type ReactivePropId } from './sim/reactiveProps.ts';
 import { ReactiveMeshes, TrailMesh } from './render/reactiveMeshes.ts';
@@ -829,7 +827,7 @@ export class FlameCore implements FlameEngine {
     }
     if (this.ambience && this.ambienceChoice === null && this.preset) {
       const targetAmbience = this.extraAmbience ?? this.preset.ambience ?? 'studio';
-      if (targetAmbience !== this.ambience.id) this.ambience.apply(targetAmbience, this.preset.worldHeight);
+      if (targetAmbience !== this.ambience.id) this.ambience.apply(targetAmbience, this.preset.worldHeight, this.clearingOptions());
     }
   }
 
@@ -880,6 +878,7 @@ export class FlameCore implements FlameEngine {
     const cfg = fireShadowConfig(this.renderProfileId ?? 'balanced', this.preset, this.flameShadows?.dressed ?? false);
     const active = cfg.enabled && this.fireModel === 'field';
     if (this.renderer?.shadowMap) this.renderer.shadowMap.enabled = active;
+    this.ambience?.setShadowMapActive(active);
     if (!active) {
       if (field.castShadow) field.disposeShadow();
       field.castShadow = false;
@@ -1352,7 +1351,7 @@ export class FlameCore implements FlameEngine {
     if (this.disposed || !this.ambience) return;
     const id = choice ?? this.preset.ambience ?? 'studio';
     if (id === this.ambience.id) return;
-    this.ambience.apply(id, this.preset.worldHeight);
+    this.ambience.apply(id, this.preset.worldHeight, this.clearingOptions());
     if (this.paused && !this.warming) this.renderFrame();
   }
 
@@ -2072,9 +2071,9 @@ export class FlameCore implements FlameEngine {
     this.volume.halation.value = this.cinema ? 1 : 0;
     this.volume.gradeSaturation.value = this.cinema ? CINEMA_SATURATION : 1;
     if (this.weather && this.weather.id !== 'aucune') this.weather.set(this.weather.id, this.solver.bounds, preset.worldHeight);
-    if (this.floorMesh) this.bindFloorShadow();
+    if (this.floorMesh) bindFloorSmokeShadow(this.floorMesh, this.solver.bounds, this.volume.lightVolumeTexture, this.volume.floorShadowUniform, this.ambience);
     // Ambience and weather follow the new recipe's size (the clearing reads the shadow bound above).
-    if (this.ambience) this.ambience.apply(this.ambienceChoice ?? this.extraAmbience ?? preset.ambience ?? 'studio', preset.worldHeight);
+    if (this.ambience) this.ambience.apply(this.ambienceChoice ?? this.extraAmbience ?? preset.ambience ?? 'studio', preset.worldHeight, this.clearingOptions(preset));
     // C125: a new field, so a new light (guarded: CPU harnesses build a core without the constructor).
     if (this.fireLight) {
       if (this.fireField) {
@@ -2513,22 +2512,13 @@ export class FlameCore implements FlameEngine {
     }
   }
 
-  /**
-   * Wire volumetric smoke shadow from the half-resolution light volume onto the
-   * studio floor (mirror: floorShadowFactor). Neutral at floorShadow = 0.
-   */
-  private bindFloorShadow(): void {
-    const material = this.floorMesh.material as THREE.MeshStandardNodeMaterial;
-    const { min, size } = this.solver.bounds;
-    const uvw = positionWorld.sub(vec3(min.x, min.y, min.z)).div(vec3(size.x, size.y, size.z));
-    const inside = uvw.x.greaterThanEqual(0).and(uvw.x.lessThanEqual(1))
-      .and(uvw.z.greaterThanEqual(0)).and(uvw.z.lessThanEqual(1));
-    const sampleUvw = vec3(uvw.x.clamp(0, 1), float(0.02), uvw.z.clamp(0, 1));
-    const lightT = texture3D(this.volume.lightVolumeTexture, sampleUvw, 0).r.clamp(0, 1);
-    const shadow = select(inside, float(1).sub(this.volume.floorShadowUniform.clamp(0, 1).mul(float(1).sub(lightT))), float(1));
-    material.colorNode = materialColor.mul(shadow);
-    if (this.ambience) this.ambience.floorShadow = shadow;
-    material.needsUpdate = true;
+  private clearingOptions(preset = this.preset): AmbienceApplyOptions | undefined {
+    if (!preset || !hasHearthLook(preset, this.woodLook)) return undefined;
+    const center = hearthCenter(preset);
+    return {
+      hearthCenter: center,
+      hearthStones: hearthStonePlaces(center).map(({ x, y, z, rx, ry, rz, rotY }) => ({ x, y, z, rx, ry, rz, yaw: rotY })),
+    };
   }
 
   private updateKeyLight(): void {

@@ -9,10 +9,11 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, clamp, float, floor as tslFloor, fract, hash, length, materialMetalness, materialRoughness, max, mix, mx_noise_float,
-  positionGeometry, positionWorld, sin, smoothstep, uniform, vec2, vec3,
+  abs, attribute, clamp, float, floor as tslFloor, fract, hash, length, materialColor, materialMetalness, materialRoughness, max, mix, mx_noise_float,
+  positionGeometry, positionWorld, select, sin, smoothstep, texture3D, uniform, vec2, vec3,
 } from 'three/tsl';
 import { buildClearing, NIGHT_HAZE } from './nightClearing.ts';
+import type { PolarShadowOccluder } from './polarShadows.ts';
 import { DUSK_HAZE, STORM_HAZE, buildPlain, buildQuarry } from './openGrounds.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TSL node typing, as in the other render files.
@@ -50,10 +51,40 @@ const BACKGROUNDS: Record<AmbienceId, number> = { studio: 0x0b0b0e, clairiere: 0
 
 /** Places drawn whole, ground and sky: their haze, where it starts and ends (heights of the recipe), and who draws them. */
 const PLACES: Partial<Record<AmbienceId, { haze: THREE.Color; near: number; far: number; build: typeof buildClearing }>> = {
-  clairiere: { haze: NIGHT_HAZE, near: 4.5, far: 30, build: buildClearing },
+  clairiere: { haze: NIGHT_HAZE, near: 2.3, far: 18.5, build: buildClearing },
   plaine: { haze: STORM_HAZE, near: 6, far: 40, build: buildPlain },
   carriere: { haze: DUSK_HAZE, near: 6, far: 44, build: buildQuarry },
 };
+
+export interface AmbienceApplyOptions {
+  readonly hearthCenter?: readonly [number, number];
+  readonly hearthStones?: readonly PolarShadowOccluder[];
+}
+
+/**
+ * Wire volumetric smoke shadow from the half-resolution light volume onto the
+ * studio floor (and share it with the active clearing). Neutral at floorShadow = 0.
+ * Extracted from FlameCore.ts (C240 / Rule 6).
+ */
+export function bindFloorSmokeShadow(
+  floorMesh: THREE.Mesh,
+  bounds: { readonly min: THREE.Vector3; readonly size: THREE.Vector3 },
+  lightVolumeTexture: THREE.Texture,
+  floorShadowUniform: Node,
+  ambience: Ambience | null,
+): void {
+  const material = floorMesh.material as THREE.MeshStandardNodeMaterial;
+  const { min, size } = bounds;
+  const uvw = (positionWorld as Node).sub(vec3(min.x, min.y, min.z)).div(vec3(size.x, size.y, size.z));
+  const inside = uvw.x.greaterThanEqual(0).and(uvw.x.lessThanEqual(1))
+    .and(uvw.z.greaterThanEqual(0)).and(uvw.z.lessThanEqual(1));
+  const sampleUvw = vec3(uvw.x.clamp(0, 1), float(0.02), uvw.z.clamp(0, 1));
+  const lightT = texture3D(lightVolumeTexture, sampleUvw, 0).r.clamp(0, 1);
+  const shadow = select(inside, float(1).sub(floorShadowUniform.clamp(0, 1).mul(float(1).sub(lightT))), float(1));
+  material.colorNode = materialColor.mul(shadow);
+  if (ambience) ambience.floorShadow = shadow;
+  material.needsUpdate = true;
+}
 
 /** Builds and swaps the décor of an ambience; owns its meshes and lights. */
 export class Ambience {
@@ -68,7 +99,9 @@ export class Ambience {
   private readonly wet = uniform(0);
   /** Size of the puddle pattern (world units per puddle). */
   private readonly puddleScale = uniform(1);
-  /** Shadow of the smoke on the studio floor (FlameCore.bindFloorShadow), for the décors with their own ground. */
+  /** Modulates baked polar shadows when cube shadow maps are active (C240). */
+  private readonly polarShadowStrength = uniform(1);
+  /** Shadow of the smoke on the studio floor (bindFloorSmokeShadow), for the décors with their own ground. */
   floorShadow: Node | null = null;
 
   constructor(scene: THREE.Scene, floor: THREE.Mesh, weather: Weather) {
@@ -78,6 +111,11 @@ export class Ambience {
     this.group.name = 'core/ambience';
     scene.add(this.group);
     this.bindFloor();
+  }
+
+  /** Attenuate baked 2D polar shadows while cube shadow mapping is enabled to avoid double darkening. */
+  setShadowMapActive(active: boolean): void {
+    this.polarShadowStrength.value = active ? 0.42 : 1;
   }
 
   /**
@@ -107,7 +145,7 @@ export class Ambience {
     material.needsUpdate = true;
   }
 
-  apply(id: AmbienceId, h: number): void {
+  apply(id: AmbienceId, h: number, options?: AmbienceApplyOptions): void {
     this.clear();
     this.id = id;
     const look = FLOORS[id];
@@ -122,7 +160,14 @@ export class Ambience {
     if (place) {
       (this.scene.background as THREE.Color).copy(place.haze);
       this.scene.fog = new THREE.Fog(place.haze, h * place.near, h * place.far);
-      this.owned.push(...place.build(this.group, h, { time: this.weather.time, slant: this.weather.slant, shadow: this.floorShadow }));
+      this.owned.push(...place.build(this.group, h, {
+        time: this.weather.time,
+        slant: this.weather.slant,
+        shadow: this.floorShadow,
+        hearthCenter: options?.hearthCenter,
+        hearthStones: options?.hearthStones,
+        polarShadowStrength: this.polarShadowStrength,
+      }));
     } else if (id === 'lune') {
       this.scene.fog = new THREE.Fog(BACKGROUNDS.lune, h * 3, h * 16);
       const moon = this.mesh(new THREE.SphereGeometry(h * 0.7, 32, 16), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(1.6, 1.7, 1.9), fog: false, toneMapped: false }));

@@ -97,6 +97,11 @@ async function capture(page, { id, label, preset, scene, foyer, cardCrop, cardFr
     device.lost.then(({ message }) => gpuErrors.push(message || 'Device perdu'));
     const info = device.adapterInfo ?? (await navigator.gpu.requestAdapter())?.info;
     if (!info || info.isFallbackAdapter) throw new Error('Adaptateur WebGPU matériel requis.');
+    // C241 : la forêt scannée arrive après le feu, puis la nuit s'éclaircit en 2,4 s.
+    const place = () => core.scene.getObjectByName('core/ambience')?.userData.forest;
+    while (place() === 'loading') await new Promise((resolve) => setTimeout(resolve, 50));
+    if (place() === 'absent') throw new Error('Forêt scannée absente.');
+    if (place()) await new Promise((resolve) => setTimeout(resolve, 2800));
     core.stop();
     // Stopper le rAF et laisser le ResizeObserver fixer le canvas du studio.
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));

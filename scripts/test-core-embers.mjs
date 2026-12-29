@@ -46,6 +46,10 @@ for (const rate of [1, 45, 150, 1000]) {
     }
   }
   assert.equal(births, rate * 30);
+  // C248: stoked by the wind, more of them; fractional steps lose none.
+  let ahead = 0, more = 0;
+  for (let step = 0; step < 1800; step += 1) { more += birthWindow(ahead, rate, DT, capacity, 1.7).count; ahead += 1.7; }
+  assert.ok(Math.abs(more - 1.7 * births) <= 1, `${more} étincelles`);
 }
 
 // Hash: the same integers as a BigInt reference; draws in [0, 1).

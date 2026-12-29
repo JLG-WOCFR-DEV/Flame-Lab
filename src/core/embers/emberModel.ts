@@ -120,10 +120,10 @@ export function emberCapacity(params: Pick<EmberParams, 'rate' | 'lifeMax'>): nu
   return capacity;
 }
 
-/** Ring window [start, start + count) of the slots reborn on step `step`. */
-export function birthWindow(step: number, rate: number, dt: number, capacity: number): { start: number; count: number } {
+/** Ring window [start, start + count) of the slots reborn on step `step`; `span` > 1: a wind that stokes the fire throws more (C248). */
+export function birthWindow(step: number, rate: number, dt: number, capacity: number, span = 1): { start: number; count: number } {
   const before = Math.floor(step * rate * dt + 1e-9);
-  const after = Math.floor((step + 1) * rate * dt + 1e-9);
+  const after = Math.floor((step + span) * rate * dt + 1e-9);
   return { start: before % capacity, count: Math.min(capacity, after - before) };
 }
 

@@ -96,6 +96,8 @@ export const SCENE_PARAMETER_LIMITS = Object.freeze({
     plumeEddy: n(0, 3), plumePulse: n(0, 1),
     // C243 vents of the still sources: same rule, sourceVents 0 is neutral.
     sourceVents: n(0, 1), ventScale: n(0.1, 50),
+    // C248: how much a wind stokes the fire, 0 is neutral.
+    windFeed: n(0, 4),
   } satisfies ParameterLimits<FlowParams>),
   render: Object.freeze({
     exposure: n(0, 20), kelvinBase: n(0, 20_000), kelvinPerHeat: n(0, 10_000),

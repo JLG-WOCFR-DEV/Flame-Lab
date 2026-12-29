@@ -1,3 +1,4 @@
+import { stepWindFeed, windFeedGain } from './windFeed.ts';
 import { windAtTime, type WindGust } from './windGust.ts';
 /**
  * Flame Core v2 GPU solver (Three.js r185 TSL compute).
@@ -141,6 +142,8 @@ export interface FlowParams {
   sourceVents: number;
   /** C243: cycles of the vent pattern per metre. */
   ventScale: number;
+  /** C248: how much a wind stokes the wood and the coals (windFeed.ts); gas ×(1 + windFeed × level) (0 = off, TSL only). */
+  windFeed: number;
   /** Constant wind acceleration (m/s²). */
   wind: [number, number, number];
 }
@@ -167,6 +170,7 @@ export const DEFAULT_FLOW: FlowParams = {
   plumePulse: 0,
   sourceVents: 0,
   ventScale: VENTS.scale,
+  windFeed: 0,
   wind: [0, 0, 0],
 };
 
@@ -243,6 +247,8 @@ interface BrushSlot {
 export class FlameSolver {
   gust?: WindGust;
   get effectiveWind() { return windAtTime(this.flow.wind, this.gust, this.simulationTime); }
+  /** C248: multiplier of the gas and of the sparks; 1 in still air. */
+  get windFeed(): number { return windFeedGain(this.feedLevel, this.flow.windFeed); }
   readonly grid: GridSpec;
   readonly levels: readonly MultigridLevel[];
 
@@ -274,6 +280,8 @@ export class FlameSolver {
   pressureCycles: number;
   maccormack: boolean;
   simulationTime = 0;
+  /** C248: stoking of the coals by the wind, 0…1, behind the wind. */
+  private feedLevel = 0;
 
   private readonly renderer: THREE.WebGPURenderer;
   private readonly moving: MovingObstacleNodes | null;
@@ -690,6 +698,7 @@ export class FlameSolver {
   reset(): void {
     this.clearPending = true;
     this.simulationTime = 0;
+    this.feedLevel = 0;
     this.setWoodBellows(null);
     // C53: the effective solid follows the reset wood and fall flags.
     if (this.collapsePasses) { this.solidDirty = true; this.nextTick = 0; }
@@ -871,8 +880,15 @@ export class FlameSolver {
     }
     const wind = this.effectiveWind;
     this.flowUniforms.wind.value.set(wind[0], wind[1], wind[2]);
+    if (this.flow.windFeed > 0) this.feedLevel = stepWindFeed(this.feedLevel, wind, dt);
+    const feed = this.windFeed;
     if (this.woodField) {
       for (const key of Object.keys(this.solidFuelUniforms) as (keyof SolidFuelParams)[]) this.solidFuelUniforms[key].value = this.solidFuel[key];
+      if (feed > 1) {
+        // More gas from the same wood; the ceiling of a jet rises with it (chokedJet).
+        this.solidFuelUniforms.fuelYield.value = this.solidFuel.fuelYield * feed;
+        this.solidFuelUniforms.vapourChoke.value = this.solidFuel.vapourChoke / feed;
+      }
     }
     if (this.collapseData) {
       const v = this.collapseData.limitValues.map((limit, g) => (this.released[g] && limit > 0 ? RELEASED_LIMIT : limit));
@@ -886,6 +902,8 @@ export class FlameSolver {
         const o = (s * BRUSH_VEC4_COUNT + k) * 4;
         slot.v[k].value.set(packed[o], packed[o + 1], packed[o + 2], packed[o + 3]);
       }
+      // C248: only what lies still is stoked; a thrown jet has its own flow.
+      if (feed > 1 && this.brushes[s]?.kind === 'fuel' && !(this.brushes[s].speed > 0)) slot.v[4].value.x *= feed;
     }
   }
 

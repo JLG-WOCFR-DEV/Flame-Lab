@@ -315,6 +315,8 @@ export const PRESETS: readonly FlamePreset[] = [
       plumeEddy: 0.85, plumePulse: 0.65,
       // C243: the flame of the reference hearth. Gas let out everywhere wrapped the logs in a bubble; by vents it stands in tongues.
       sourceVents: 1, ventScale: 3,
+      // C248: a wind only laid the fire down and shrank it; it now stokes it too.
+      windFeed: 1.2,
     },
     // C17: paired 0.75 → 0.5 → 0.75 measurements isolate the volume pixel cost.
     // C75: smoke lit by the fire, open faces faded at render; halo 0.45 → 0.2 (it veiled the edges).
@@ -372,7 +374,7 @@ export const PRESETS: readonly FlamePreset[] = [
     // Vents only made it burst in balls (journal C243).
     combustion: { burnRate: 7, heatRelease: 2.8, linearCooling: 1.7, radiativeCooling: 0.8, sootYield: 0.62, sootOxidation: 2.4, sootDissipation: 0.62 },
     // Almost without drag, a wind settled in the box and laid the fire flat in Détaillé and Ultra: that of Bois holds it upright.
-    flow: { buoyancy: 8, drag: 0.98, turbulence: 12.8, vorticity: 0.4, turbulenceScale: 2.3, sootWeight: 0.25, plumeEddy: 1.0, plumePulse: 0.65 },
+    flow: { buoyancy: 8, drag: 0.98, turbulence: 12.8, vorticity: 0.4, turbulenceScale: 2.3, sootWeight: 0.25, plumeEddy: 1.0, plumePulse: 0.65, windFeed: 1.2 },
     // C76 reprise: sharpening at 0.5, its flicker grew faster than its sharpness at 1 and the base yellowed.
     // C210: as Bois, with some body left: the pool burns thick under its black smoke.
     render: { exposure: 1.55, sootExtinction: 15, smokeAlbedo: 0.4, ambientColor: [0.022, 0.025, 0.032], detailAmplitude: 1, bloomStrength: 0.04, fireGlow: 0.15, fireGlowRadius: 16, pyroGlow: 1.85, edgeFade: 1, sharpen: 0.5, kelvinPerHeat: 1250, blueStrength: 0.5, blueSootCut: 0.35, blueColor: [0.1, 0.17, 1] },
@@ -432,7 +434,7 @@ export const PRESETS: readonly FlamePreset[] = [
     boundary: OPEN,
     combustion: { burnRate: 14, heatRelease: 2.2, sootYield: 0.45, sootDissipation: 0.6, linearCooling: 3, radiativeCooling: 1.2, fuelDissipation: 1 },
     flow: {
-      buoyancy: 7, turbulence: 7, vorticity: 0.1, turbulenceScale: 3, drag: 0.8, sootWeight: 0.2,
+      buoyancy: 7, turbulence: 7, vorticity: 0.1, windFeed: 1.2, turbulenceScale: 3, drag: 0.8, sootWeight: 0.2,
       confinementHeatMin: 0.3, confinementHeatMax: 1.2, confinementSourceCut: 1, confinementFloor: 0.05,
     },
     render: { exposure: 1.6, sootExtinction: 12, smokeAlbedo: 0.5, ambientColor: [0.03, 0.032, 0.04], renderScale: 0.5, bloomStrength: 0.04, bloomThreshold: 0.8, fireGlow: 0.2, edgeFade: 1, sharpen: 1, kelvinPerHeat: 1250, blueStrength: 0.75, blueSootCut: 0.35, blueColor: [0.1, 0.17, 1] },

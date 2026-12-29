@@ -320,7 +320,7 @@ test('strict corruption rejection: shape, missing keys, unknown values/fields, n
   assert.equal(validateSceneDocument(scene()).flow.viscosity, undefined, 'Documents without stabilizers stay neutral.');
   for (const [key, value] of [['confinementSourceCut', 1.5], ['viscosity', -1e-4], ['spongeCells', 40], ['spongeTop', 51], ['confinementHeatMax', 5],
     ['plumeEddy', -0.1], ['plumeEddy', 3.1], ['plumeEddy', NaN], ['plumePulse', -0.1], ['plumePulse', 1.1], ['plumePulse', '0.5'],
-    ['sourceVents', -0.1], ['sourceVents', 1.1], ['ventScale', 0], ['ventScale', Infinity]]) {
+    ['sourceVents', -0.1], ['sourceVents', 1.1], ['ventScale', 0], ['ventScale', Infinity], ['windFeed', -0.1], ['windFeed', 4.1]]) {
     invalid({ ...scene(), flow: { [key]: value } }, new RegExp(key));
   }
   const free = validateSceneDocument({ ...scene(), flow: { ...scene().flow, plumeEddy: 1.1, plumePulse: 0.7, sourceVents: 0.5, ventScale: 4 } });

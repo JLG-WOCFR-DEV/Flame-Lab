@@ -392,6 +392,7 @@
     "src/core/sim/solidFuel.ts",
     "src/core/sim/solids.ts",
     "src/core/sim/stabilizers.ts",
+    "src/core/sim/windFeed.ts",
     "src/core/sim/windGust.ts",
     "src/core/sim/woodTally.ts",
     "src/core/sim/woodWetness.ts",

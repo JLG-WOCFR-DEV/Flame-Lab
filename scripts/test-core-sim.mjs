@@ -135,6 +135,7 @@ import { brushSignedDistance as solidDistance, createBrush as solidProbe } from 
 import {
   COLLAPSE_FALL_SECONDS, MAX_COLLAPSE_GROUPS, buildCollapseLayout, debrisHeat, decideCollapse, effectiveSolid, emptyGroupStates, fallProgress, supportSums,
 } from '../src/core/sim/collapse.ts';
+import { stepWindFeed, windFeedGain, windFeedTarget } from '../src/core/sim/windFeed.ts';
 import { DEFAULT_FLOW, FlameSolver, TSL_ONLY_FLOW_KEYS, frozenFlowParams } from '../src/core/sim/FlameSolver.ts';
 import {
   PLUME_FUEL_BOUNDS, plumeBreathWave, plumeBuoyancyMod, plumeEddyAcceleration, plumeEddyMask, plumeFreedomActive, plumeFuelMod,
@@ -1231,6 +1232,29 @@ console.log('core-sim: OK');
   stepWoodCpu(b, stoked, 1 / 60, undefined, undefined, undefined, { center: cellPos, radius: 0.1, softness: 0.05, intensity: 1 }, origin);
   assert.ok(b.wood[centerIdx + 1] > a.wood[centerIdx + 1] && b.wood[centerIdx + 2] > a.wood[centerIdx + 2]);
   console.log('core-sim (C176.3 bellows): OK');
+}
+
+// C248: wind stokes wood and coals (windFeed.ts); calm air sends the historical values.
+{
+  const still = [0, 0, 0], storm = [4, 0, 0];
+  assert.equal(DEFAULT_FLOW.windFeed, 0);
+  assert.equal(windFeedTarget(still), 0); assert.equal(stepWindFeed(0, still, 1 / 60), 0); assert.equal(windFeedTarget([NaN, 0, 0]), 0);
+  let past = 0; for (let w = 0.1; w < 40; w += 0.1) { const t = windFeedTarget([0, 0, -w]); assert.ok(t > past && t < 1); past = t; }
+  const run = (level, wind, seconds) => { for (let i = 0; i < seconds * 60; i += 1) level = stepWindFeed(level, wind, 1 / 60); return level; };
+  const full = run(0, storm, 3);
+  assert.ok(Math.abs(full - windFeedTarget(storm)) < 1e-3, 'les braises rejoignent le vent');
+  assert.ok(run(full, still, 0.5) > 0.6 * full, 'encore vives une demi-seconde après la rafale'); assert.equal(run(full, still, 20), 0, 'puis tout à fait calmes');
+  assert.equal(windFeedGain(0, 1.2), 1); assert.equal(windFeedGain(0.5, 0), 1);
+  const grid = createGridSpec('S', 1.8, [1, 2, 1]), solver = new FlameSolver({ renderer: { compute() {} }, grid });
+  const lying = createBrush('bois', { kind: 'fuel', shape: 'sphere', fuelRate: 6, speed: 0 }), thrown = createBrush('jet', { kind: 'fuel', shape: 'sphere', fuelRate: 6, speed: 2 });
+  solver.setBrushes([lying, thrown]);
+  const rate = (slot) => solver.brushSlots[slot].v[4].value.x, steps = (n) => { for (let i = 0; i < n; i += 1) solver.step(1 / 60); };
+  solver.setFlow({ wind: storm }); steps(60); assert.deepEqual([rate(0), solver.windFeed], [6, 1], 'éteint par défaut');
+  solver.setFlow({ windFeed: 1.2, wind: still }); steps(5); assert.deepEqual([rate(0), solver.windFeed], [6, 1], 'air calme : rien ne change');
+  solver.setFlow({ wind: storm }); steps(180);
+  assert.ok(Math.abs(rate(0) - 6 * solver.windFeed) < 1e-9 && solver.windFeed > 1.6 && solver.windFeed < 1.8); assert.equal(rate(1), 6, 'un jet lancé garde son débit');
+  solver.reset(); assert.equal(solver.windFeed, 1); solver.setFlow({ wind: still }); steps(1); assert.equal(rate(0), 6); solver.dispose();
+  for (const preset of PRESETS) assert.equal(preset.flow.windFeed ?? 0, ['bois', 'brasier', 'cabane'].includes(preset.id) ? 1.2 : 0, preset.id);
 }
 
 // C221: free-flowing flame plumes (plumeFreedom.ts) — neutral defaults, bounds, masks and frozen contract.

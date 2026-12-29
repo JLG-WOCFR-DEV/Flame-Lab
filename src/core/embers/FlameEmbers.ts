@@ -75,6 +75,8 @@ export class FlameEmbers {
   private scenePass: Node = null;
   private current: 0 | 1 = 0;
   private stepIndex = 0;
+  /** C248: steps of births, ahead of `stepIndex` when a wind stoked the fire. */
+  private births = 0;
   private clearPending = true;
   private disposed = false;
 
@@ -139,7 +141,9 @@ export class FlameEmbers {
   /** One fixed step, after the solver's. */
   step(dt: number): void {
     if (this.disposed) throw new Error('Braises détruites.');
-    const window = birthWindow(this.stepIndex, this.params.rate, dt, this.ring);
+    const feed = this.solver.windFeed ?? 1;
+    const window = birthWindow(this.births, this.params.rate, dt, this.ring, feed);
+    this.births += feed;
     this.u.dt.value = dt;
     this.u.step.value = this.stepIndex;
     this.u.birthStart.value = window.start;
@@ -168,6 +172,7 @@ export class FlameEmbers {
   reset(): void {
     this.sapDue = false;
     this.stepIndex = 0;
+    this.births = 0;
     this.clearPending = true;
     this.show(0);
   }
@@ -178,6 +183,7 @@ export class FlameEmbers {
     this.renderer.compute(this.passes.reset);
     this.clearPending = false;
     this.stepIndex = 0;
+    this.births = 0;
     this.show(0);
   }
 

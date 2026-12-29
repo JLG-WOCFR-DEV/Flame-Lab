@@ -16,9 +16,10 @@
 import * as THREE from 'three/webgpu';
 import {
   atan, attribute, cameraPosition, cross, dFdx, dFdy, faceDirection, float, floor, fwidth, ivec3, mix, modelWorldMatrix, normalViewGeometry, normalWorldGeometry,
-  positionGeometry, positionView, positionWorld, select, sin, smoothstep, texture, texture3D, varying, vec2, vec3, vec4, cameraViewMatrix,
+  positionGeometry, positionView, positionWorld, select, sin, smoothstep, texture, texture3D, uniform, varying, vec2, vec3, vec4, cameraViewMatrix,
 } from 'three/tsl';
 import type { LogFrame } from '../sim/woodWetness.ts';
+import type { WoodScans } from './forestPack.ts';
 
 // @types/three types TSL chains loosely; the solver uses the same alias.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -33,13 +34,54 @@ export const LOG_LOOK = {
   scorch: [0.1, 0.4], black: [0.15, 0.7], reserve: [0.2, 0.75],
   bark: [0.105, 0.066, 0.043], furrow: [0.02, 0.012, 0.008], moss: [0.13, 0.1, 0.075],
   sap: [0.4, 0.25, 0.13], heart: [0.23, 0.115, 0.05],
+  /** C242: what the scans become as firewood: brown, dull. */
+  scan: [0.34, 0.25, 0.18], sawn: [0.62, 0.5, 0.38],
   browned: [0.1, 0.043, 0.018], charcoal: [0.034, 0.032, 0.032], soot: [0.006, 0.0055, 0.0055], ash: [0.34, 0.325, 0.305],
 } as const;
+
+/**
+ * C242: the scanned wood of the logs. The materials are built with the scene, before the files are there: they read
+ * two blank texels, then the scans take their place under a short fade. Without them the drawn bark (C187) stays.
+ */
+export class WoodSkin {
+  /** One blank each: three gives one binding to two nodes that start from the same texture. */
+  private readonly blanks = [0, 1].map(() => {
+    const blank = new THREE.DataTexture(new Uint8Array([90, 74, 60, 128]), 1, 1);
+    blank.colorSpace = THREE.SRGBColorSpace;
+    // The sampler is made with the material: the blank already asks for what the scan will need.
+    blank.wrapS = blank.wrapT = THREE.RepeatWrapping;
+    blank.magFilter = THREE.LinearFilter;
+    blank.minFilter = THREE.LinearMipmapLinearFilter;
+    blank.anisotropy = 8;
+    blank.needsUpdate = true;
+    return blank;
+  });
+  readonly bark: Node;
+  readonly end: Node;
+  /** 0 the drawn bark, 1 the scans. */
+  readonly here = uniform(0);
+  private gone = false;
+
+  constructor(scans: () => Promise<WoodScans>) {
+    this.bark = texture(this.blanks[0]);
+    this.end = texture(this.blanks[1]);
+    scans().then((wood) => {
+      if (this.gone) return;
+      this.bark.value = wood.bark;
+      this.end.value = wood.end;
+      this.here.value = 1;
+    }, () => undefined);
+  }
+
+  dispose(): void { this.gone = true; for (const blank of this.blanks) blank.dispose(); }
+}
 
 export interface LogSurfaceInput {
   readonly noise: THREE.Data3DTexture;
   /** Baked tile (barkTexture.ts), borrowed. */
   readonly bark: THREE.Texture;
+  /** C242: scanned bark and sawn ends, when this wood has them. */
+  readonly skin?: WoodSkin;
   readonly cellSize: number;
   readonly min: THREE.Vector3;
   readonly wood: { readonly texture: THREE.Texture; readonly offset: readonly number[]; readonly dims: readonly number[] };
@@ -86,8 +128,15 @@ function logAttributes() {
 const hash = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
 export function createLogSurfaceMaterial(input: LogSurfaceInput): THREE.MeshStandardNodeMaterial {
-  const { noise, bark, cellSize: h, min, wood, frame, seed } = input;
+  const { noise, bark, skin, cellSize: h, min, wood, frame, seed } = input;
   const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
+  if (skin) {
+    // C242: no trunk is a cylinder. The C55 model stands along y: it bends a little, swells and thins, a few millimetres.
+    const g: Node = positionGeometry, turned = atan(g.z, g.x), k = hash(seed + 41) * 6.28;
+    const swell = sin(g.y.mul(3.1).add(k)).mul(0.03).add(sin(turned.mul(2).add(g.y.mul(1.7)).add(k)).mul(0.035)).add(sin(turned.mul(3).sub(g.y.mul(4.3)).add(k * 2)).mul(0.022));
+    const bend = sin(g.y.mul(1.9).add(k)).mul(0.055);
+    material.positionNode = vec3(g.x.mul(swell.add(1)).add(bend.mul(Math.cos(k))), g.y, g.z.mul(swell.add(1)).add(bend.mul(Math.sin(k))));
+  }
   const rest: Node = varying(modelWorldMatrix.mul(vec4(positionGeometry, 1)).xyz);
   const normal: Node = normalWorldGeometry;
 
@@ -128,7 +177,7 @@ export function createLogSurfaceMaterial(input: LogSurfaceInput): THREE.MeshStan
   const cloud = noiseAt(rest, 2.3).toVar();
 
   // Sawn end: rings around an off-centre heart, two or three splits from it.
-  const q = c.div(own.radius).sub(own.heart.mul(0.5));
+  const q0 = c.div(own.radius).toVar(), q = q0.sub(own.heart.mul(0.5));
   const wobble = noiseAt(rest, 5).sub(0.5);
   const dist = q.length().mul(float(1).add(wobble.mul(0.5))).toVar();
   const phase = dist.mul(8.5).add(noiseAt(rest, 11).mul(0.8));
@@ -141,17 +190,27 @@ export function createLogSurfaceMaterial(input: LogSurfaceInput): THREE.MeshStan
     const width = smoothstep(-0.05, 0.12, along).mul(smoothstep(reach, reach * 0.5, along)).mul(0.055);
     split = split.max(smoothstep(width, width.mul(0.35), off).mul(smoothstep(0.002, 0.01, width)));
   }
-  const sawn = mix(mix(color3(LOG_LOOK.heart), color3(LOG_LOOK.sap), smoothstep(0.25, 0.75, dist)), color3(LOG_LOOK.heart).mul(0.75), rings.mul(0.55))
+  const drawnEnd = mix(mix(color3(LOG_LOOK.heart), color3(LOG_LOOK.sap), smoothstep(0.25, 0.75, dist)), color3(LOG_LOOK.heart).mul(0.75), rings.mul(0.55))
     .mul(tile.a.mul(0.5).add(0.72)).mul(split.mul(0.92).oneMinus()).mul(smoothstep(1.35, 1, dist).mul(0.5).add(0.5));
 
   // Bark, then what the fire makes of it.
-  const barkColor = mix(color3(LOG_LOOK.furrow), mix(color3(LOG_LOOK.bark), color3(LOG_LOOK.moss), smoothstep(0.5, 0.7, cloud)), smoothstep(0.08, 0.75, tile.r))
+  // C242: one of the two photographed ends, turned; its bark meets the bark of the log at the rim.
+  const read2 = skin ? (() => {
+    const turned = hash(seed + 31) * 2 * Math.PI, side = vec2(q0.x.mul(Math.cos(turned)).sub(q0.y.mul(Math.sin(turned))), q0.x.mul(Math.sin(turned)).add(q0.y.mul(Math.cos(turned))));
+    const half = select(normal.dot(own.axis).greaterThan(0).equal(hash(seed + 5) > 0.5), float(0.25), float(0.75));
+    return (skin.end.sample(vec2(side.x.mul(0.2425).add(half), side.y.mul(0.485).add(0.5))) as Node).rgb;
+  })() : null;
+  const sawn = skin ? mix(drawnEnd, read2!.mul(color3(LOG_LOOK.sawn)), skin.here) : drawnEnd;
+  const scan: Node = skin ? (skin.bark.sample(uv).grad(dx, dy) as Node).toVar() : null;
+  const drawnBark = mix(color3(LOG_LOOK.furrow), mix(color3(LOG_LOOK.bark), color3(LOG_LOOK.moss), smoothstep(0.5, 0.7, cloud)), smoothstep(0.08, 0.75, tile.r))
     .mul(tile.a.mul(0.7).add(0.62));
+  const barkColor = skin ? mix(drawnBark, scan.rgb.mul(color3(LOG_LOOK.scan)), skin.here) : drawnBark;
   const raw = mix(barkColor, sawn, cap);
   const scorch = smoothstep(LOG_LOOK.scorch[0], LOG_LOOK.scorch[1], theta).max(smoothstep(0, 0.15, char));
   // Plates turn black one after the other, not along one front.
   const blackAt = char.add(tile.b.sub(0.5).mul(0.22)).add(cloud.sub(0.5).mul(0.3));
   const black = smoothstep(LOG_LOOK.black[0], LOG_LOOK.black[1], blackAt).mul(smoothstep(0.02, 0.12, char)).toVar();
+  if (skin) split = split.mul(skin.here.oneMinus());
   const crack = smoothstep(0.75, 0.25, tile.g).max(split.mul(cap)).toVar();
   const charcoal = mix(color3(LOG_LOOK.charcoal).mul(tile.b.mul(0.7).add(0.65)), color3(LOG_LOOK.soot), crack);
   // Ash settles on the plates that gave their wood, more on those facing up, never in the cracks.
@@ -162,8 +221,9 @@ export function createLogSurfaceMaterial(input: LogSurfaceInput): THREE.MeshStan
   const surface = mix(mix(mix(raw, color3(LOG_LOOK.browned).mul(tile.a.add(0.5)), scorch.mul(0.8)), charcoal, black), color3(LOG_LOOK.ash).mul(dust.mul(0.6).add(0.55)), ash.mul(0.85));
 
   // Relief: bark, then plates, from two more reads of the tile (Mikkelsen's bump).
-  const heightOf = (t: Node) => mix(t.r.mul(LOG_LOOK.barkDepth).mul(cap.oneMinus()), t.g.mul(LOG_LOOK.charDepth), black);
-  const h0 = heightOf(tile), hx = heightOf(read(uv.add(dx))).sub(h0), hy = heightOf(read(uv.add(dy))).sub(h0);
+  const heightOf = (t: Node, s: Node) => mix((skin ? mix(t.r, s.a.mul(1.5), skin.here) : t.r).mul(LOG_LOOK.barkDepth).mul(cap.oneMinus()), t.g.mul(LOG_LOOK.charDepth), black);
+  const scanAt = (at: Node): Node => (skin ? skin.bark.sample(at).grad(dx, dy) : null);
+  const h0 = heightOf(tile, scan), hx = heightOf(read(uv.add(dx)), scanAt(uv.add(dx))).sub(h0), hy = heightOf(read(uv.add(dy)), scanAt(uv.add(dy))).sub(h0);
   const n: Node = input.moved ? cameraViewMatrix.mul(vec4(input.moved.normal, 0)).xyz.normalize().toVar() : normalViewGeometry, sx = dFdx(positionView), sy = dFdy(positionView);
   const rx = cross(sy, n), ry = cross(n, sx), det = sx.dot(rx).mul(faceDirection);
   const slope = det.sign().mul(rx.mul(hx).add(ry.mul(hy)));

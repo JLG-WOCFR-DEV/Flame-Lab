@@ -73,7 +73,7 @@ des aplats vectoriels en Basique. S'y ajoutent une netteté égale partout, qu'a
 | Lot | Ce qu'on verra | Fini quand |
 |---|---|---|
 | **C241 · Une vraie forêt** (fait, image à juger) | Les Bûches dans une forêt photographiée : pins dans la brume passés en nuit, sol d'aiguilles, pierres et bois mort scannés, troncs à vraie écorce. Plus d'arbres à facettes, d'herbe en piquants ni de lune découpée | À côté d'une photo de feu de camp, on ne cherche plus ce qui est faux ; paquet chargé après le feu, 8 Mo au plus |
-| **C242 · De vraies bûches** | Écorce et bout scié scannés, charbon craquelé et cendre d'après photo, silhouette irrégulière, braises qui ne sont plus des billes | Gros plan comparé à une photo, à froid, à mi-feu et en braises |
+| **C242 · De vraies bûches** (fait, image à juger) | Écorce et bout scié scannés, charbon craquelé et cendre d'après photo, silhouette irrégulière, braises qui ne sont plus des billes | Gros plan comparé à une photo, à froid, à mi-feu et en braises |
 | **C243 · Une flamme filmée** | Base transparente et bleutée, cœur surexposé, bords fondus, flou de mouvement ; fini le rideau de cire en Ultra | Comparée image par image aux films de référence de [C210](journal/C210.md), dans les trois qualités |
 | **C244 · L'objectif** | Profondeur de champ, exposition, halo et grain d'une vraie caméra, dans le studio et dans les clips | Avant/après en mouvement ; coupé tout seul si la machine peine |
 | **C245 · Basique d'après le réel** | Le décor et les objets de Basique ne sont plus dessinés : ce sont des images calculées par le moteur 3D, avec leur profondeur. La flamme garde ses gestes | Basique et Équilibré côte à côte : même lieu, même matière |

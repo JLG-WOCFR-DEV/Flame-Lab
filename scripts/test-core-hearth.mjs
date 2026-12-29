@@ -4,7 +4,8 @@ import { FOYER_MODES, RESERVE_LOGS, foyerPreset } from '../src/core/foyer.ts';
 import { requestedWoodLook } from '../src/core/engine/select.ts';
 import { getPreset, PRESETS } from '../src/core/presets.ts';
 import { BARK_TILE_SIZE, createBarkData, createBarkTexture } from '../src/core/render/barkTexture.ts';
-import { BED_LOOK, ashHeight, coalPlaces, roughGeometry } from '../src/core/render/emberBed.ts';
+import { BED_LOOK, ashHeight, charcoalGeometry, coalPlaces, roughGeometry } from '../src/core/render/emberBed.ts';
+import { LOG_LOOK, WoodSkin } from '../src/core/render/logSurface.ts';
 import { hasHearthLook, hearthCenter } from '../src/core/render/hearthLook.ts';
 import { EMBER_BED, EmberBedHeat } from '../src/core/sim/emberBed.ts';
 import { createToolBrushes } from '../src/core/tools.ts';
@@ -101,15 +102,27 @@ const mean = (values) => values.reduce((s, v) => s + v, 0) / values.length;
   const places = coalPlaces(center);
   assert.equal(places.length, BED_LOOK.coals); assert.deepEqual(coalPlaces(center), places);
   for (const p of places) {
-    assert.ok(Math.hypot(p.x - center[0], p.z - center[1]) < inner + 0.02 && p.size > 0.002 && p.size < 0.035 && p.y >= 0 && p.y < 0.07);
+    assert.ok(Math.hypot(p.x - center[0], p.z - center[1]) < inner + 0.02 && p.size > 0.0018 && p.size < 0.035 && p.y >= 0 && p.y < 0.07);
   }
   for (let i = 0; i < 50; i += 1) assert.ok(Math.abs(ashHeight(i / 100, 0)) < 0.05);
-  for (const g of [roughGeometry(2, 5, 0.16, 0.07, 14), roughGeometry(11, 31, 0.3, 0.022, 8)]) {
+  for (const g of [charcoalGeometry(5), charcoalGeometry(8), charcoalGeometry(11), roughGeometry(11, 31, 0.3, 0.022, 8)]) {
     const p = g.getAttribute('position').array, n = g.getAttribute('normal').array;
     assert.ok(p.every(Number.isFinite) && n.every(Number.isFinite));
     g.computeBoundingSphere(); assert.ok(g.boundingSphere.radius > 0.6 && g.boundingSphere.radius < 1.5);
   }
   checks.push(`${BED_LOOK.coals} braises dans le cercle, ${BED_LOOK.stones} pierres hors des bûches`);
+}
+
+// 6. C242: the scans take the place of the drawn wood when they come, never after the scene is gone.
+{
+  const wood = { bark: { name: 'bark' }, end: { name: 'end' }, dispose() { throw new Error('la peau ne possède pas les scans'); } };
+  const here = new WoodSkin(() => Promise.resolve(wood)), gone = new WoodSkin(() => Promise.resolve(wood)), lost = new WoodSkin(() => Promise.reject(new Error('404')));
+  assert.notEqual(here.bark.value, here.end.value, 'une texture d’attente chacune'); assert.equal(here.here.value, 0);
+  gone.dispose(); await new Promise((resolve) => { setTimeout(resolve, 5); });
+  assert.equal(here.bark.value, wood.bark); assert.equal(here.end.value, wood.end); assert.equal(here.here.value, 1);
+  assert.equal(gone.here.value, 0); assert.equal(lost.here.value, 0); here.dispose(); lost.dispose();
+  assert.ok([...LOG_LOOK.scan, ...LOG_LOOK.sawn].every((v) => v > 0 && v <= 1));
+  checks.push('écorce et coupes scannées : posées à leur arrivée, le bois dessiné reste sinon');
 }
 
 for (const check of checks) console.log(`✓ ${check}`);

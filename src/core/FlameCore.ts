@@ -2462,7 +2462,7 @@ export class FlameCore implements FlameEngine {
     const materials = new Map<string, THREE.MeshStandardNodeMaterial>();
     // C187: the logs, their coals and the stones around them.
     if (field && hasHearthLook(preset, this.woodLook)) {
-      this.hearth ??= new HearthLook(preset, this.solver.noise);
+      this.hearth ??= new HearthLook(preset, this.solver.noise, this.ambience?.scans?.wood);
       this.scene.add(this.hearth.bed.group);
     }
     // C171.2: a C55 log keeps its model (vertex colours, veins) under its own variant.

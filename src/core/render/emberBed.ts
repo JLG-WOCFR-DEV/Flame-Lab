@@ -18,7 +18,7 @@ import { LOG_LOOK } from './logSurface.ts';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Node = any;
 
-export const BED_LOOK = { coals: 520, stones: 14, ring: 0.52, mound: 0.024, reach: 0.4 } as const;
+export const BED_LOOK = { coals: 1100, stones: 14, ring: 0.52, mound: 0.024, reach: 0.4 } as const;
 
 const hash = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 /** Value noise in space, −1…1, for the shapes. */
@@ -56,6 +56,31 @@ export function roughGeometry(detail: number, seed: number, lumps: number, pits:
   geometry.dispose();
   smooth.computeVertexNormals();
   return smooth;
+}
+
+/**
+ * C242: a shard of charcoal. Wood that chars splits along and across the grain: blocks with flat faces, sharp edges,
+ * one side longer. A box cut by a few planes; the faces stay flat.
+ */
+export function charcoalGeometry(seed: number): THREE.BufferGeometry {
+  const geometry = new THREE.BoxGeometry(2, 1.5, 1.7, 3, 3, 3).toNonIndexed();
+  const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+  const planes = Array.from({ length: 9 }, (_, k) => {
+    const y = hash(seed * 13 + k) * 2 - 1, a = hash(seed * 29 + k) * 2 * Math.PI, r = Math.sqrt(1 - y * y);
+    return [Math.cos(a) * r, y, Math.sin(a) * r, 0.62 + 0.3 * hash(seed * 41 + k)] as const;
+  });
+  for (let i = 0; i < position.count; i += 1) {
+    let x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    for (const [nx, ny, nz, d] of planes) {
+      const over = x * nx + y * ny + z * nz - d;
+      if (over > 0) { x -= nx * over; y -= ny * over; z -= nz * over; }
+    }
+    const chip = 1 + 0.07 * noise3(x * 3.1 + seed * 7.3, y * 3.1, z * 3.1 - seed);
+    position.setXYZ(i, x * chip, y * chip, z * chip);
+  }
+  geometry.deleteAttribute('uv');
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 /** Normals shared by the vertices at one place, partly: soft bodies that keep their facets. */
@@ -127,7 +152,8 @@ export function coalPlaces(center: readonly [number, number]): CoalPlace[] {
   return Array.from({ length: BED_LOOK.coals }, (_, i) => {
     const share = (i + 0.5) / BED_LOOK.coals, r = BED_LOOK.reach * share ** 0.62 * (0.94 + 0.14 * hash(i + 500));
     const angle = i * 2.39996 + hash(i) * 0.8, x = Math.cos(angle) * r, z = Math.sin(angle) * r;
-    const size = (0.0095 + 0.015 * hash(i + 900) ** 1.6) * (1.25 - 0.6 * share);
+    // A few lumps, many crumbs.
+    const size = (0.0035 + 0.0225 * hash(i + 900) ** 3.2) * (1.25 - 0.55 * share);
     return { x: center[0] + x, z: center[1] + z, y: Math.max(0, ashHeight(x, z)) + size * (0.15 + 0.5 * hash(i + 77)), size, seed: i };
   });
 }
@@ -168,13 +194,13 @@ export class EmberBed {
     const pose = new THREE.Object3D();
     for (let shape = 0; shape < 3; shape += 1) {
       const mine = places.filter((place) => place.seed % 3 === shape);
-      const geometry = roughGeometry(2, 5 + shape * 3, 0.16, 0.07, 14);
+      const geometry = charcoalGeometry(5 + shape * 3);
       const mesh = new THREE.InstancedMesh(geometry, coal, mine.length);
       mine.forEach((place, i) => {
         const h = (k: number) => hash(place.seed * 7 + k);
         pose.position.set(place.x, place.y, place.z);
-        pose.rotation.set((h(1) - 0.5) * 0.9, h(2) * 2 * Math.PI, (h(3) - 0.5) * 0.9);
-        pose.scale.set(place.size * (1.1 + 1.2 * h(4) ** 2), place.size * (0.6 + 0.35 * h(5)), place.size * (0.8 + 0.4 * h(6)));
+        pose.rotation.set((h(1) - 0.5) * 1.6, h(2) * 2 * Math.PI, (h(3) - 0.5) * 1.6);
+        pose.scale.set(place.size * (0.9 + 0.9 * h(4) ** 2), place.size * (0.6 + 0.45 * h(5)), place.size * (0.65 + 0.45 * h(6)));
         pose.updateMatrix();
         mesh.setMatrixAt(i, pose.matrix);
       });
@@ -229,7 +255,7 @@ export class EmberBed {
     const heat = heatAt(positionWorld).pow(0.6).toVar(), tile = (texture(bark, positionWorld.xz.mul(3.1)) as Node).toVar();
     const cloud = noiseAt(noise, positionWorld, 4.5).mul(0.6).add(noiseAt(noise, positionWorld, 17).mul(0.4)).toVar();
     const pale = smoothstep(0.32, 0.68, cloud);
-    material.colorNode = mix(vec3(...LOG_LOOK.charcoal).mul(1.2), vec3(...LOG_LOOK.ash).mul(0.75), pale).mul(tile.a.mul(0.6).add(0.7));
+    material.colorNode = mix(vec3(...LOG_LOOK.charcoal).mul(1.2), vec3(...LOG_LOOK.ash).mul(0.42), pale).mul(tile.a.mul(0.6).add(0.7));
     const r = positionWorld.xz.sub(vec2(center[0], center[1])).length().div(BED_LOOK.reach);
     material.opacityNode = smoothstep(1.12, 0.72, r.add(cloud.sub(0.5).mul(0.7)));
     // The heart of the bed shows between the coals.
@@ -247,8 +273,8 @@ export class EmberBed {
     const tile = (texture(bark, uv) as Node).level(float(1.5)).toVar();
     const own = noiseAt(noise, positionWorld, 9).toVar(), zone = noiseAt(noise, positionWorld, 3.1);
     const up = smoothstep(-0.25, 0.85, normalWorld.y), depth = tile.g.oneMinus();
-    const dust = smoothstep(0.55, 0.95, up.mul(0.62).add(own.mul(0.5)).add(tile.a.mul(0.18)).sub(heat.mul(0.12)).sub(depth.mul(0.3)));
-    material.colorNode = mix(vec3(...LOG_LOOK.charcoal).mul(tile.b.mul(0.8).add(0.5)), vec3(...LOG_LOOK.ash).mul(tile.a.mul(0.6).add(0.4)), dust.mul(0.8)).mul(depth.mul(0.6).oneMinus());
+    const dust = smoothstep(0.72, 1.15, up.mul(0.62).add(own.mul(0.5)).add(tile.a.mul(0.18)).sub(heat.mul(0.12)).sub(depth.mul(0.3)));
+    material.colorNode = mix(vec3(...LOG_LOOK.charcoal).mul(tile.b.mul(0.7).add(0.35)), vec3(...LOG_LOOK.ash).mul(tile.a.mul(0.4).add(0.25)), dust.mul(0.7)).mul(depth.mul(0.6).oneMinus());
     const open = up.oneMinus().mul(0.75).add(depth.mul(0.6)).add(own.sub(0.5).mul(0.9)).add(zone.sub(0.5).mul(1.1));
     const lit = smoothstep(mix(float(0.95), float(0.1), heat), mix(float(1.5), float(0.95), heat), open).mul(heat).mul(dust.mul(0.75).oneMinus()).toVar();
     material.emissiveNode = emberTint(lit).mul(lit).mul(1.7);

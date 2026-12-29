@@ -169,12 +169,13 @@ tiers téléchargé). Les textures sont encodées localement en Basis Universal
 v2.50.0 (`ETC1S` pour l’albédo opaque, `UASTC LDR 4x4` pour les normales, l’ORM
 et le feuillage RGBA).
 
-Le transcodeur Runtime `public/basis/basis_transcoder.js` et
-`public/basis/basis_transcoder.wasm` provient tel quel du paquet épinglé
+Le transcodeur Runtime `public/basis/basis_transcoder.js` (modifié : les appels
+embind n’utilisent plus `new Function`, voir `scripts/refonte/c241-basis.mjs`) et
+`public/basis/basis_transcoder.wasm` (tel quel) proviennent du paquet épinglé
 `three@0.188.0-dev.bbb0634` (`examples/jsm/libs/basis/`), issu de
 [BinomialLLC/basis_universal](https://github.com/BinomialLLC/basis_universal),
-distribué sous licence **Apache-2.0**. Il n’est chargé à la demande que dans les
-scènes vitrines HD en profil `Détaillé` ou `Ultra`.
+distribué sous licence **Apache-2.0**. Il est chargé à la demande par les scènes
+vitrines HD (`Détaillé`, `Ultra`) et par la forêt scannée.
 
 ## Forêt et bois scannés — C241, C242
 

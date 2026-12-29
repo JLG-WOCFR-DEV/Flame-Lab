@@ -68,7 +68,12 @@ async function opener(renderer: THREE.WebGPURenderer, signal: AbortSignal) {
   const release = () => { for (const item of owned.splice(0)) item.dispose(); };
   const texture = async (url: string, srgb: boolean) => {
     const data = await bytes(url, signal);
-    const map = await new Promise<THREE.CompressedTexture>((resolve, reject) => { loader.parse(data, resolve, reject); });
+    // A worker that cannot start never answers: the wait has an end, and the scene its fallback.
+    let late: ReturnType<typeof setTimeout> | undefined;
+    const map = await new Promise<THREE.CompressedTexture>((resolve, reject) => {
+      late = setTimeout(() => reject(new Error('Transcodeur Basis muet.')), 20000);
+      loader.parse(data, resolve, reject);
+    }).finally(() => clearTimeout(late));
     owned.push(map);
     map.colorSpace = srgb ? three.SRGBColorSpace : three.NoColorSpace;
     map.wrapS = map.wrapT = three.RepeatWrapping;

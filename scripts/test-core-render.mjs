@@ -6,6 +6,8 @@ import { boundedTemporalBlend, calmTemporalSample, reprojectVolumeUv, reprojecte
 import { TemporalVolumeNode } from '../src/core/render/TemporalVolumeNode.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { transcoder } from './refonte/c241-basis.mjs';
 import { createHash } from 'node:crypto';
 import { DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET, DETAIL_OCTAVE2_WEIGHT, detailPhase, detailOctave2Coordinate } from '../src/core/render/flameShading.ts';
 import { NOISE_FBM_PERIODS, NOISE_FBM_WEIGHTS, NOISE_SIZE, createNoiseLatticeData, createNoiseVolumeData, latticeFade, latticeLookup, sampleNoiseLattices, sampleNoiseTexture } from '../src/core/noise.ts';
@@ -2391,6 +2393,22 @@ test('C241: the scanned forest comes after the fire, replaces the drawn stones a
   const lost = make({ forest: () => Promise.reject(new Error('404')), dispose: () => undefined });
   lost.ambience.apply('clairiere', 1.8, { hearthCenter: [0, 0] }); assert.equal(await forestSettled(lost.ambience.group), 'absent'); console.warn = warn;
   assert.equal(lost.stones.visible, true); assert.ok(lost.ambience.group.getObjectByName('core/clearing-ground')); lost.ambience.dispose(); lost.weather.dispose();
+});
+
+test('C241: the Basis transcoder works where code made from strings is refused', async () => {
+  const code = readFileSync(new URL('../public/basis/basis_transcoder.js', import.meta.url), 'utf8');
+  assert.equal(code, transcoder(), 'regenerate with scripts/refonte/c241-basis.mjs'); assert.ok(!/newFunc|eval\(/.test(code));
+  const wasmBinary = readFileSync(new URL('../public/basis/basis_transcoder.wasm', import.meta.url));
+  const context = vm.createContext({ WebAssembly, console, performance, TextDecoder, setTimeout, URL }, { codeGeneration: { strings: false } });
+  assert.throws(() => vm.runInContext('new Function("return 1")', context));
+  vm.runInContext(code + '; globalThis.make = BASIS;', context); const basis = await new Promise((resolve) => { const module = { wasmBinary, onRuntimeInitialized: () => resolve(module) }; context.make(module); });
+  basis.initializeBasis();
+  for (const [name, alpha] of [['buche-couleur', true], ['sol-relief', false], ['fougere-couleur', true]]) {
+    const file = new basis.KTX2File(vm.runInContext('(n) => new Uint8Array(n)', context)(0).constructor.from(readFileSync(new URL(`../public/scene-library/foret/${name}.ktx2`, import.meta.url))));
+    assert.ok(file.isValid(), name); assert.ok(file.getWidth() >= 512 && file.getLevels() > 5); assert.equal(Boolean(file.getHasAlpha()), alpha, name); assert.ok(file.startTranscoding());
+    const size = file.getImageTranscodedSizeInBytes(3, 0, 0, 13), out = vm.runInContext('(n) => new Uint8Array(n)', context)(size); // RGBA32, a small level
+    assert.ok(file.transcodeImage(out, 3, 0, 0, 13, 0, -1, -1), name); assert.ok(new Set(out).size > 8, 'a picture, not a flat colour'); file.close(); file.delete();
+  }
 });
 
 test('C217: the plain and the quarry leave the scene and the camera free', () => {

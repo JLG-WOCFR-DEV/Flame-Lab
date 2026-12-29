@@ -32,9 +32,11 @@ export interface FlameSheetParams {
   contrast: number;
   pivot: number;
   blue: number;
+  /** C243: size of what the film keeps of the skins (m), whatever the cells: filmSoftness. 0: every cell, as before. */
+  soften: number;
 }
 
-export const FLAME_SHEETS: Readonly<FlameSheetParams> = Object.freeze({ strength: 10, heat: 0.8, width: 0.12, soot: 0.3, fuel: 5, body: 0.4, contrast: 0, pivot: 1, blue: 1 });
+export const FLAME_SHEETS: Readonly<FlameSheetParams> = Object.freeze({ strength: 10, heat: 0.8, width: 0.12, soot: 0.3, fuel: 5, body: 0.4, contrast: 0, pivot: 1, blue: 1, soften: 0 });
 
 /** Settings of a recipe: those above, but the ones it gives itself (the Torch keeps its clear core). */
 export const recipeSheets = (preset: Pick<FlamePreset, 'flameSheets'>): FlameSheetParams =>
@@ -81,4 +83,29 @@ export function filmFire(rgb: readonly [number, number, number], p: Pick<FlameSh
   const peak = Math.max(...rgb, 1e-6), grey = Math.min(...rgb), flame = 1 - grey / peak;
   const gain = Math.min(FILM_GAIN[1], Math.max(FILM_GAIN[0], (peak * flame / p.pivot) ** p.contrast));
   return [0, 1, 2].map((k) => grey * (1 + (p.blue - 1) * flame * flame) + (rgb[k] - grey) * gain) as [number, number, number];
+}
+
+/**
+ * C243 — what a film keeps of a skin. A grid twice as fine wrinkles the skins twice as fine: real hot gas is thick
+ * enough to iron those wrinkles out, and the shutter smears what is left. So the march reads the heat and the soot
+ * averaged over eight reads: a small cube, stretched along the path of the gas while the shutter is open.
+ * Written by the light pass (half the resolution), in the channels of the sharpening the film leaves out.
+ * The simulation is untouched: the wood burns as it did.
+ */
+/** Seconds the shutter stays open: half of an image at 24 images a second. */
+export const FILM_SHUTTER = 1 / 48;
+/** Farthest read (cells): inside the halo of the empty-space skip. */
+export const SOFT_REACH = 3;
+export const SOFT_TAPS: readonly { along: number; corner: readonly [number, number, number] }[] = [
+  [-1, -1, -1], [1, 1, -1], [1, -1, 1], [-1, 1, 1], [1, 1, 1], [-1, -1, 1], [-1, 1, -1], [1, -1, -1],
+].map((corner, i) => ({ along: (i - 3.5) / 7, corner: corner as [number, number, number] }));
+
+/** Share of the averaged heat in the skins, and radius of the average (cells): whole on fine grids, slight on coarse ones. */
+export const filmSoftness = (soften: number, cellSize: number): number => (soften > 0 ? Math.min(1, soften / cellSize) : 0);
+
+/** Places read around a cell (cells) for a gas at `velocity` (m/s): mirror of the light pass. */
+export function softReads(velocity: readonly [number, number, number], radius: number, cellSize: number): [number, number, number][] {
+  const streak = velocity.map((v) => v * FILM_SHUTTER / cellSize), length = Math.max(Math.hypot(...streak), 1e-6);
+  const kept = Math.min(1, Math.max(SOFT_REACH - radius, 0) / (length / 2));
+  return SOFT_TAPS.map((tap) => [0, 1, 2].map((k) => streak[k] * kept * tap.along + tap.corner[k] * radius) as [number, number, number]);
 }

@@ -99,7 +99,7 @@ import {
   OPENNESS_PATHS, OPENNESS_REACH, OPENNESS_SAMPLES, RIM_ANISOTROPY, RIM_STEPS, SHOULDER_KNEE, SMOKE_LOOK, SMOKE_LOOK_OFF, SMOKE_SOLID_EXTINCTION,
   TEAR_CELLS, TEAR_FINE, TEAR_FREQUENCY, TEAR_NOISE, rimColour, rimDirection, tearPhase, type SmokeLookParams,
 } from './smokeLook.ts';
-import { ERF, FILM_GAIN, FLAME_SHEETS, SHEET_FLAT, type FlameSheetParams } from './flameSheets.ts';
+import { ERF, FILM_GAIN, FLAME_SHEETS, FILM_SHUTTER, SHEET_FLAT, SOFT_REACH, SOFT_TAPS, filmSoftness, type FlameSheetParams } from './flameSheets.ts';
 import { DETAIL_FLOW_MAX_SPEED, detailFlowPhases } from './detailFlow.ts';
 import { BLAST_LOOK } from '../fx/pyro.ts';
 import type { ExportView } from '../persistence/sheetFraming.ts';
@@ -198,7 +198,7 @@ export class FlameVolumeRenderer {
   /** C188: luminous sheets last asked for (setFlameSheets); an export keeps its own until endExport(). */
   private flameSheetsAsked = false;
   private flameSheetParams: FlameSheetParams = { ...FLAME_SHEETS };
-  private readonly sheetUniforms = { contrast: uniform(0), pivot: uniform(1), blue: uniform(1), strength: uniform(0), heat: uniform(FLAME_SHEETS.heat), width: uniform(FLAME_SHEETS.width), soot: uniform(FLAME_SHEETS.soot), fuel: uniform(FLAME_SHEETS.fuel), body: uniform(1) } as Record<keyof FlameSheetParams, Node>;
+  private readonly sheetUniforms = { contrast: uniform(0), pivot: uniform(1), blue: uniform(1), strength: uniform(0), heat: uniform(FLAME_SHEETS.heat), width: uniform(FLAME_SHEETS.width), soot: uniform(FLAME_SHEETS.soot), fuel: uniform(FLAME_SHEETS.fuel), body: uniform(1), soften: uniform(0) } as Record<keyof FlameSheetParams, Node>;
   private readonly smokeUniforms = {
     rimDirection: uniform(new THREE.Vector3(0, 1, 0)), rimColour: uniform(new THREE.Vector3()),
     openness: uniform(0), tears: uniform(0), tone: uniform(0), shoulder: uniform(0), tearPhase: uniform(new THREE.Vector3()),
@@ -655,6 +655,7 @@ export class FlameVolumeRenderer {
     u.strength.value = on ? p.strength : 0;
     u.contrast.value = on ? p.contrast : 0; u.pivot.value = Math.max(p.pivot, 1e-3); u.blue.value = p.blue;
     u.heat.value = p.heat; u.width.value = Math.max(p.width, 1e-3); u.soot.value = p.soot; u.fuel.value = p.fuel; u.body.value = p.body;
+    u.soften.value = on && p.contrast > 0 ? filmSoftness(p.soften, this.solver.grid.cellSize) : 0;
     this.temporalPass.resetHistory();
   }
 
@@ -817,7 +818,7 @@ export class FlameVolumeRenderer {
       this.renderer.compute(this.dilationPass);
     }
     const stride = Math.max(1, Math.round(this.params.lightUpdateStride));
-    const shouldComputeLight = forceLight || this.lightDirty || stride <= 1 || this.lightFrame % stride === 0;
+    const shouldComputeLight = forceLight || this.lightDirty || stride <= 1 || this.sheetUniforms.soften.value > 0 || this.lightFrame % stride === 0;
     this.lightFrame += 1;
     if (shouldComputeLight) {
       this.lightDirty = false;
@@ -1189,7 +1190,16 @@ export class FlameVolumeRenderer {
       // C76 low pass (mirror: sharpenBlockMean): at the voxel centre, the shared corner of its
       // 2³ fine cells, one trilinear read is their mean. Skipped when the gain is 0 (B, A unread).
       const low = vec2(0, 0).toVar();
+      const soft = this.sheetUniforms.soften;
       If(this.u.sharpen.greaterThan(0), () => { low.assign(texture3D(solver.scalars, uvw, 0).yz); });
+      // C243 (mirror: flameSheets.ts softReads): what a film keeps of the fire, over the streak of the shutter.
+      If(soft.greaterThan(0), () => {
+        const cells = texture3D(solver.velocity, uvw, 0).xyz.mul(FILM_SHUTTER / solver.grid.cellSize).toVar();
+        cells.mulAssign(min(float(1), float(SOFT_REACH).sub(soft).max(0).div(length(cells).mul(0.5).max(1e-6))));
+        const sum = vec2(0, 0).toVar();
+        for (const tap of SOFT_TAPS) sum.addAssign(texture3D(solver.scalars, uvw.add(cells.mul(tap.along).add(vec3(...tap.corner).mul(soft)).div(vec3(fine[0], fine[1], fine[2]))), 0).yz);
+        low.assign(sum.div(SOFT_TAPS.length));
+      });
       textureStore(this.lightVolume, c, vec4(exp(depth.negate()), glow.min(FIRE_GLOW_MAX), low.x, low.y)).toWriteOnly();
     })().compute(dims[0] * dims[1] * dims[2]).setName('core/light-volume');
   }
@@ -1401,6 +1411,12 @@ export class FlameVolumeRenderer {
           };
           heat.assign(sharpen(heat, low.b));
           soot.assign(sharpen(soot, low.a));
+        });
+        // C243: the heat of the skins as a film keeps it, without the wrinkles no lens resolves.
+        If(this.sheetUniforms.soften.greaterThan(0), () => {
+          const kept = texture3D(this.lightVolume, warped, 0);
+          heat.assign(mix(heat, kept.b, this.sheetUniforms.soften));
+          soot.assign(mix(soot, kept.a, this.sheetUniforms.soften));
         });
         // C178/C189 T1 (mirror: smokeCoolness, tearFactor): read tear noise only inside cool visible smoke.
         const coolness: Node = smokeLight && float(1).sub(smoothstep(u.heatFloor.mul(0.5), u.heatFloor.add(0.35), heat)).toVar();

@@ -10,6 +10,7 @@ import { RENDER_PROFILES, type RenderProfileId } from '../renderProfiles.ts';
 import { DEFAULT_COMBUSTION } from '../sim/combustion.ts';
 import type { GridTier } from '../sim/gridSpec.ts';
 import type { FlameRenderParams } from './flameShading.ts';
+import { recipeSheets } from './flameSheets.ts';
 import { SMOKE_LOOK, type SmokeLookParams } from './smokeLook.ts';
 
 export interface UltraProfileExtras {
@@ -94,7 +95,7 @@ export function tierGlowRadiusScale(tier: GridTier): number {
 export function resolveUltraRenderPatch(
   profileId: RenderProfileId,
   tier: GridTier,
-  preset: Pick<FlamePreset, 'id' | 'combustion'>,
+  preset: Pick<FlamePreset, 'id' | 'combustion' | 'flameSheets'>,
   baseRender: Readonly<FlameRenderParams>,
 ): Partial<FlameRenderParams> {
   const spec = ULTRA_PROFILES[profileId];
@@ -102,15 +103,17 @@ export function resolveUltraRenderPatch(
     return { pyroGlow: baseRender.pyroGlow, fireGlowRadius: baseRender.fireGlowRadius };
   }
   const patch: Partial<FlameRenderParams> = {};
+  // C243: under the film, the glow of the smoke filled the dark gaps between the skins with red: the recipe's own is kept.
+  const filmed = recipeSheets(preset).contrast > 0;
   const sootYield = preset.combustion.sootYield ?? DEFAULT_COMBUSTION.sootYield;
   const pyroEligible = sootYield >= 0.25 && preset.id !== 'bougie' && preset.id !== 'chalumeau' && preset.id !== 'fumee';
   if (baseRender.pyroGlow > 0) {
-    patch.pyroGlow = Math.min(3, baseRender.pyroGlow * spec.pyroGlowFactor);
+    patch.pyroGlow = Math.min(3, baseRender.pyroGlow * (filmed ? 1 : spec.pyroGlowFactor));
   } else if (pyroEligible && spec.pyroGlowFloor > 0) {
     patch.pyroGlow = spec.pyroGlowFloor;
   }
   const baseMs = RENDER_PROFILES[profileId].multiScatter;
-  if (spec.multiScatterFloor > 0) {
+  if (spec.multiScatterFloor > 0 && !filmed) {
     patch.multiScatter = Math.max(baseMs, spec.multiScatterFloor);
   }
   if (spec.scaleGlowWithGrid && (tier === 'L' || tier === 'XL')) {

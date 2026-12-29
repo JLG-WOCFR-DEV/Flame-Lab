@@ -20,7 +20,7 @@ import { sameMarch } from './refonte/c127-march-shader.mjs';
 import { uniform } from 'three/tsl';
 import { OPENNESS_PATHS, OPENNESS_SAMPLES, SHOULDER_KNEE, SMOKE_LOOK, TEAR_FREQUENCY, rimColour, rimDirection, scatterAlbedo, shoulderColour, skyOpenness, smokeCoolness, tearFactor, tearPhase } from '../src/core/render/smokeLook.ts';
 import { foyerPreset } from '../src/core/foyer.ts';
-import { FILM_GAIN, FLAME_SHEETS, filmFire, recipeSheets, sheetEmission, sheetMean, sheetsSuit } from '../src/core/render/flameSheets.ts';
+import { FILM_GAIN, FILM_SHUTTER, FLAME_SHEETS, SOFT_REACH, SOFT_TAPS, filmFire, filmSoftness, recipeSheets, sheetEmission, sheetMean, sheetsSuit, softReads } from '../src/core/render/flameSheets.ts';
 import { Ambience, AMBIENCES, Weather } from '../src/core/render/ambience.ts';
 import { QUARRY, blockPlaces, plainHeight, quarryGeometry } from '../src/core/render/openGrounds.ts';
 import { CLEARING, PIT_TOPS, SCAN_HEIGHT, forestLayout, groundHeight, needlePlaces, pineTrunk, treePlaces } from '../src/core/render/clearingGeometry.ts';
@@ -2289,6 +2289,36 @@ test('C188: a recipe may set its own sheets; the Torch keeps the whole of its cl
   volume.dispose();
 });
 
+test('C243: the film keeps the same skins on every grid, smeared by the shutter, never past the halo of the skip', () => {
+  const mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
+  // Eight reads whose mean is the place itself, whatever the gas does; the cube is whole.
+  for (let k = 0; k < 3; k += 1) assert.ok(Math.abs(mean(SOFT_TAPS.map((tap) => tap.corner[k]))) < 1e-12);
+  assert.equal(new Set(SOFT_TAPS.map((tap) => tap.corner.join())).size, 8); assert.ok(Math.abs(mean(SOFT_TAPS.map((tap) => tap.along))) < 1e-12);
+  assert.ok(SOFT_REACH <= OCCUPANCY_BLOCK - 1, 'dans le halo du saut des vides');
+  for (const velocity of [[0, 0, 0], [0.3, 1.2, -0.2], [0, 3, 0], [9, 40, 5]]) for (const [radius, cell] of [[1, 0.007], [0.57, 0.014]]) {
+    const reads = softReads(velocity, radius, cell);
+    for (let k = 0; k < 3; k += 1) { assert.ok(Math.abs(mean(reads.map((r) => r[k]))) < 1e-9, 'rien ne se déplace'); assert.ok(reads.every((r) => Math.abs(r[k]) <= SOFT_REACH + 1e-9), 'portée bornée'); }
+  }
+  // Slow gas: the streak is the path covered while the shutter is open.
+  const slow = softReads([0, 0.6, 0], 0, 0.014).map((r) => r[1]); assert.ok(Math.abs(Math.max(...slow) - Math.min(...slow) - 0.6 * FILM_SHUTTER / 0.014) < 1e-9);
+  // Whole on the fine grids, slight on the coarse ones, absent when not asked.
+  assert.equal(filmSoftness(0, 0.007), 0); assert.equal(filmSoftness(0.008, 0.007), 1); assert.ok(filmSoftness(0.008, 0.014) < 0.6);
+  // A ripple of two cells goes; a tongue of sixteen stays.
+  const kept = (period) => { const reads = softReads([0, 0, 0], 1, 0.007); return Math.abs(mean(reads.map((r) => Math.cos(2 * Math.PI * r[0] / period) * Math.cos(2 * Math.PI * r[1] / period)))); };
+  assert.ok(kept(4) < 0.05 && kept(16) > 0.8, `${kept(4)} ${kept(16)}`);
+  // The renderer: light pass each image while it is read, nothing without the film, back to 0 when off.
+  const volume = c127Volume(), u = volume.sheetUniforms, own = recipeSheets(PRESETS.find((preset) => preset.id === 'bois'));
+  volume.setFlameSheets(true, own); assert.equal(u.soften.value, filmSoftness(own.soften, volume.solver.grid.cellSize)); assert.ok(u.soften.value > 0);
+  volume.setFlameSheets(true, { contrast: 0 }); assert.equal(u.soften.value, 0, 'sans film, l’image d’avant');
+  volume.setFlameSheets(false, own); assert.equal(u.soften.value, 0);
+  volume.dispose();
+  // Filmed recipes keep the smoke glow they ask for in Détaillé and Ultra.
+  for (const id of ['detailed', 'ultra']) {
+    const logs = foyerPreset(PRESETS.find((preset) => preset.id === 'bois'), 'buches'), base = { ...DEFAULT_RENDER, ...logs.render }, patch = resolveUltraRenderPatch(id, 'XL', logs, base);
+    assert.equal(patch.pyroGlow, base.pyroGlow); assert.ok(!('multiScatter' in patch));
+  }
+});
+
 test('C188: the sheets are uniforms only; an export keeps its own', () => {
   const volume = c127Volume(), material = volume.mesh.material, u = volume.sheetUniforms;
   assert.equal(volume.flameSheets, false); assert.equal(u.strength.value, 0);
@@ -2496,8 +2526,10 @@ test('C218b: ultraProfile stays neutral on low/balanced tiers and scales pyroGlo
   assert.equal(tierGlowRadiusScale('S'), 1);
   assert.equal(tierGlowRadiusScale('M'), 1);
   assert.ok(tierGlowRadiusScale('L') > 1 && tierGlowRadiusScale('XL') > tierGlowRadiusScale('L'));
-  const detailedL = resolveUltraRenderPatch('detailed', 'L', bois, baseBois);
-  const ultraXL = resolveUltraRenderPatch('ultra', 'XL', bois, baseBois);
+  // C243: the filmed recipes keep their own glow (test above); the factors serve the others.
+  const plain = { ...bois, flameSheets: true };
+  const detailedL = resolveUltraRenderPatch('detailed', 'L', plain, baseBois);
+  const ultraXL = resolveUltraRenderPatch('ultra', 'XL', plain, baseBois);
   assert.ok(detailedL.pyroGlow > baseBois.pyroGlow);
   assert.ok(ultraXL.pyroGlow > detailedL.pyroGlow);
   assert.ok(ultraXL.multiScatter >= 0.85 && detailedL.multiScatter >= 0.5);

@@ -332,7 +332,8 @@ export const PRESETS: readonly FlamePreset[] = [
     embers: { rate: 95, lifeMin: 1.1, lifeMax: 3.4, heatMin: 1450, heatMax: 1950, radius: 0.0024, intensity: 34, flutter: 17, kick: 0.95, shutter: 1 / 110 },
     // C210: less soot asked and fuel less dark than by default, or the tongues hang above the logs.
     // C221: slight luminous body kept under the silky skins while preserving dark gaps.
-    flameSheets: { body: 0.05, strength: 6.4, width: 0.1, soot: 0.12, fuel: 1.45, contrast: 1.28, pivot: 1.0, blue: 0.5 },
+    // C243: exposed for the gaps, like the reference films: the core clips to ivory, amber stays at the thin edges.
+    flameSheets: { body: 0.05, strength: 15, width: 0.1, soot: 0.2, fuel: 3.6, contrast: 1.5, pivot: 1.1, blue: 0.5, soften: 0.008 },
   },
   {
     id: 'torche',
@@ -376,7 +377,7 @@ export const PRESETS: readonly FlamePreset[] = [
     decorLight: 1,
     heatHaze: 3.6,
     embers: { rate: 130, lifeMin: 1.2, lifeMax: 3.6, heatMin: 1400, heatMax: 1900, radius: 0.0032, intensity: 32, flutter: 15, kick: 1.1, shutter: 1 / 110 },
-    flameSheets: { body: 0.08, strength: 21, width: 0.09, contrast: 1.18, pivot: 0.48, blue: 0.5 },
+    flameSheets: { body: 0.08, strength: 36, width: 0.09, contrast: 1.4, pivot: 0.7, blue: 0.5, soften: 0.016 },
   },
   {
     id: 'lance',
@@ -440,7 +441,7 @@ export const PRESETS: readonly FlamePreset[] = [
     collapse: cabinCollapse(),
     ambience: 'clairiere',
     // C210: the image only. Stronger eddies kept the house from catching.
-    flameSheets: { body: 0.1, strength: 18, width: 0.1, contrast: 1.2, pivot: 0.8, blue: 0.5 },
+    flameSheets: { body: 0.1, strength: 34, width: 0.1, contrast: 1.4, pivot: 1, blue: 0.5, soften: 0.008 },
     sceneLight: { hemisphere: 1.1, key: 2.2, keyColor: 0x9db4ff },
     // Every firebrand lands where the camera of the recipe sees it.
     rescue: {

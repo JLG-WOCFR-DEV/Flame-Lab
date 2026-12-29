@@ -5,7 +5,7 @@ export const MAX_DEEP_LINK_LENGTH = 16_384;
 // C204: the fire on screen (welcomeFire.ts) and the ambience (ambienceLink.ts) are named by shared links.
 export const DEEP_LINK_QUERY_VALUES = Object.freeze({
   scene: Object.freeze(['piece', 'bougie', 'arbre', 'ruine']),
-  preset: Object.freeze(['bougie', 'bois', 'torche', 'brasier', 'lance', 'fumee', 'cabane', 'festival', 'couloir', 'arene', 'tornade', 'chalumeau', 'explosion']),
+  preset: Object.freeze(['bougie', 'bois', 'torche', 'brasier', 'lance', 'fumee', 'cabane', 'festival', 'couloir', 'arene', 'tornade', 'chalumeau', 'explosion', 'jet']),
   tier: Object.freeze(['S', 'M', 'L', 'XL']),
   foyer: Object.freeze(['buches', 'buches-froid']),
   decor: Object.freeze(['studio', 'clairiere', 'plaine', 'carriere', 'lune', 'forge', 'mouille']),

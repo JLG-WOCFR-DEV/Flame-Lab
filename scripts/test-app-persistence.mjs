@@ -389,6 +389,7 @@ test('C122: les préréglages couvrent les dix recettes et respectent l’orient
     tornade: [[0.55, 0], [0.9, 2.6], [3.5, 5.3]],
     chalumeau: [[0.25, 0], [0.4, 1.1], [1.5, 2.3]],
     explosion: [[0.2, 0], [0.35, 1], [1.3, 2]],
+    jet: [[0.4, 0], [0.7, 2], [2.7, 4.1]],
   };
   const reference = [2, -3, 5];
   const closeTo = (actual, value) => assert.ok(Math.abs(actual - value) < 1e-8, `${actual} ≠ ${value}`);

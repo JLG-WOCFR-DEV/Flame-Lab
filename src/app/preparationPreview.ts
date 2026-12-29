@@ -4,7 +4,7 @@ import type { PresetId } from '../core/presets.ts';
 export const PREVIEW_ATLAS: Readonly<Record<PresetId, string>> = {
   bougie: 'bougie', bois: 'bois', torche: 'torche', brasier: 'brasier',
   lance: 'lance', fumee: 'fumee', cabane: 'cabane', festival: 'festival',
-  couloir: 'couloir', arene: 'arene', tornade: 'tornade', chalumeau: 'chalumeau', explosion: 'explosion',
+  couloir: 'couloir', arene: 'arene', tornade: 'tornade', chalumeau: 'chalumeau', explosion: 'explosion', jet: 'jet',
 };
 export const PREVIEW_SCENE_ATLAS = {
   piece: { preset: 'bois', atlas: 'scene-piece' },

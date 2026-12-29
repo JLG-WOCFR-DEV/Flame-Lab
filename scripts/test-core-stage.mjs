@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FlameCore } from '../src/core/FlameCore.ts';
 import { entryCamera, projectFractions } from '../src/app/entryFraming.ts';
+import { StagedSources } from '../src/core/fx/jet.ts';
 import { PyroSession } from '../src/core/fx/pyro.ts';
 import { aftermath, blastBrushes, spinBrushes, turned } from '../src/core/fx/stage.ts';
 import { getPreset, PRESETS } from '../src/core/presets.ts';
@@ -48,7 +49,7 @@ test('explosion : bornée, jamais symétrique, la même à chaque relance', () =
 });
 
 test('explosion : la mèche, puis le feu au sol qui grandit ; la relance remet la mèche', () => {
-  const core = Object.assign(Object.create(FlameCore.prototype), { preset: bomb, blownAt: null, staged: { time: NaN, of: null, blown: null, brushes: [] }, solver: { simulationTime: 5 } });
+  const core = Object.assign(Object.create(FlameCore.prototype), { preset: bomb, blownAt: null, staged: new StagedSources(), solver: { simulationTime: 5 } });
   assert.equal(core.recipeBrushes, bomb.brushes);
   core.blownAt = 5; const at = (t) => { core.solver.simulationTime = 5 + t; return core.recipeBrushes[0]; };
   assert.equal(at(0).id, 'reste'); assert.equal(at(0).enabled, false); assert.ok(at(0.5).fuelRate < at(0.7).fuelRate); assert.equal(at(3).fuelRate, bomb.blast.after[0].fuelRate);
@@ -81,5 +82,5 @@ test('cadrage : le tourbillon et la boule tiennent entre les boutons, au télép
 });
 
 test('rien ne change pour les autres recettes', () => {
-  for (const preset of PRESETS) if (!['tornade', 'explosion'].includes(preset.id)) for (const key of ['spin', 'blast', 'crate', 'emberSource']) assert.equal(preset[key], undefined, `${preset.id} ${key}`);
+  for (const preset of PRESETS) if (!['tornade', 'explosion'].includes(preset.id)) for (const key of ['spin', 'blast', 'crate', ...(preset.id === 'jet' ? [] : ['emberSource', 'stream'])]) assert.equal(preset[key], undefined, `${preset.id} ${key}`);
 });

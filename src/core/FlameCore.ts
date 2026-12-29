@@ -49,7 +49,7 @@ import { HearthKeeper } from './hearthKeeper.ts';
 import { WOOD_PACE } from './hearthLife.ts';
 import { FoyerSession, type WetnessState } from './foyerSession.ts';
 import { buildCollapseLayout, collapsePuffs, type CollapseLayout } from './sim/collapse.ts';
-import { aftermath, spinBrushes } from './fx/stage.ts';
+import { StagedSources } from './fx/jet.ts';
 import { CrateLook } from './render/crateLook.ts';
 import { KindlingLook } from './render/kindlingLook.ts';
 import { LIGHTING, ease, type LightingPhase } from './lighting.ts';
@@ -221,7 +221,7 @@ export class FlameCore implements FlameEngine {
   /** C213: kindling and match of the hearth that can be laid cold. */
   private kindling: KindlingLook | null = null;
   private moon = 0;
-  private readonly staged: { time: number; of: FlamePreset | null; blown: number | null; brushes: readonly FlameBrush[] } = { time: Number.NaN, of: null, blown: null, brushes: NO_BRUSHES };
+  private readonly staged = new StagedSources();
   private pyro = new PyroSession();
   private trail = new FuelTrail();
   private reactive = new ReactiveProps();
@@ -2025,7 +2025,7 @@ export class FlameCore implements FlameEngine {
     this.house = layout && preset.rescue ? { layout, whole: initialTally(layout, { ...DEFAULT_SOLID_FUEL, ...preset.solidFuel }.woodLoad) } : null;
     // C171.3: one wetness grid per C55 log of a combustible recipe (none in the catalogue).
     const wetness = this.foyerSession?.configureForBuild(preset, Boolean(woodBox));
-    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, woodVapour: preset.solidFuel?.vapourSpread, wallWater: Boolean(preset.solidFuel?.soakRate), collapse, movingObstacle: paddleEnabled, wetness,
+    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, woodVapour: preset.solidFuel?.vapourSpread, wallWater: Boolean(preset.solidFuel?.soakRate), stream: Boolean(preset.stream), collapse, movingObstacle: paddleEnabled, wetness,
       emptyPressureDomain: preset.id === 'brasier' && this.tier === 'M' });
     this.solver.setEmptyPressureEnabled(this.renderProfileId === 'detailed' || this.renderProfileId === 'ultra');
     if (paddleEnabled) {
@@ -2154,17 +2154,8 @@ export class FlameCore implements FlameEngine {
   private get recipeBrushes(): readonly FlameBrush[] {
     if (this.wick) return this.wick.brushes;
     if (this.rescueRun) return this.rescueRun.source(this.preset.brushes);
-    if (this.preset.spin || this.blownAt != null) return this.stagedBrushes();
+    if (StagedSources.plays(this.preset, this.blownAt)) return this.staged.at(this.preset, this.solver, this.blownAt, SIMULATION_DT);
     return this.foyerSession ? this.foyerSession.recipeBrushes(this.preset) : this.preset.brushes;
-  }
-
-  /** C212: the brushes a recipe moves or changes by itself, worked out once per simulated instant. */
-  private stagedBrushes(): readonly FlameBrush[] {
-    const time = this.solver.simulationTime, staged = this.staged, { spin, blast, brushes } = this.preset, blown = this.blownAt;
-    if (staged.time === time && staged.of === this.preset && staged.blown === blown) return staged.brushes;
-    staged.time = time; staged.of = this.preset; staged.blown = blown;
-    staged.brushes = blown !== null && blast ? aftermath(blast, time - blown) : spin ? spinBrushes(brushes, spin, time) : brushes;
-    return staged.brushes;
   }
 
   /** C176.2: grid occupancy of the recipe with its first `count` added logs. */
@@ -2276,7 +2267,7 @@ export class FlameCore implements FlameEngine {
     if (this.metrics.fx) this.toolEar(this.metrics.fx, brushes, input.domainHeight);
     const runoff = this.runoff;
     if (runoff && this.scenePaddle) runoff.step(this.scenePaddle.body, brushes.find(b => b.id === 'outil-eau'), dt, input.domainHeight);
-    if (!primed && !this.wick && !this.rescueRun && !this.preset.spin && !this.preset.blast && !runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && fx.length === 0 && previousCount === 0) return;
+    if (!primed && !this.wick && !this.rescueRun && !this.preset.blast && !StagedSources.plays(this.preset, null) && !runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && fx.length === 0 && previousCount === 0) return;
     let transient = brushes;
     if (show.length > 0 || spells.length > 0 || carried.length > 0 || fx.length > 0) {
       // Light and activity read toolBrushes: the score and the spells count as transient brushes.
@@ -2687,6 +2678,9 @@ export class FlameCore implements FlameEngine {
     // C203: during a rescue the counts tell how much burns, not the brush that started it.
     if (this.rescueRun) this.metrics.activity.fire = Math.max(this.rescueRun.fire, rest > 0 ? 0.35 * burning / rest : 0);
     this.metrics.activity.jet = held ? 1 : 0;
+    // C250: the stream is the fire of its recipe, and roars with its pressure.
+    const pressure = this.staged?.pressure ?? null;
+    if (pressure !== null) { this.metrics.activity.jet = Math.max(this.metrics.activity.jet, pressure); this.metrics.activity.fire *= 0.15 + 0.85 * pressure; }
     // Share of the recipe's own fuel that water has put out (0 dry, 1 drowned).
     // C207: a candle that ends, or takes a breath, is weak but not wet.
     const dry = this.wick?.lit ? this.recipeBrushes.reduce((sum, b) => sum + estimateBrushPower(b), 0) : rest;
@@ -2735,6 +2729,7 @@ export class FlameCore implements FlameEngine {
       dressed: Boolean(this.flameShadows?.dressed), now, dt,
       scratchRight: this.propRight, scratchUp: this.propUp, scratchToward: this.propToward, scratchJetStart: this.jetStart,
     });
+    if (this.preset.stream) this.staged.hold(lance, now);
   }
 
   /** C213: the eye gets used to the night when the logs are cold: moonlight on the wood, gone once the fire is up. */

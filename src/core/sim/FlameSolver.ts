@@ -42,6 +42,7 @@ import { windAtTime, type WindGust } from './windGust.ts';
  * dispose(), all toggles are uniforms or CPU dispatch choices.
  */
 import { BED_SIZE, type WetFuel } from './emitters.ts';
+import { JetStreamNodes } from './jetStreamNodes.ts';
 import * as THREE from 'three/webgpu';
 import {
   Fn,
@@ -195,6 +196,8 @@ const COMBUSTION_KEYS = Object.keys(DEFAULT_COMBUSTION) as (keyof CombustionPara
 const FLOW_SCALAR_KEYS = Object.keys(DEFAULT_FLOW).filter((key) => key !== 'wind') as Exclude<keyof FlowParams, 'wind'>[];
 
 export interface FlameSolverOptions {
+  /** C250: a burning stream feeds the grid (jetStream.ts); false or absent: the historic graphs. */
+  stream?: boolean;
   /** C74 experimental analytic wall. False preserves the original shader graphs. */
   movingObstacle?: boolean;
   emptyPressureDomain?: boolean;
@@ -304,6 +307,8 @@ export class FlameSolver {
 
   private readonly renderer: THREE.WebGPURenderer;
   private readonly moving: MovingObstacleNodes | null;
+  /** C250: the stream of the recipe, set once per step; null without one. */
+  readonly stream: JetStreamNodes | null;
   private readonly schedule: VCycleSchedule;
   private readonly owned: { dispose(): void }[] = [];
   private readonly velB: THREE.Storage3DTexture;
@@ -399,6 +404,7 @@ export class FlameSolver {
     this.owned.push(this.dryBed);
     if (options.movingObstacle && (options.woodBox || options.collapse)) throw new Error('Palette et bois combustible ne sont pas combinables dans ce prototype.');
     this.moving = options.movingObstacle ? new MovingObstacleNodes() : null;
+    this.stream = options.stream ? new JetStreamNodes() : null;
     this.emptyPressureDomain = options.emptyPressureDomain && !options.movingObstacle && !options.collapse ? uniform(0) : null;
     this.renderer = options.renderer;
     this.grid = options.grid;
@@ -1373,6 +1379,13 @@ export class FlameSolver {
         fuel.mulAssign(quench);
       }
 
+      if (this.stream) {
+        // C250 (jetStream.ts streamAt): the burning packets give their gas and keep it alight.
+        const jet = this.stream.sample(p);
+        fuel.addAssign(jet.rate.mul(jet.weight).mul(float(1).add(flickerNoise.mul(0.5))).mul(dt));
+        heat.assign(max(heat, this.stream.heat.mul(jet.weight)));
+      }
+
       // C52 (solidFuel.ts woodInjection): wood released by the solid neighbours.
       if (this.vapour) {
         // C188 (spreadVapourCpu): the same gas, spread over a few cells around the wood.
@@ -1925,6 +1938,12 @@ export class FlameSolver {
         const isForce = kind.greaterThan(0.5).and(kind.lessThan(1.5));
         v.assign(select(isFuel, (mix as (...args: Node[]) => Node)(v, dir.xyz.mul(dir.w), wgt.mul(rates.w)), v));
         v.addAssign(select(isForce, dir.xyz.mul(rates.z).mul(wgt).mul(dt), vec3(0)));
+      }
+
+      if (this.stream) {
+        // C250: the packets carry the gas along with them.
+        const jet = this.stream.sample(p);
+        v.assign((mix as (...args: Node[]) => Node)(v, jet.velocity, jet.weight.mul(this.stream.grip)));
       }
 
       v.mulAssign(exp(f.drag.mul(dt).negate()));

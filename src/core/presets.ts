@@ -24,8 +24,9 @@ import type { FirstPersonParams } from './tools.ts';
 import type { EmberParams } from './embers/emberModel.ts';
 import type { BlastSpec, SpinSpec } from './fx/stage.ts';
 import type { CrateSpec } from './render/crateLook.ts';
+import type { StreamSpec } from './sim/jetStream.ts';
 
-export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane' | 'festival' | 'couloir' | 'arene' | 'tornade' | 'chalumeau' | 'explosion';
+export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane' | 'festival' | 'couloir' | 'arene' | 'tornade' | 'chalumeau' | 'explosion' | 'jet';
 /** C55: authored visual meshes for capsule props (src/core/props). */
 export type PropModelId = 'buche';
 
@@ -94,6 +95,8 @@ export interface FlamePreset {
   /** C212 the recipe's own detonation and the fire it leaves (fx/stage.ts), and the crate it breaks. Recipe data only; TSL only. */
   readonly blast?: BlastSpec;
   readonly crate?: CrateSpec;
+  /** C250 a burning stream thrown in shots on the simulated clock (sim/jetStream.ts); needs `embers`, its drops are drawn with them. Recipe data only; TSL only. */
+  readonly stream?: StreamSpec;
   /**
    * C171.5: estimated strength of a fire that burns its own wood, [simulated s, 0…1] in order.
    * Measured once in the browser; it drives the sound and the gauges (no GPU readback), never the image.
@@ -634,6 +637,30 @@ export const PRESETS: readonly FlamePreset[] = [
     sceneLight: { hemisphere: 0.8, key: 1.3, keyColor: 0xa9b6ea },
     embers: { rate: 400, lifeMin: 1.2, lifeMax: 3.6, kick: 4, fall: 0.5, radius: 0.005, intensity: 26 },
     emberSource: createBrush('braises', { kind: 'fuel', shape: 'sphere', a: [0, 0.9, 0], radius: 0.8, softness: 0.05 }),
+  },
+  {
+    id: 'jet',
+    label: 'Grand jet',
+    description: 'Un lance-flammes tire par salves : le filet retombe en arc et roule en boules de feu.',
+    // C250: 6.25 cm cells in M (160 × 64 × 48), 10 × 4 × 3 m, the cell budget of the other recipes.
+    worldHeight: 4,
+    aspect: [9, 4, 3],
+    boundary: OPEN,
+    combustion: { burnRate: 4, heatRelease: 2.65, sootYield: 1.3, sootOxidation: 1.2, sootDissipation: 0.6, ignitionHeat: 0.25, linearCooling: 2.1, radiativeCooling: 1.1, fuelDissipation: 0.4, expansion: 0.3 },
+    flow: { buoyancy: 5.4, turbulence: 19, vorticity: 1.35, turbulenceScale: 1.55, turbulenceRise: 0.5, drag: 0.7, sootWeight: 0.1 },
+    render: { exposure: 1.15, sootExtinction: 14, smokeAlbedo: 0.3, gasGlow: 0.6, detailAmplitude: 0.3, detailScale: 3, bloomStrength: 0.12, bloomThreshold: 0.8, fireGlow: 0.2, edgeFade: 1, edgeFadeCells: 12, sharpen: 1, kelvinPerHeat: 1050 },
+    brushes: [],
+    stream: { nozzle: [-4.3, 1.2, 0], yaw: 0, pitch: 0.24, speed: 9.4, drag: 0.35, radius: 0.045, spread: 0.12, fuel: 32, heat: 1.1, grip: 18, shot: [5.5, 2.5], sway: 0.03, splash: { radius: 0.3, fuel: 14 } },
+    solids: [],
+    props: [],
+    camera: { position: [-5.1, 1.7, 6.5], target: [-1.4, 1.45, 0], fov: 42 },
+    lightGain: 12,
+    decorLight: 9,
+    heatHaze: 2,
+    ambience: 'carriere',
+    sceneLight: { hemisphere: 0.8, key: 1.3, keyColor: 0xa9b6ea },
+    embers: { rate: 200, lifeMin: 0.8, lifeMax: 2.4, kick: 2, fall: 0.5, radius: 0.004, intensity: 26 },
+    emberSource: createBrush('braises', { kind: 'fuel', shape: 'capsule', a: [-2.8, 1.6, 0], b: [2, 0.8, 0], radius: 0.4, softness: 0.05 }),
   },
 ];
 

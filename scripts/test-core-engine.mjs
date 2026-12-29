@@ -52,7 +52,7 @@ assert.equal(selectEngine('', true, ()=>{throw Error('private storage');}), 'tsl
 // C52: combustible-solid recipes are TSL-only; wasm falls back to TSL with a message.
 // C68: the spell arena is TSL-only too (spells are absent from the wasm engine).
 // The spectacle recipes (tornade, chalumeau, explosion) came after the wasm freeze: TSL only.
-assert.deepEqual([...TSL_ONLY_PRESETS], PRESETS.filter(p=>p.solidFuel||p.show||p.firstPerson||['arene','tornade','chalumeau','explosion'].includes(p.id)).map(p=>p.id));
+assert.deepEqual([...TSL_ONLY_PRESETS], PRESETS.filter(p=>p.solidFuel||p.show||p.firstPerson||['arene','tornade','chalumeau','explosion','jet'].includes(p.id)).map(p=>p.id));
 { const info=console.info; const messages=[]; console.info=m=>messages.push(m);
   try { assert.equal(selectEngine('?engine=wasm', false, undefined, 'cabane'), 'tsl'); assert.equal(selectEngine('', true, ()=>'wasm', 'cabane'), 'tsl'); }
   finally { console.info=info; }

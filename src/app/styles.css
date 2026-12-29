@@ -167,6 +167,7 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .recipe-art--couloir { background-image: url('/effect-library/couloir-card.webp'); }
 .recipe-art--arene { background-image: url('/effect-library/arene-card.webp'); }
 .recipe-art--tornade { background-image: url('/effect-library/tornade-card.webp'); }
+.recipe-art--jet { background-image: url('/effect-library/jet-card.webp'); }
 .recipe-art--chalumeau { background-image: url('/effect-library/chalumeau-card.webp'); }
 .recipe-art--explosion { background-image: url('/effect-library/explosion-card.webp'); }
 .scene-link[href*='scene=piece'] > .recipe-art--bois { background-image: url('/effect-library/scene-piece-card.webp'); }

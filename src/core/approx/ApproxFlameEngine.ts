@@ -1,3 +1,5 @@
+import { streamStandIn } from '../fx/jet.ts';
+import { createStreamState, streamPressure } from '../sim/jetStream.ts';
 import { windAtTime, type WindGust } from '../sim/windGust.ts';
 /**
  * Approximated zero-WebGPU fallback & low-end engine (Canvas 2D + CPU 3D projection).
@@ -684,7 +686,8 @@ export class ApproxFlameEngine implements FlameEngine {
     const combined = this.stepBrushes;
     let count = 0;
     if (!this.wetFuel && brushes.some(b => b.kind === 'quench')) this.wetFuel = new WetFuel();
-    for (const source of this.preset.brushes) {
+    const { stream } = this.preset;
+    for (const source of stream ? streamStandIn(stream, this.simulationTime, this.streamState) : this.preset.brushes) {
       combined[count++] = this.wetFuel?.apply(source, brushes, this.preset.worldHeight, dt, this.simulationTime) ?? source;
     }
     for (let i = 0; i < merged.length; i += 1) combined[count++] = merged[i];
@@ -1222,6 +1225,9 @@ export class ApproxFlameEngine implements FlameEngine {
     this.camera.updateMatrixWorld();
   }
 
+  /** C250: nodes of the stream of a recipe that throws one. */
+  private readonly streamState = createStreamState();
+
   private updateActivity(): void {
     let rest = 0, tools = 0;
     for (let i = 0; i < this.preset.brushes.length; i += 1) rest += estimateBrushPower(this.preset.brushes[i]);
@@ -1233,6 +1239,8 @@ export class ApproxFlameEngine implements FlameEngine {
       || this.carried?.state.firing === true;
     this.metrics.activity.fire = Number.isFinite(fire) ? fire : 0;
     this.metrics.activity.jet = held ? 1 : 0;
+    // C250: as in FlameCore.
+    if (this.preset.stream) { const push = streamPressure(this.preset.stream, this.simulationTime); this.metrics.activity.jet = Math.max(this.metrics.activity.jet, push); this.metrics.activity.fire = 0.15 + 0.85 * push; }
     // C216: water that hisses on the fire.
     this.metrics.fx.steam = this.metrics.fx.pour && this.wetFuel && this.simulationTime - this.wetFuel.lastSteam < 0.15 ? 2 : 0;
   }

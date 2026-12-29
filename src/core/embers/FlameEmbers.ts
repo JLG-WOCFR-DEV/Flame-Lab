@@ -10,6 +10,7 @@
  * Invariants: no readback, no allocation per step, one storage texture per
  * pass, reset() replays the same embers, dispose() idempotent.
  */
+import { createJetDrops } from '../render/jetDrops.ts';
 import * as THREE from 'three/webgpu';
 import {
   Fn, If, Loop, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cos, exp, float, floor, instanceIndex, int, ivec2, ivec3,
@@ -73,6 +74,7 @@ export class FlameEmbers {
   private readonly batch: Node[] = [];
   private readonly lut: THREE.DataTexture;
   private mesh: THREE.Mesh | null = null;
+  private drops: THREE.Mesh | null = null;
   private scenePass: Node = null;
   private current: 0 | 1 = 0;
   private stepIndex = 0;
@@ -211,6 +213,8 @@ export class FlameEmbers {
     this.mesh.frustumCulled = false;
     this.mesh.name = 'core/embers';
     this.scene.add(this.mesh);
+    // C250: the drops of a burning stream share this pass, its smoke and its lens.
+    if (this.solver.stream) this.scene.add(this.drops = createJetDrops(this.solver.stream, context.sceneViewZ, this.u.lens, (at: Node) => this.smoke(at)));
     this.scenePass = pass(this.scene, context.camera, { depthBuffer: false } as Node);
     context.sizeWithExport?.(this.scenePass);
     return this.scenePass.getTextureNode().rgb;
@@ -225,6 +229,7 @@ export class FlameEmbers {
       (this.mesh.material as THREE.Material).dispose();
       this.mesh = null;
     }
+    if (this.drops) { this.scene.remove(this.drops); this.drops.geometry.dispose(); (this.drops.material as THREE.Material).dispose(); this.drops = null; }
     this.scenePass?.dispose();
     for (const node of Object.values(this.passes)) node.dispose?.();
     for (const field of this.states) field.dispose();

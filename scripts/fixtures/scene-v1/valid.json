@@ -976,6 +976,71 @@
           "tier": "M"
         }
       }
+    },
+    {
+      "id": "recette-jet",
+      "engine": "tsl",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "jet",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              4.2,
+              2.1,
+              5
+            ],
+            "target": [
+              0,
+              1.4,
+              0
+            ],
+            "fov": 44
+          },
+          "tier": "M"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "jet",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              4.2,
+              2.1,
+              5
+            ],
+            "target": [
+              0,
+              1.4,
+              0
+            ],
+            "fov": 44
+          },
+          "tier": "M"
+        }
+      }
     }
   ]
 }

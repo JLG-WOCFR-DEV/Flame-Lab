@@ -266,7 +266,7 @@ for (let slot = 0; slot < 512; slot += 1) {
 }
 
 // Recipe data: embers over wood, and since C212/C221 in the whirl, blast and brasier; the other reference recipes build no pass.
-for (const preset of PRESETS) if (!['bois', 'brasier', 'cabane', 'tornade', 'explosion'].includes(preset.id)) assert.equal(preset.embers, undefined, `${preset.id} : débit nul`);
+for (const preset of PRESETS) if (!['bois', 'brasier', 'cabane', 'tornade', 'explosion', 'jet'].includes(preset.id)) assert.equal(preset.embers, undefined, `${preset.id} : débit nul`);
 for (const preset of PRESETS) if (preset.embers) emberCapacity(resolveEmbers(preset.embers));
 assert.ok(getPreset('cabane').embers.rate > 0);
 

@@ -13,7 +13,7 @@ import {
   positionGeometry, positionWorld, select, sin, smoothstep, texture3D, uniform, vec2, vec3,
 } from 'three/tsl';
 import { buildClearing, NIGHT_HAZE } from './nightClearing.ts';
-import type { PolarShadowOccluder } from './polarShadows.ts';
+import type { ScanSource } from './forestPack.ts';
 import { DUSK_HAZE, STORM_HAZE, buildPlain, buildQuarry } from './openGrounds.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TSL node typing, as in the other render files.
@@ -24,7 +24,7 @@ export type WeatherId = 'aucune' | 'pluie' | 'neige';
 
 export const AMBIENCES: readonly { id: AmbienceId; label: string; hint: string }[] = [
   { id: 'studio', label: 'Studio', hint: 'Fond neutre du studio.' },
-  { id: 'clairiere', label: 'Clairière', hint: 'Forêt de nuit, brume et lune, éclairés par le feu.' },
+  { id: 'clairiere', label: 'Clairière', hint: 'Forêt de pins, la nuit, dans la brume.' },
   { id: 'plaine', label: 'Plaine', hint: 'Terre craquelée sous un ciel d’orage qui tourne.' },
   { id: 'carriere', label: 'Carrière', hint: 'Gravier et gradins de pierre qui renvoient les éclairs.' },
   { id: 'lune', label: 'Pleine lune', hint: 'Nuit bleutée, brume et lune froide.' },
@@ -58,7 +58,6 @@ const PLACES: Partial<Record<AmbienceId, { haze: THREE.Color; near: number; far:
 
 export interface AmbienceApplyOptions {
   readonly hearthCenter?: readonly [number, number];
-  readonly hearthStones?: readonly PolarShadowOccluder[];
 }
 
 /**
@@ -95,6 +94,8 @@ export class Ambience {
   private readonly scene: THREE.Scene;
   private readonly floor: THREE.Mesh;
   private readonly weather: Weather;
+  /** The scans (C241), owned here. */
+  readonly scans?: ScanSource;
   /** 1 on the wet ground, 0 elsewhere (rain still wets any floor a little). */
   private readonly wet = uniform(0);
   /** Size of the puddle pattern (world units per puddle). */
@@ -104,7 +105,9 @@ export class Ambience {
   /** Shadow of the smoke on the studio floor (bindFloorSmokeShadow), for the décors with their own ground. */
   floorShadow: Node | null = null;
 
-  constructor(scene: THREE.Scene, floor: THREE.Mesh, weather: Weather) {
+  /** `scans`: owned here; without them the clearing stays a misty night. */
+  constructor(scene: THREE.Scene, floor: THREE.Mesh, weather: Weather, scans?: ScanSource) {
+    this.scans = scans;
     this.scene = scene;
     this.floor = floor;
     this.weather = weather;
@@ -165,8 +168,9 @@ export class Ambience {
         slant: this.weather.slant,
         shadow: this.floorShadow,
         hearthCenter: options?.hearthCenter,
-        hearthStones: options?.hearthStones,
         polarShadowStrength: this.polarShadowStrength,
+        fire: { color: this.weather.fireColor, glow: (this.weather.fire as unknown as Node).w.clamp(0, 1) },
+        forest: this.scans?.forest,
       }));
     } else if (id === 'lune') {
       this.scene.fog = new THREE.Fog(BACKGROUNDS.lune, h * 3, h * 16);
@@ -236,6 +240,7 @@ export class Ambience {
 
   dispose(): void {
     this.clear();
+    this.scans?.dispose();
     this.scene.remove(this.group);
   }
 }

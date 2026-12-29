@@ -29,7 +29,7 @@ async function run(name) {
   await page.evaluate(async ({ at, profile }) => {
     const core = window.__FLAME_CORE__; core.stop(); if (profile) core.setRenderProfile(profile); core.resetSimulation();
     const queue = core.renderer.backend.device.queue;
-    window.__draw = async (id, frames) => { if (core.ambienceId !== id) core.setAmbience(id); for (let k = 0; k < frames; k += 1) { core.renderFrame(); await new Promise((r) => requestAnimationFrame(r)); } };
+    window.__draw = async (id, frames) => { if (core.ambienceId !== id) core.setAmbience(id); while (core.scene.getObjectByName('core/ambience').userData.forest === 'loading') { core.renderFrame(); await new Promise((r) => setTimeout(r, 30)); } for (let k = 0; k < frames; k += 1) { core.renderFrame(); await new Promise((r) => requestAnimationFrame(r)); } };
     for (let k = 1; k <= Math.round(at * 60); k += 1) { core.stepSimulation(); if (k % 24 === 0) await queue.onSubmittedWorkDone(); }
   }, { at: Number(args.seconds) || scene.at, profile: args.profile });
   const got = report.scenes[name] = {};
@@ -49,7 +49,7 @@ async function run(name) {
       if (!ids.includes('clairiere')) return result;
       // Share of each part: the same frame with it hidden, in turn.
       await window.__draw('clairiere', 4);
-      const parts = Object.groupBy(core.scene.getObjectByName('core/ambience').children, (mesh) => mesh.name.replace('core/clearing-', '')), shares = {};
+      const parts = Object.groupBy(core.scene.getObjectByName('core/ambience').children.flatMap((mesh) => (mesh.name === 'core/clearing-scans' ? mesh.children : [mesh])), (mesh) => mesh.name.replace('core/clearing-', '')), shares = {};
       for (let round = 0; round < 5; round += 1) for (const [name, meshes] of Object.entries(parts)) {
         const shown = await batch(); for (const mesh of meshes) mesh.visible = false;
         await batch(); const hidden = await batch(); for (const mesh of meshes) mesh.visible = true;

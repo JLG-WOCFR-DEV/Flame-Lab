@@ -11,7 +11,7 @@ import * as THREE from 'three/webgpu';
 import { createPaddleHeat } from './render/heatedMetal.ts';
 import { createCoalBed } from './render/coalBed.ts';
 import { HearthLook, hasHearthLook, hearthCenter, type WoodLook } from './render/hearthLook.ts';
-import { hearthStonePlaces } from './render/emberBed.ts';
+import { ScanSource } from './render/forestPack.ts';
 import { CabinLook, hasCabinLook } from './render/cabinLook.ts';
 import { CandleLook } from './render/candleLook.ts';
 import { CANDLE_WICK, CandleWick, SMOULDER } from './candle.ts';
@@ -443,7 +443,7 @@ export class FlameCore implements FlameEngine {
     floor.receiveShadow = true;
     this.floorMesh = floor;
     this.scene.add(floor);
-    this.ambience = new Ambience(this.scene, floor, this.weather);
+    this.ambience = new Ambience(this.scene, floor, this.weather, new ScanSource(renderer));
     this.scene.add(this.weather.mesh, this.weatherSteam.group);
     this.scene.add(this.trailMesh.group, this.trailMesh.zone, this.reactiveMeshes.group);
     if (options.paper === 'on') {
@@ -2514,11 +2514,7 @@ export class FlameCore implements FlameEngine {
 
   private clearingOptions(preset = this.preset): AmbienceApplyOptions | undefined {
     if (!preset || !hasHearthLook(preset, this.woodLook)) return undefined;
-    const center = hearthCenter(preset);
-    return {
-      hearthCenter: center,
-      hearthStones: hearthStonePlaces(center).map(({ x, y, z, rx, ry, rz, rotY }) => ({ x, y, z, rx, ry, rz, yaw: rotY })),
-    };
+    return { hearthCenter: hearthCenter(preset) };
   }
 
   private updateKeyLight(): void {

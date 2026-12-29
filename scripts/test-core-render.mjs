@@ -21,10 +21,7 @@ import { foyerPreset } from '../src/core/foyer.ts';
 import { FILM_GAIN, FLAME_SHEETS, filmFire, recipeSheets, sheetEmission, sheetMean, sheetsSuit } from '../src/core/render/flameSheets.ts';
 import { Ambience, AMBIENCES, Weather } from '../src/core/render/ambience.ts';
 import { QUARRY, blockPlaces, plainHeight, quarryGeometry } from '../src/core/render/openGrounds.ts';
-import {
-  birchGeometry, bladePlaces, broadleafGeometry, CLEARING, clearingForestLayout,
-  fallenLogGeometry, fernGeometry, firGeometry, groundHeight, MOON_AZIMUTH, needlePlaces, stumpGeometry, treePlaces, trunkGeometry,
-} from '../src/core/render/nightClearing.ts';
+import { CLEARING, PIT_TOPS, SCAN_HEIGHT, forestLayout, groundHeight, needlePlaces, pineTrunk, treePlaces } from '../src/core/render/clearingGeometry.ts';
 import {
   POLAR_SHADOW, buildPolarShadowData, polarShadowPoint, polarShadowUv, seenPastOccluder, stoneContactAo,
 } from '../src/core/render/polarShadows.ts';
@@ -2346,72 +2343,54 @@ test('C178: off allocates nothing; on owns a light volume, its pass and a materi
   volume.setSmokeLook(true); assert.equal(volume.smokeLight, null);
 });
 
-test('C201: the clearing keeps the hearth flat and bare, and its trees away from the camera', () => {
+/** What forestPack.ts delivers, with blank pictures and one triangle per scan. */
+const blankForest = (dispose = () => undefined) => {
+  const maps = new Proxy({}, { get: () => new THREE.Texture() }), shapes = new Map();
+  for (const [name, count] of [['branche', 3], ['ecorce', 4], ['fougere', 4], ['herbe', 5]]) for (let k = 1; k <= count; k += 1) shapes.set(`${name}-${k}`, new THREE.PlaneGeometry());
+  for (const name of ['pit', 'tronc', 'souche']) shapes.set(name, new THREE.PlaneGeometry());
+  return { color: maps, relief: maps, sky: new THREE.Texture(), shapes, dispose };
+};
+const forestSettled = async (group) => { while (group.userData.forest === 'loading') await new Promise((resolve) => { setTimeout(resolve, 20); }); return group.userData.forest; };
+
+test('C241: the clearing keeps the hearth flat and bare, and its trees away from the camera', () => {
   for (let k = 0; k < 400; k += 1) { const a = k * 2.4, r = CLEARING.flat * (k / 400); assert.equal(groundHeight(Math.cos(a) * r, Math.sin(a) * r), 0); }
-  const blades = bladePlaces(), again = bladePlaces();
-  assert.deepEqual(blades, again); assert.equal(blades.length, CLEARING.blades);
-  for (const b of blades) { const r = Math.hypot(b.x, b.z); assert.ok(r > CLEARING.earth - 0.07 && r < CLEARING.meadow + 0.2 && b.tall > 0.01 && b.tall < 0.13, `${r} ${b.tall}`); }
-  for (const t of [...treePlaces(CLEARING.trunks, CLEARING.trees, 8, 23), ...treePlaces(CLEARING.firs, 4.6, CLEARING.forest, 131)]) assert.ok(Math.hypot(t.x, t.z) >= CLEARING.trees - 1e-9);
-  for (const geometry of [firGeometry(3), trunkGeometry(0)]) {
-    const p = geometry.getAttribute('position'); assert.ok(p.array.every(Number.isFinite)); assert.equal(geometry.getAttribute('normal').count, p.count);
-    geometry.computeBoundingBox(); assert.ok(geometry.boundingBox.max.y <= 1.001 && geometry.boundingBox.min.y > -0.2);
-  }
+  const layout = forestLayout(); assert.deepEqual(layout, forestLayout()); assert.ok(layout.trunks.length >= 10 && layout.ferns.length > 8 && layout.tufts.length > 8);
+  const spots = layout.trunks; const away = (p) => Math.hypot(p.x, p.z) / SCAN_HEIGHT;
+  spots.forEach((a, i) => {
+    assert.ok(away(a) >= CLEARING.trees - 1e-9, `${away(a)}`);
+    for (const b of spots.slice(i + 1)) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= 0.9, 'two trunks in one another');
+    const p = pineTrunk(a).getAttribute('position'), n = pineTrunk(a).getAttribute('normal'); assert.ok(p.count > 0 && p.array.every(Number.isFinite) && n.array.every(Number.isFinite) && n.count === p.count);
+  });
+  for (const p of [...layout.ferns, ...layout.tufts, ...layout.branches, ...layout.debris, layout.log, layout.stump]) assert.ok(away(p) > 0.4 && Number.isFinite(p.turn) && p.scale > 0, 'nothing lies in the fire');
+  assert.ok(PIT_TOPS.every((top) => top > 0 && top < 0.4)); assert.ok(treePlaces(5, 4, 8, 3).every((p) => Math.hypot(p.x, p.z) >= 4 - 1e-9));
 });
 
-test('C220: varied woodland geometries, composed spacing, moon corridor and disposal', () => {
-  const birch = birchGeometry(1.1);
-  const broadleaf = broadleafGeometry(2.3);
-  const checkGeo = (geometry, label, minY = -0.2, maxY = 1.001) => {
-    const p = geometry.getAttribute('position');
-    const n = geometry.getAttribute('normal');
-    assert.ok(p.count > 0 && p.array.every(Number.isFinite), `${label} positions`);
-    assert.ok(n.count === p.count && n.array.every(Number.isFinite), `${label} normals`);
-    geometry.computeBoundingBox();
-    assert.ok(geometry.boundingBox.min.y > minY && geometry.boundingBox.max.y <= maxY, `${label} bounds ${geometry.boundingBox.min.y}..${geometry.boundingBox.max.y}`);
-    geometry.dispose();
+test('C241: the scanned forest comes after the fire, replaces the drawn stones and is given back', async () => {
+  const make = (source) => {
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b0b0e);
+    const bed = new THREE.Group(), stones = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardNodeMaterial()); bed.name = 'core/ember-bed'; stones.name = 'core/stones'; bed.add(stones); scene.add(bed);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 8), new THREE.MeshStandardNodeMaterial()), weather = new Weather();
+    return { scene, stones, weather, ambience: new Ambience(scene, floor, weather, source) };
   };
-  checkGeo(birch.trunk, 'birch.trunk');
-  checkGeo(birch.canopy, 'birch.canopy');
-  checkGeo(broadleaf.trunk, 'broadleaf.trunk');
-  checkGeo(broadleaf.canopy, 'broadleaf.canopy');
-  checkGeo(fernGeometry(0.7), 'fern', -0.05, 1.0);
-  checkGeo(stumpGeometry(1.9), 'stump', -0.1, 0.6);
-  checkGeo(fallenLogGeometry(3.4), 'fallenLog', -0.1, 0.4);
-  const layout = clearingForestLayout();
-  assert.deepEqual(layout, clearingForestLayout());
-  const allTrees = [...layout.trunks, ...layout.birches, ...layout.firs, ...layout.broadleaves];
-  assert.ok(allTrees.length >= 40, `trees=${allTrees.length}`);
-  for (let i = 0; i < allTrees.length; i += 1) {
-    const a = allTrees[i], r = Math.hypot(a.x, a.z);
-    assert.ok(r >= CLEARING.trees - 1e-9, `tree inside clearing: ${r}`);
-    const dAz = Math.abs(Math.atan2(Math.sin(Math.atan2(a.z, a.x) - MOON_AZIMUTH), Math.cos(Math.atan2(a.z, a.x) - MOON_AZIMUTH)));
-    if (r < CLEARING.forest + 2) assert.ok(dAz >= 0.14 - 1e-9, `tree blocks moon corridor: r=${r} dAz=${dAz}`);
-    for (let j = i + 1; j < allTrees.length; j += 1) {
-      const b = allTrees[j];
-      assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= 0.9, `trees overlap: ${i}/${j}`);
-    }
-  }
-  for (const s of [...layout.stones, ...layout.ferns, ...layout.stumps]) {
-    assert.ok(Math.hypot(s.x, s.z) > CLEARING.flat, `prop inside flat zone`);
-  }
-  assert.ok(Math.hypot(layout.fallenLog.x, layout.fallenLog.z) > CLEARING.flat, 'fallen log outside flat zone');
-  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b0b0e);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 8), new THREE.MeshStandardNodeMaterial()), weather = new Weather(), ambience = new Ambience(scene, floor, weather);
-  ambience.apply('clairiere', 1.8);
-  const moonLight = ambience.group.getObjectByName('core/clearing-moonlight');
-  assert.ok(moonLight && moonLight.isDirectionalLight, 'moonlight directional light');
-  assert.ok(ambience.group.getObjectByName('core/clearing-mist'), 'mist layer');
-  assert.ok(ambience.group.getObjectByName('core/clearing-birches'), 'birches');
-  assert.ok(ambience.group.getObjectByName('core/clearing-ferns'), 'ferns');
-  assert.ok(ambience.group.getObjectByName('core/clearing-fallen'), 'fallen log');
-  let lightDisposed = 0; moonLight.addEventListener('dispose', () => { lightDisposed += 1; });
-  const owned = new Set(); let released = 0;
-  ambience.group.traverse((o) => { if (o.geometry) { owned.add(o.geometry); owned.add(o.material); } });
-  for (const item of owned) item.addEventListener('dispose', () => { released += 1; });
-  ambience.apply('clairiere', 3.6);
-  assert.equal(released, owned.size); assert.equal(lightDisposed, 1);
-  ambience.apply('studio', 1.8); ambience.dispose();
-  weather.dispose();
+  let released = 0, asked = 0; const pack = blankForest();
+  const source = { forest: () => { asked += 1; return Promise.resolve(pack); }, dispose: () => { released += 1; } };
+  const { ambience, stones, weather } = make(source), group = ambience.group, part = (name) => group.getObjectByName(`core/clearing-${name}`);
+  ambience.apply('clairiere', 1.8, { hearthCenter: [0, 0] });
+  assert.ok(part('ground') && !part('trunks'), 'the fire is lit in a bare night'); assert.equal(await forestSettled(group), 'ready');
+  for (const name of ['ground', 'sky', 'pit', 'trunks', 'log', 'stump', 'branches', 'bark', 'ferns', 'tufts', 'needles', 'moonlight', 'skylight']) assert.ok(part(name), name);
+  assert.equal(stones.visible, false, 'the scanned ring replaces the drawn one');
+  const owned = new Set(); let gone = 0; const lent = new Set(pack.shapes.values());
+  group.traverse((o) => { if (o.geometry && !lent.has(o.geometry)) owned.add(o.geometry); if (o.material) owned.add(o.material); });
+  for (const item of owned) item.addEventListener('dispose', () => { gone += 1; }); for (const shape of lent) shape.addEventListener('dispose', () => { assert.fail('the pack outlives the décor'); });
+  ambience.apply('studio', 1.8); assert.equal(gone, owned.size); assert.equal(stones.visible, true); assert.equal(released, 0);
+  // Left before it is there: nothing arrives in the next décor.
+  ambience.apply('clairiere', 1.8, { hearthCenter: [0, 0] }); ambience.apply('studio', 1.8); await new Promise((resolve) => { setTimeout(resolve, 80); });
+  assert.equal(group.children.length, 0); assert.equal(asked, 2); ambience.dispose(); assert.equal(released, 1); weather.dispose();
+  // No file: the drawn stones come back, the misty night stays.
+  const warn = console.warn; console.warn = () => undefined;
+  const lost = make({ forest: () => Promise.reject(new Error('404')), dispose: () => undefined });
+  lost.ambience.apply('clairiere', 1.8, { hearthCenter: [0, 0] }); assert.equal(await forestSettled(lost.ambience.group), 'absent'); console.warn = warn;
+  assert.equal(lost.stones.visible, true); assert.ok(lost.ambience.group.getObjectByName('core/clearing-ground')); lost.ambience.dispose(); lost.weather.dispose();
 });
 
 test('C217: the plain and the quarry leave the scene and the camera free', () => {
@@ -2440,7 +2419,7 @@ test('C201: the clearing replaces the studio floor, then gives everything back',
   assert.equal(floor.visible, false); assert.ok(scene.fog);
   const owned = new Set(); let released = 0;
   ambience.group.traverse((o) => { if (o.geometry) { owned.add(o.geometry); owned.add(o.material); } });
-  assert.ok(owned.size >= 12); for (const item of owned) item.addEventListener('dispose', () => { released += 1; });
+  assert.ok(owned.size >= 2); for (const item of owned) item.addEventListener('dispose', () => { released += 1; });
   // A new recipe rebuilds the décor at its size: nothing of the former one is left.
   ambience.apply('clairiere', 3.6); assert.equal(released, owned.size);
   ambience.apply('studio', 1.8);
@@ -2631,11 +2610,9 @@ test('C240: polar shadows, length-preserving wind bend, needles and hearth stone
   const ambience = new Ambience(scene, floor, weather);
   ambience.apply('clairiere', 1.8, {
     hearthCenter: [0, 0],
-    hearthStones: stones.map(({ x, y, z, rx, ry, rz, rotY }) => ({ x, y, z, rx, ry, rz, yaw: rotY })),
   });
   ambience.setShadowMapActive(true);
   ambience.setShadowMapActive(false);
-  assert.ok(ambience.group.getObjectByName('core/clearing-needles'), 'clearing needles mesh');
   const owned = new Set(); let released = 0;
   ambience.group.traverse((o) => { if (o.geometry) { owned.add(o.geometry); owned.add(o.material); } });
   for (const item of owned) item.addEventListener('dispose', () => { released += 1; });

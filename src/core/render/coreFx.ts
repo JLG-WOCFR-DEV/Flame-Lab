@@ -92,6 +92,9 @@ export function advanceWeatherSteam(
   if (weather) {
     weather.time.value = time;
     if (wind) weather.setWind(wind);
+    // Read by the rain, and by the far trees of the clearing (C241).
+    weather.fire.value.set(fireCenter[0], fireCenter[1] + worldHeight * 0.15, fireCenter[2], Math.min(1.5, activityFire));
+    weather.fireColor.value.copy(fireColor);
   }
   if (!weather || weather.id === 'aucune') {
     weatherSteam?.update([], time);
@@ -99,8 +102,6 @@ export function advanceWeatherSteam(
   }
   const [fx, fy, fz] = fireCenter;
   const fire = Math.min(1.5, activityFire);
-  weather.fire.value.set(fx, fy + worldHeight * 0.15, fz, fire);
-  weather.fireColor.value.copy(fireColor);
   state.clock += dt;
   const every = weather.id === 'pluie' ? 0.12 : 0.3;
   if (fire > 0.2 && state.clock >= every) {

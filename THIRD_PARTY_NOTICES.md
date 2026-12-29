@@ -176,6 +176,32 @@ Le transcodeur Runtime `public/basis/basis_transcoder.js` et
 distribué sous licence **Apache-2.0**. Il n’est chargé à la demande que dans les
 scènes vitrines HD en profil `Détaillé` ou `Ultra`.
 
+## Forêt et bois scannés — C241, C242
+
+Les fichiers de `public/scene-library/foret/` viennent de scans et de photographies
+placés dans le domaine public (**CC0 1.0**), téléchargés le 29 décembre 2026 puis
+allégés pour le web (maillages simplifiés, textures réduites et encodées en Basis
+Universal ETC1S ou UASTC, panorama recadré en WebP). L’auteur est cité par
+courtoisie ; la licence ne l’exige pas.
+
+| Fichiers | Source | Auteur |
+|---|---|---|
+| `ciel.webp` | [Poly Haven · Misty Pines](https://polyhaven.com/a/misty_pines) | Greg Zaal |
+| `sol-*` | [Forest Leaves 04](https://polyhaven.com/a/forest_leaves_04) | Rob Tuytel |
+| `mousse-*` | [Forrest Ground 01](https://polyhaven.com/a/forrest_ground_01) | Rob Tuytel |
+| `pit-*`, `foret.glb` | [Stone Fire Pit](https://polyhaven.com/a/stone_fire_pit) | Sebastian Platen |
+| `ecorce-*` | [Pine Bark](https://polyhaven.com/a/pine_bark) | Dimitrios Savva |
+| `tronc-*`, `foret.glb` | [Dead Tree Trunk](https://polyhaven.com/a/dead_tree_trunk) | Rob Tuytel |
+| `souche-*`, `foret.glb` | [Tree Stump 01](https://polyhaven.com/a/tree_stump_01) | Rob Tuytel |
+| `branche-*`, `foret.glb` | [Dry Branches Medium 01](https://polyhaven.com/a/dry_branches_medium_01) | Rico Cilliers |
+| `debris-*`, `foret.glb` | [Bark Debris 01](https://polyhaven.com/a/bark_debris_01) | Greg Zaal, Jenelle van Heerden |
+| `fougere-*`, `foret.glb` | [Fern 02](https://polyhaven.com/a/fern_02) | Rob Tuytel, Rico Cilliers |
+| `herbe-*`, `foret.glb` | [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) | Rico Cilliers |
+| `buche-couleur.ktx2` | [Tree Bark 03](https://polyhaven.com/a/tree_bark_03) | Rob Tuytel |
+| `bout-couleur.ktx2` | [ambientCG · TreeEnd002](https://ambientcg.com/view?id=TreeEnd002), [TreeEnd003](https://ambientcg.com/view?id=TreeEnd003) | ambientCG |
+
+Le transcodeur Basis de C239 les lit dans tous les profils.
+
 ## Portages algorithmiques TSL (`vercel-labs/vgpu`) — C240, C222
 
 `src/core/render/polarShadows.ts` (carte d’ombres radiales polaires 2D

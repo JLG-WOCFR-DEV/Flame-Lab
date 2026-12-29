@@ -1,7 +1,8 @@
 # Flame Lab · Feuille de route
 
 **La seule à suivre.** Mise à jour le 29 décembre 2026 : l'utilisateur trouve l'image **trop dessin animé** et veut du
-**réaliste**. Le [virage réaliste](#realisme) passe devant tout le reste. Les anciens plans
+**réaliste**. Le [virage réaliste](#realisme) passe devant tout le reste. Le même jour, il demande un vrai
+lance-flammes : c'est le [chantier suivant](#lance). Les anciens plans
 ([liste en bas](#anciens-plans)) restent la référence pour le détail technique d'un lot.
 
 **La cible.** Un feu aussi beau qu'un vrai, qu'on allume, nourrit, ravive et éteint soi-même. On doit pouvoir
@@ -79,8 +80,9 @@ des aplats vectoriels en Basique. S'y ajoutent une netteté égale partout, qu'a
 | **C248 · Le vent attise** (accepté le 29 décembre) | Le vent ne fait plus que pencher la flamme : il ravive le bois et les braises, et le feu se redresse plus haut quand la rafale tombe ([C248](journal/C248.md)) | Même rafale, avant et après |
 | **C249 · Le feu face aux lois** (accepté le 29 décembre) | Le feu mesuré contre des lois publiées. Le Brasier ne devient plus un anneau vide dans le vent ; deux listes dans l'inspecteur : l'air et le combustible ([C249](journal/C249.md)) | Hauteur, battement, air et combustibles à côté des lois ; écarts écrits |
 | **C244 · L'objectif** (fait, image à juger) | Profondeur de champ, exposition, halo et grain d'une vraie caméra, dans le studio et dans les clips ([C244](journal/C244.md)) | Avant/après en mouvement ; coupé tout seul si la machine peine |
+| **C250 à C254 · Le lance-flammes** | Un vrai jet, une arme dans les mains, un feu qui colle, un cabanon qui brûle. [Détail ci-dessous](#lance) | Un avis de l'utilisateur après chaque lot |
 | **C245 · Basique d'après le réel** | Le décor et les objets de Basique ne sont plus dessinés : ce sont des images calculées par le moteur 3D, avec leur profondeur. La flamme garde ses gestes | Basique et Équilibré côte à côte : même lieu, même matière |
-| **C246 · Cabane, Grange, Arbre** | Vrai bois de charpente, vraie pierre, arbre entier au feuillage scanné, et des proportions justes : plus de maison de poupée | Même contrat |
+| **C246 · Cabane, Grange, Arbre** | Le bois scanné de [C253](#lance) repris ici : vrai bois de charpente, vraie pierre, arbre entier au feuillage scanné, et des proportions justes : plus de maison de poupée | Même contrat |
 | **C247 · Bougie, plaine, carrière** | Table, cire, terre et roche d'après scans et photos | Même contrat |
 | **C223 · Accueil et catalogue** | Voir [ci-dessous](#accueil) | Un visiteur trouve quoi faire sans aide |
 | **C224 · De vraies machines** | Un vrai téléphone, Safari, Windows avec la RTX 4080, un ordinateur modeste | Chaque machine a son essai écrit, défauts compris |
@@ -95,6 +97,54 @@ des aplats vectoriels en Basique. S'y ajoutent une netteté égale partout, qu'a
 | **C239 · Scènes vitrines HD** | Fait ([C239](journal/C239.md)) : Arbre en feu et Grange en feu en `.glb` + `.ktx2` chargés à la demande en Détaillé/Ultra, ouverture du studio inchangée | Accepté (29 décembre ; passe RTX 4080 en attente) |
 | **C240 · Clairière façon Campfire** | Fait ([C240](journal/C240.md)) : portages TSL pur MIT (`vgpu.sh/registry` : ombres radiales polaires 2D, 32 000 aiguilles de pin, micro-relief, vent sans étirement, brume bleue resserrée, lune/bouleaux adoucis, étincelles étirées sur `?foyer=buches`) | Accepté (29 décembre) |
 | **C222 · Basique, suite** | Fait ([C222](journal/C222.md)) : occlusion profondeur des flammes/braises, combustion visuelle du bois (carbonisation, cendre, fissures, propagation Cabane, eau/souffle), décor multi-plans en cache avec parallaxe/météo et netteté adaptative RCAS 5-taps MIT | Jugé trop dessin animé (29 décembre) : repris par C245 |
+
+<a id="lance"></a>
+### Le lance-flammes (C250 à C254)
+
+**Le but.** Quinze secondes qu'on a envie de montrer : on épaule, on tire, un cabanon s'embrase, on lâche la
+gâchette et il continue de brûler tout seul. Demandé le 29 décembre, d'après
+[« flamethrower vs. shack »](https://x.com/key_vfx/status/2094827675181273369) de Jason Key (JangaFX, l'éditeur
+d'EmberGen). X refuse l'accès à cette vidéo depuis nos outils : **elle n'a pas été vue**, et rien ici ne la décrit.
+
+**Où on en est**, d'après nos captures du 29 décembre (Équilibré) :
+
+- le jet est une banane lisse, sans langues ni volutes, avec un filet de fumée pâle ; il monte au lieu de retomber ;
+- la scène flotte dans le noir : ni sol, ni arme, ni cible ;
+- contre la Cabane, la flamme s'étale en plaque de cire. L'arme est posée au sol, loin du départ du jet, et une
+  rangée de points montre la visée ;
+- rien ne colle : une fois la gâchette lâchée, ni le mur ni le sol ne gardent de combustible en feu
+  (limite écrite dès [C66](journal/C66.md#limites)) ;
+- la Cabane mesure un peu plus d'un mètre, dans une zone calculée de deux mètres : aucun recul pour tirer.
+
+| Lot | Ce qu'on verra | Fini quand |
+|---|---|---|
+| **C250 · Le jet** | Un filet serré et aveuglant à la sortie, qui file droit, retombe en arc et se déchire en gouttes de feu ; autour, de grosses boules qui roulent, et une fumée noire épaisse éclairée par-dessous. Un vrai sol sous le tir : la carrière | Tir de 3 s à côté d'un vrai lance-flammes filmé au ralenti : même forme à l'attaque, en plein jet et à la coupure |
+| **C251 · Dans les mains** | Vue à l'épaule : une arme en vrai métal, un tuyau, une veilleuse, et le jet qui part **de la buse**. On maintient pour tirer, on bouge pour balayer. Plus de points de visée. Le son : souffle de la veilleuse, coup sourd à l'allumage, grondement, coupure nette | On balaie de gauche à droite sans que le jet se coupe ni se détache de l'arme, à la souris et au doigt |
+| **C252 · Le feu colle** | Ce que le jet touche reste en feu : traînées sur le mur, coulures, flaques au sol qui s'éteignent une à une. L'eau les étouffe. Le bidon d'essence et la traînée en profitent | On écrit une barre de feu sur un mur, on lâche, elle brûle encore plusieurs secondes puis laisse le bois noirci |
+| **C253 · Le cabanon** | Un cabanon de planches, à taille humaine, en vrai bois scanné. Il prend là où on tire ; la fumée roule sous le toit, les flammes sortent par la porte et la fenêtre, les planches noircissent, tombent, puis le toit cède | Deux tirs à deux endroits donnent deux incendies différents ; gros plan à côté d'une photo de bardage brûlé |
+| **C254 · La prise** | La scène « Lance-flammes contre cabanon » au catalogue : elle s'ouvre prête à tirer. Un bouton joue la prise toute faite de 15 s, caméra comprise ; le clip l'exporte avec le son | L'utilisateur la préfère, ou la trouve digne, à côté de la vidéo de Jason Key |
+
+**Pourquoi cet ordre.** Un beau cabanon arrosé par une banane resterait raté : le jet d'abord. C250 à C252 servent
+aussi à la Torche, au Chalumeau, au Couloir et à l'atelier, même si on s'arrête en route.
+
+**Bornes techniques**, à vérifier au début de chaque lot :
+
+- *Le filet se dessine, la boule de feu se calcule.* Une zone de 8 × 4 × 4 m donne des cases de 6,3 cm en M,
+  4,2 cm en L et 3,1 cm en XL : le filet est plus fin qu'une case. Des paquets de combustible suivent donc une
+  trajectoire simple avec pesanteur et freinage, côté processeur ; ils sont dessinés, et nourrissent la grille.
+- *Huit sources au plus* par pas de calcul, partagées avec les autres outils. Si les paquets n'y tiennent pas, une
+  entrée dédiée, avec son miroir CPU et ses tests ; toujours quatre textures d'écriture au plus et aucune
+  relecture GPU.
+- *Le combustible collé* suit le chemin de l'eau dans le bois ([C203](journal/C203.md)) pour les murs, et celui de la
+  traînée d'essence pour le sol. Il s'épuise : jamais de feu éternel.
+- *Le cabanon* reprend le bois qui brûle et la chute en morceaux ([C209](journal/C209.md)). Ses murs font au moins
+  deux ou trois cases dans le calcul, même si les planches dessinées sont fines.
+- *Une nouvelle scène*, réservée au moteur du studio. L'ancienne Lance-flammes ne change pas : elle sert de référence de
+  contrôle. La vue à l'épaule reprend le lance porté du Couloir.
+- *Cadence* : 60 images par seconde en Équilibré sur le M4. La version Ultra se juge sur la RTX 4080, avec C224.
+- *Références* : regardées, jamais copiées. Aucune image de ces vidéos n'entre dans l'application ni dans le dépôt.
+
+**Hors sujet pour l'instant** : ennemis, score, dégâts, personnage entier, autres armes.
 
 <a id="ultra"></a>
 **Contrat d'Ultra (C218b).** Sur la RTX 4080, même cadrage en M, Détaillé et Ultra :
@@ -111,8 +161,8 @@ des aplats vectoriels en Basique. S'y ajoutent une netteté égale partout, qu'a
 - *au contact*, les trois ou quatre gestes utiles reviennent ;
 - *à la demande*, un seul bouton ouvre le studio : caméras, réglages, exports.
 
-Le catalogue met en avant Bûches, Bougie sur table, Cabane, Tornade, Explosion, Brasier et Torche. Lance-flammes,
-Fumée, Festival, Couloir, Arène et Chalumeau passent au « Laboratoire », toujours accessibles. Le guide de
+Le catalogue met en avant Bûches, Bougie sur table, Cabane, Tornade, Explosion, Brasier et Torche, puis la scène
+« Lance-flammes contre cabanon » une fois [C254](#lance) acceptée. L'ancienne scène Lance-flammes, Fumée, Festival, Couloir, Arène et Chalumeau passent au « Laboratoire », toujours accessibles. Le guide de
 première visite valide un effet sur le feu, et non plus la durée d'un clic.
 
 **Cadences visées**, à vérifier sur de vraies machines : 60 images par seconde partout, sauf Basique (30 au

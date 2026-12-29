@@ -1075,6 +1075,75 @@
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },
     {
+      "id": "jet",
+      "label": "Grand jet",
+      "preset": "jet",
+      "scene": null,
+      "warmupSeconds": 2,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          -5.1000000000000005,
+          1.6999999999999995,
+          6.500000000000001
+        ],
+        "target": [
+          -1.4,
+          1.45,
+          0
+        ],
+        "fov": 42
+      },
+      "grid": [
+        160,
+        64,
+        48
+      ],
+      "renderScale": 0.75,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.5,
+        1
+      ],
+      "firstStep": 120,
+      "lastStep": 326,
+      "cardStep": 236,
+      "minQuality": 30,
+      "src": "/effect-library/jet-atlas.webp",
+      "byteLength": 208848,
+      "sha256": "47baea2696489aee0c67f7fba9184b02cdeea0f1f0463448145b4309d150530b",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "card": {
+        "src": "/effect-library/jet-card.webp",
+        "byteLength": 6666,
+        "sha256": "0ed6a44d32dfdc6b7aa72961d0f98ab8659b8eeb32ae558311993cbced0bdc3a",
+        "dimensions": [
+          480,
+          160
+        ]
+      },
+      "capturedOn": "2026-12-29",
+      "commit": "b54d707c8ba41541380d18158f53a1adb8ccdbe3",
+      "browserVersion": "159.0.8154.113",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
+    },
+    {
       "id": "scene-buches",
       "label": "Bûches qui se consument",
       "preset": "bois",

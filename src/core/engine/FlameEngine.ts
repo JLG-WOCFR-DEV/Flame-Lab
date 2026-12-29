@@ -67,6 +67,8 @@ export interface FlameCoreOptions {
   detailFlow?: 'off' | 'on';
   /** C178: sculpted smoke (`?fumee=`, see engine/select.ts). Absent: what the recipe says (`smokeLook` in presets.ts); 'off': the image of before. Other engines ignore it. */
   smokeLook?: 'off' | 'on';
+  /** C244: film through a lens (lens.ts). The studio asks for it (`?objectif=off`: not); absent: the image of before. Other engines ignore it. */
+  lens?: 'off' | 'on';
   /** C188: luminous sheets (`?nappes=`, see engine/select.ts). Absent: what the recipe says (`flameSheets` in presets.ts); 'off': the image of before. Other engines ignore it. */
   flameSheets?: 'off' | 'on';
   /** C201: décor held on every recipe. Absent: what the recipe says (`ambience` in presets.ts). Other engines ignore it. */
@@ -232,8 +234,10 @@ export interface FlameEngine {
   /** Put a canister on the floor under the pointer; false when off the floor or three stand. */
   placeBidon?(ndcX: number, ndcY: number): boolean;
   setReactiveProp?(id: import('../sim/reactiveProps.ts').ReactivePropId, on: boolean): void;
-  /** Cinema look (AgX, halation, auto exposure) and a slow auto orbit (TSL only, visual). */
-  setCinemaLook?(on: boolean): void;
+  /** C244 (TSL engine): the lens of the camera (lens.ts): on, its background blurred at present, or spared because the machine is too slow. */
+  readonly lensLook?: { readonly on: boolean; readonly blurred: boolean; readonly spared: boolean };
+  setLens?(on: boolean): void;
+  /** Slow auto orbit (TSL only, visual). */
   setAutoOrbit?(on: boolean): void;
   readonly workshop?: {
     puddles: number; burning: number; full: boolean;

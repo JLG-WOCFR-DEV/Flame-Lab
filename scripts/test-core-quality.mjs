@@ -8,6 +8,9 @@ import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
 import { RENDER_PROFILES } from '../src/core/renderProfiles.ts';
 import { BRASIER_60_POLICY, createQualityState, octaveProbeHoldMs, rearmQualityRetries, renderScaleDrop, resetQualityTiming, updateQuality, QUALITY_OCTAVE_MAX_FAILURES, QUALITY_OCTAVE_PROBE_MAX_MS, QUALITY_OCTAVE_PROBE_MS, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
 import { getPreset } from '../src/core/presets.ts';
+import { Lens, LensGuard, MAX_DISC, blurAtInfinity, blurDisc, blursIn, stepExposure, wantedExposure } from '../src/core/lens.ts';
+import { LENS_TAPS, lensTaps } from '../src/core/render/LensNode.ts';
+import { requestedLens } from '../src/core/engine/select.ts';
 import { createToolSession } from '../src/core/tools.ts';
 import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
 import { studioRenderOverrides } from '../src/app/studioProfiles.ts';
@@ -1017,4 +1020,44 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
   lost.setDetailFlow(true); assert.equal(lattice.length, before, 'nothing built after a device loss');
   console.log('core-quality C167: OK (flowmap reads the lattices in every profile, volume override, redraw rules, device loss; CPU only)');
 }
+}
+
+// C244: the lens of the camera (lens.ts), and its place in the picture (render/LensNode.ts).
+{
+  const near = (value, expected, slack, what) => assert.ok(Math.abs(value - expected) <= slack, `${what} : ${value} pour ${expected}`);
+  // Thin lens: 33 mm wide open at f/1.2, focused at 2.3 m, 40° of field: f² / (N · 24 mm · (d − f)).
+  const focal = 0.012 / Math.tan(20 * Math.PI / 180);
+  near(blurAtInfinity(2.3, 40), focal ** 2 / (1.2 * 0.024 * (2.3 - focal)), 1e-12, 'flou à l’infini');
+  assert.equal(blurAtInfinity(0.35, 40), MAX_DISC, 'de près, on ferme le diaphragme'); assert.equal(blurAtInfinity(0, 40), MAX_DISC); assert.equal(blurAtInfinity(NaN, 40), MAX_DISC);
+  assert.equal(blurAtInfinity(60, 40), 0, 'une grande scène est nette partout');
+  let last = Infinity; for (let d = 0.2; d < 100; d *= 1.1) { const b = blurAtInfinity(d, 40); assert.ok(b <= last && b >= 0 && b <= MAX_DISC); last = b; }
+  assert.equal(blurDisc(2.3, 2.3, 0.01), 0); near(blurDisc(1e6, 2.3, 0.01), 0.01, 1e-6, 'loin'); assert.equal(blurDisc(0, 2.3, 0.01), MAX_DISC); assert.ok(blurDisc(1.5, 2.3, 0.01) > 0);
+  // Exposure: 1 on the fire of the recipe; closes fast, opens slowly; bounded whatever it is given.
+  assert.equal(wantedExposure(1, 0), 1); assert.ok(wantedExposure(2, 0) < 0.75 && wantedExposure(0, 0) === 1.35 && wantedExposure(1, 5) === 0.55); assert.ok(Number.isFinite(wantedExposure(NaN, NaN)));
+  assert.ok(1 - stepExposure(1, 0.7, 0.1) > 2 * (stepExposure(1, 1.3, 0.1) - 1)); assert.equal(stepExposure(1, 0.5, 0), 1); near(stepExposure(1, 0.5, 60), 0.5, 1e-9, 'exposition atteinte');
+  // Guard: a slow machine loses the blur after 3 s, a hitch does not; one second chance, then none until rearm.
+  const play = (guard, fps, seconds) => { for (let t = 0; t < seconds; t += 1 / fps) guard.step(1 / fps); return guard.blurred; };
+  const guard = new LensGuard();
+  assert.equal(play(guard, 60, 60), true); assert.equal(play(guard, 24, 2), true, 'un à-coup'); assert.equal(play(guard, 60, 5), true); guard.step(3); guard.step(NaN); assert.equal(guard.blurred, true);
+  assert.equal(play(guard, 40, 60), true); assert.equal(play(guard, 20, 6), false, 'la machine peine'); assert.equal(play(guard, 60, 25), false); assert.equal(play(guard, 60, 10), true, 'deuxième chance');
+  assert.equal(play(guard, 20, 6), false); assert.equal(play(guard, 60, 300), false, 'plus de va-et-vient'); guard.rearm(); assert.equal(guard.blurred, true);
+  // Off, nothing leaves the lens; on, the blur leaves by a fade and the exposure starts from 1.
+  const lens = new Lens(); assert.equal(lens.tick(1 / 60, 2, 1), 1); assert.equal(lens.view(2.3, 40, 1).blur, 0); assert.equal(lens.blurred, false);
+  lens.set(true); assert.equal(lens.view(2.3, 40, 1).blur, blurAtInfinity(2.3, 40)); assert.equal(lens.view(2.3, 40, 1).seed, 24); assert.equal(lens.view(2.3, 40, 1.02).seed, 24);
+  lens.guard.blurred = false; lens.tick(0.2, 1, 0); const half = lens.view(2.3, 40, 1).blur; assert.ok(half > 0 && half < blurAtInfinity(2.3, 40)); for (let i = 0; i < 8; i += 1) lens.tick(0.2, 1, 0); assert.equal(lens.view(2.3, 40, 1).blur, 0);
+  lens.rearm(false); assert.deepEqual([lens.blurred, lens.view(2.3, 40, 1).blur], [false, 0], 'Fluide garde l’image nette'); lens.rearm(true); assert.equal(lens.blurred, true);
+  assert.deepEqual(Object.keys(RENDER_PROFILES).filter(blursIn), ['balanced', 'detailed', 'ultra']);
+  // The taps cover the disc evenly, none outside.
+  const taps = lensTaps(); assert.equal(taps.length, LENS_TAPS); assert.ok(taps.every((t) => t.length() < 1)); near(taps.reduce((s, t) => s + t.x, 0) / LENS_TAPS, 0, 0.03, 'centre'); near(taps.reduce((s, t) => s + t.lengthSq(), 0) / LENS_TAPS, 0.5, 0.01, 'disque plein');
+  // The core: off by default; the switch swaps one composition, both ways, and gives everything back.
+  assert.equal(requestedLens(''), 'on'); assert.equal(requestedLens('?objectif=off'), 'off'); assert.equal(requestedLens('?objectif=x'), 'on');
+  const drawn = []; const core = Object.assign(Object.create(FlameCore.prototype), { lens: new Lens(), renderer: { toneMappingExposure: 0.8 }, volume: { setLens: (on) => drawn.push(on) }, running: true, paused: false });
+  core.setLens(true); assert.deepEqual(core.lensLook, { on: true, blurred: true, spared: false }); core.lens.guard.blurred = false; assert.deepEqual(core.lensLook, { on: true, blurred: false, spared: true });
+  core.setLens(false); assert.deepEqual([drawn, core.renderer.toneMappingExposure, core.lensLook.on], [[true, false], 1, false]);
+  const volume = new FlameVolumeRenderer({ renderer: { compute() {} }, solver: new FlameSolver({ renderer: { compute() {} }, grid: createGridSpec('S', 1) }), scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(40, 1, 0.01, 100), params: {} });
+  const plain = volume.pipeline.outputNode; volume.syncLens({ focus: 1, blur: 0.01, seed: 3 }); volume.setLens(false); assert.equal(volume.pipeline.outputNode, plain, 'éteint : la composition d’avant');
+  volume.setLens(true); const filmed = volume.pipeline.outputNode; assert.notEqual(filmed, plain); volume.setLens(true); assert.equal(volume.pipeline.outputNode, filmed);
+  const node = volume.lens; volume.setHeatHaze(1); assert.equal(volume.lens, node, 'l’air chaud garde l’objectif'); assert.ok(volume.heatHazeField); volume.setLens(false); assert.equal(node.disposed, true); assert.ok(volume.heatHazeField); volume.setHeatHaze(0); assert.equal(volume.heatHazeField, null); assert.equal(volume.pipeline.outputNode, plain, 'la composition d’avant, elle-même');
+  volume.setLens(true); const owned = volume.lens; volume.dispose(); volume.dispose(); assert.equal(owned.disposed, true); volume.setLens(true); assert.equal(volume.lens, owned, 'plus rien après destruction');
+  console.log('core-quality C244: OK (thin lens, exposure, guard, fade, composition swap, disposal; CPU only)');
 }

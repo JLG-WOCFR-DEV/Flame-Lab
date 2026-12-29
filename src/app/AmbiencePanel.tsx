@@ -3,10 +3,10 @@ import { AMBIENCES, WEATHERS, type AmbienceId, type WeatherId } from '../core/re
 import { Icon } from './Icon.tsx';
 
 /** Header popover: the décor around the fire and the weather. Visual only. */
-export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabled, cinema = null, smoke = null, sheets = null, logs = null }: {
+export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabled, lens = null, smoke = null, sheets = null, logs = null }: {
   ambience: AmbienceId; weather: WeatherId; onAmbience: (id: AmbienceId) => void; onWeather: (id: WeatherId) => void; disabled: boolean;
-  /** Cinema look toggle (null when the engine has none). */
-  cinema?: { on: boolean; onToggle: () => void } | null;
+  /** C244: the lens (null when the engine has none); `spared`: the blur was dropped, the machine is too slow. */
+  lens?: { on: boolean; spared: boolean; onToggle: () => void } | null;
   /** C178: sculpted smoke toggle (null when the engine has none). */
   smoke?: { on: boolean; onToggle: () => void } | null;
   /** C188: flames drawn as thin sheets (null when the engine has none, or on a blue flame). */
@@ -50,8 +50,8 @@ export function AmbiencePanel({ ambience, weather, onAmbience, onWeather, disabl
           onClick={() => onWeather(entry.id)}>{entry.label}</button>)}
       </div>
       <div className="look-grid">
-      {cinema && <button type="button" className={`cinema-look${cinema.on ? ' is-on' : ''}`} aria-pressed={cinema.on} disabled={disabled} onClick={cinema.onToggle}>
-        <span>Rendu cinéma</span><small>Lumières douces, halo de pellicule</small>
+      {lens && <button type="button" className={`cinema-look${lens.on ? ' is-on' : ''}`} aria-pressed={lens.on} disabled={disabled} onClick={lens.onToggle}>
+        <span>Objectif de caméra</span><small>{lens.spared ? 'Flou coupé : la machine peine' : 'Fond flou, exposition, grain'}</small>
       </button>}
       {smoke && <button type="button" className={`cinema-look${smoke.on ? ' is-on' : ''}`} aria-pressed={smoke.on} disabled={disabled} onClick={smoke.onToggle}>
         <span>Fumée sculptée</span><small>Contre-jour froid, bords effilochés</small>

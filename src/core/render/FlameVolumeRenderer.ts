@@ -106,6 +106,8 @@ import type { ExportView } from '../persistence/sheetFraming.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
 import { DecorLightField } from './DecorLightField.ts';
 import { HeatHazeField } from './HeatHazeField.ts';
+import { GLARE, type LensView } from '../lens.ts';
+import { LensNode } from './LensNode.ts';
 import { HAZE_AIR_REFRACTIVITY, HAZE_EDGE_BAND, HAZE_MAX_OFFSET, HAZE_WEIGHT_EPSILON } from './heatHaze.ts';
 import { BLUE_VISIBILITY_EPSILON, CELL_EXIT_EPSILON, OCCUPANCY_BLOCK, PARALLEL_EPSILON, SOOT_VISIBILITY_EPSILON,
   maxCoarseCrossings, occupancyDims, skipSupportsDetail } from './emptySpace.ts';
@@ -222,9 +224,6 @@ export class FlameVolumeRenderer {
    * (pass, target, material, geometry) when it returns to 0: null without haze.
    */
   private heatHaze: HeatHazeField | null = null;
-  private hazedOutput: Node | null = null;
-  /** The composition of before C126: the output while the haze gain is 0. */
-  private readonly plainOutput: Node;
   /** C126: gain of the haze (1: the refractivity of real air); 0 when the plain output is in place. */
   private readonly hazeGain = uniform(0);
   /** C126: elements [0][0] and [1][1] of the camera projection (deviation angle → screen). */
@@ -247,10 +246,10 @@ export class FlameVolumeRenderer {
   readonly flashGain = uniform(0);
   /** C211: envelope of a detonation (0 = none: the uniforms keep the recipe's values); `edge`: the smoke it threw. */
   readonly blast = { level: 0, edge: 0 };
-  /** Cinema look: film halation, a warm red fringe from the bloom (0 = off, image unchanged). */
-  readonly halation = uniform(0);
-  /** Cinema look: saturation before tone mapping, to give AgX back its colour (1 = unchanged). */
-  readonly gradeSaturation = uniform(1);
+  /** C244: the lens of the image (setLens); null: the composition of before. */
+  private lens: LensNode | null = null;
+  /** The output with neither haze nor lens: always the same node. */
+  private readonly plainOutput: Node;
   /** User contrast of the field views (1 = reference). */
   readonly debugScale = uniform(1);
   /** References: flow speed (m/s), vorticity (1/s), kinematic pressure (m²/s). */
@@ -407,9 +406,8 @@ export class FlameVolumeRenderer {
     this.bloomPass = bloom(volume);
     this.bloomPass.setResolutionScale(0.5);
     this.applyBloom();
-    const composite = scenePass.rgb.mul(float(1).sub(volume.a)).add(volume.rgb).add(this.bloomPass.rgb).add(this.halationOf(this.bloomPass));
     this.pipeline = new THREE.RenderPipeline(this.renderer);
-    this.plainOutput = vec4(this.graded(composite), 1);
+    this.plainOutput = this.composition();
     this.pipeline.outputNode = this.plainOutput;
   }
 
@@ -439,19 +437,35 @@ export class FlameVolumeRenderer {
     this.applyBloom();
   }
 
-  /** Halation: the bloom again, tinted toward red-orange like light scattered in film (zero while off). */
-  private halationOf(bloomPass: Node): Node {
-    return bloomPass.rgb.mul(vec3(1, 0.36, 0.14)).mul(this.halation).mul(0.85);
+  /**
+   * The image: the opaque scene, the fire over it, its halo. C126: with the heat haze, the scene and the fire are read
+   * where the hot air sends them. C244: with the lens, the scene is blurred by its distance, and the image closed by
+   * its stray light, its darker corners and its grain. Neither: the composition of before them.
+   */
+  private composition(): Node {
+    const volume = this.resolved, { lens } = this;
+    // `at`: where the scene is read; the fire is read at the default coordinate, which the haze replaces.
+    const layers = (at: Node): Node => (lens ? lens.scene(at) : (this.scenePass as Node).rgb).mul(float(1).sub(volume.a)).add(volume.rgb);
+    const image = (this.heatHaze ? this.throughHaze(layers, this.heatHaze) : layers(screenUV)).add(this.bloomPass.rgb);
+    return vec4(lens ? lens.finish(image.add(this.bloomPass.rgb.mul(vec3(1, 0.55, 0.26)).mul(GLARE))) : image, 1);
   }
 
-  /**
-   * Saturation around the luminance. At 1 the mix returns the colour itself and
-   * the floor max(·, min(rgb, 0)) is the identity: the image is unchanged.
-   */
-  private graded(rgb: Node): Node {
-    const luma = rgb.dot(vec3(0.2126, 0.7152, 0.0722));
-    return mix(vec3(luma), rgb, this.gradeSaturation).max(rgb.min(0));
+  private recompose(): void {
+    this.pipeline.outputNode = this.lens || this.heatHaze ? this.composition() : this.plainOutput;
+    this.pipeline.needsUpdate = true;
   }
+
+  /** C244: film through a lens (render/LensNode.ts), or not (false, the default). A change compiles one composition. */
+  setLens(on: boolean): void {
+    if (this.disposed || on === (this.lens !== null)) return;
+    const before = this.lens;
+    this.lens = on ? new LensNode(this.scenePass, this.camera) : null;
+    this.recompose();
+    before?.dispose();
+  }
+
+  /** C244: focus, blur and grain of this image; no effect without the lens. */
+  syncLens(view: LensView): void { this.lens?.sync(view); }
 
   /** Adjust bloom pass resolution scale at runtime (e.g., 0.35 on fluid, 0.75 on ultra). */
   setBloomScale(scale: number): void {
@@ -519,16 +533,12 @@ export class FlameVolumeRenderer {
     if (this.disposed) return;
     const next = Number.isFinite(gain) ? Math.max(0, gain) : 0;
     const on = next > 0;
-    if (on !== (this.hazedOutput !== null)) {
-      if (on) this.hazedOutput = this.buildHazedOutput();
-      this.pipeline.outputNode = on ? this.hazedOutput : this.plainOutput;
-      this.pipeline.needsUpdate = true;
-      if (!on) {
-        // The pipeline rebuilds its output from the plain node before it draws again: nothing reads the pass any more.
-        this.heatHaze?.dispose();
-        this.heatHaze = null;
-        this.hazedOutput = null;
-      }
+    if (on !== (this.heatHaze !== null)) {
+      const before = this.heatHaze;
+      this.heatHaze = on ? new HeatHazeField({ solver: this.solver, camera: this.camera, sceneViewZ: this.sceneViewZ, uniforms: this.u }) : null;
+      this.recompose();
+      // The pipeline rebuilds its output from the plain nodes before it draws again: nothing reads the pass any more.
+      before?.dispose();
     }
     this.hazeGain.value = next;
   }
@@ -987,6 +997,7 @@ export class FlameVolumeRenderer {
     this.lightVolume.dispose();
     this.decorLight.dispose();
     this.heatHaze?.dispose();
+    this.lens?.dispose();
     this.blackbodyLut.dispose();
   }
 
@@ -1026,11 +1037,8 @@ export class FlameVolumeRenderer {
    * where the surface under the pixel, or under the displaced lookup, stands in
    * front of the haze: nothing in front of the fire moves or bleeds behind it.
    */
-  private buildHazedOutput(): Node {
-    const haze = new HeatHazeField({ solver: this.solver, camera: this.camera, sceneViewZ: this.sceneViewZ, uniforms: this.u });
-    this.heatHaze = haze;
-    const scenePass = this.scenePass as Node, volume = this.resolved;
-    const depth = scenePass.getTextureNode('depth');
+  private throughHaze(layers: (at: Node) => Node, haze: HeatHazeField): Node {
+    const depth = (this.scenePass as Node).getTextureNode('depth');
     // Explicit coordinates everywhere here: these reads must not follow the displaced lookup.
     // The planes are the scene camera's (hazeClip): this graph runs under the quad camera of the pipeline.
     const sceneDepth = (uv: Node): Node => perspectiveDepthToViewZ(depth.sample(uv), this.hazeClip.x, this.hazeClip.y).negate();
@@ -1049,8 +1057,7 @@ export class FlameVolumeRenderer {
       const own = guard(sceneDepth(screenUV)).toVar();
       const landed = own.mul(guard(sceneDepth(screenUV.add(offset.mul(own)))));
       const lookup: Node = screenUV.add(offset.mul(landed)).toVar();
-      const displaced: Node = replaceDefaultUV((() => lookup) as Node, scenePass.rgb.mul(float(1).sub(volume.a)).add(volume.rgb));
-      return vec4(this.graded(displaced.add(this.bloomPass.rgb).add(this.halationOf(this.bloomPass))), 1);
+      return replaceDefaultUV((() => lookup) as Node, layers(lookup));
     })();
   }
 

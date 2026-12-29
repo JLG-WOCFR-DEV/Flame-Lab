@@ -58,16 +58,17 @@ export function AppShell() {
   const [linked] = useState(() => readAmbience(location.search));
   const [ambienceChoice, setAmbienceChoice] = useState<AmbienceId | null>(linked.decor);
   const [weather, setWeather] = useState<WeatherId>(linked.weather);
-  const [cinemaLook, setCinemaLook] = useState(linked.cinema);
+  // C244: the lens is on until the button takes it off.
+  const [lens, setLens] = useState(linked.lens);
   // C178: the recipe decides (Fumée, Explosion) until `?fumee=` or the button does, then for every recipe.
   const [smokeChoice, setSmokeChoice] = useState(linked.smoke);
   const smokeLook = smokeChoice ?? preset.smokeLook ?? false;
   // C188: the same rule for the luminous sheets.
   const [sheetChoice, setSheetChoice] = useState(linked.sheets);
-  const ambienceLink = (href: string) => urlWithAmbience(href, { decor: ambienceChoice, weather, cinema: cinemaLook, smoke: smokeChoice, sheets: sheetChoice });
+  const ambienceLink = (href: string) => urlWithAmbience(href, { decor: ambienceChoice, weather, lens, smoke: smokeChoice, sheets: sheetChoice });
   useEffect(() => {
     if (namesAmbience(location.href)) window.history.replaceState(window.history.state, '', ambienceLink(location.href));
-  }, [ambienceChoice, weather, cinemaLook, smokeChoice, sheetChoice]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ambienceChoice, weather, lens, smokeChoice, sheetChoice]); // eslint-disable-line react-hooks/exhaustive-deps
   const [fieldScale, setFieldScale] = useState(1);
   const firstPerson = preset.firstPerson !== undefined;
   const detonate = () => {
@@ -79,7 +80,7 @@ export function AppShell() {
   };
   const core = coreRef.current;
   // A rebuilt engine starts on the décor of its recipe: replay the chosen ambience and weather.
-  useEffect(() => { if (ready) { core?.setAmbience?.(ambienceChoice ?? (inDecor ? 'studio' : null)); core?.setWeather?.(weather); core?.setCinemaLook?.(cinemaLook); core?.setSmokeLook?.(smokeChoice); core?.setFlameSheets?.(sheetChoice); } }, [core, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (ready) { core?.setAmbience?.(ambienceChoice ?? (inDecor ? 'studio' : null)); core?.setWeather?.(weather); if (core?.lensLook && core.lensLook.on !== lens) core.setLens?.(lens); core?.setSmokeLook?.(smokeChoice); core?.setFlameSheets?.(sheetChoice); } }, [core, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   // C176.2: a log on the burning hearth; the core ignores it while another one is falling. On a hearth
   // too cold to light it, the same button starts the fire again.
   const canAddLog = ready && Boolean(core?.logFeed) && capabilities.buches.state === 'available';
@@ -190,7 +191,7 @@ export function AppShell() {
         {core?.setDebugField && <FieldViews field={field} scale={fieldScale} onField={setField} onScale={setFieldScale} disabled={!ready} />}
         {core?.setAmbience && <AmbiencePanel ambience={ambienceChoice ?? core.ambienceId ?? 'studio'} weather={weather} disabled={!ready}
           onAmbience={id => { setAmbienceChoice(id); core.setAmbience?.(id); }} onWeather={id => { setWeather(id); core.setWeather?.(id); }}
-          cinema={core.setCinemaLook ? { on: cinemaLook, onToggle: () => { const next = !cinemaLook; setCinemaLook(next); core.setCinemaLook?.(next); } } : null}
+          lens={core.setLens ? { on: lens, spared: core.lensLook?.spared ?? false, onToggle: () => { const next = !lens; setLens(next); core.setLens?.(next); } } : null}
           smoke={core.setSmokeLook ? { on: smokeLook, onToggle: () => { const next = !smokeLook; setSmokeChoice(next); core.setSmokeLook?.(next); } } : null}
           sheets={core.setFlameSheets && typeof core.flameSheets === 'boolean' ? { on: core.flameSheets, onToggle: () => { const next = !core.flameSheets; setSheetChoice(next); core.setFlameSheets?.(next); } } : null}
           logs={core.setFoyer && preset.id === 'bois' && !core.paddle ? { on: Boolean(core.foyerMode), disabled: capabilities.buches.state === 'unavailable', reason: capabilities.buches.reason, onToggle: () => { if (capabilities.buches.state === 'unavailable') { if (capabilities.buches.reason) setToolNotice(capabilities.buches.reason); return; } void toggleLogs(); } } : null} />}

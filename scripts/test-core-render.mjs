@@ -1267,9 +1267,12 @@ test('C126 the renderer builds the haze when its gain leaves 0, and releases it 
   // The composition runs under the pipeline's quad camera: the scene depth is decoded with the scene camera's own planes.
   assert.deepEqual(volume.hazeClip.value.toArray(), [camera.near, camera.far]);
   const hazedSource = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
-  const composition = hazedSource.slice(hazedSource.indexOf('private buildHazedOutput'), hazedSource.indexOf('C77×C79: a pass sizes itself'));
+  const composition = hazedSource.slice(hazedSource.indexOf('private throughHaze'), hazedSource.indexOf('C77×C79: a pass sizes itself'));
+  assert.ok(composition.length > 500 && composition.length < 5000);
   assert.ok(/hazeClip\.x, this\.hazeClip\.y/.test(composition) && !/cameraNear|cameraFar|this\.sceneViewZ\b(?!,)/.test(composition.replace(/sceneViewZ: this\.sceneViewZ/, '')),
     'the hazed composition never decodes the depth with the quad camera');
+  const lensSource = readFileSync(new URL('../src/core/render/LensNode.ts', import.meta.url), 'utf8');
+  assert.ok(/clip\.x, this\.u\.clip\.y/.test(lensSource) && !/cameraNear|cameraFar/.test(lensSource), 'C244: nor does the lens');
   // A new gain is a uniform: no rebuild, no new output.
   const hazed = volume.pipeline.outputNode; volume.pipeline.needsUpdate = false;
   volume.setHeatHaze(3);

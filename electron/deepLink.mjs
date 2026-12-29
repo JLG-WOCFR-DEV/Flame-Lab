@@ -10,7 +10,7 @@ export const DEEP_LINK_QUERY_VALUES = Object.freeze({
   foyer: Object.freeze(['buches', 'buches-froid']),
   decor: Object.freeze(['studio', 'clairiere', 'plaine', 'carriere', 'lune', 'forge', 'mouille']),
   meteo: Object.freeze(['pluie', 'neige']),
-  cinema: Object.freeze(['on']),
+  objectif: Object.freeze(['off']),
   fumee: Object.freeze(['on', 'off']),
   nappes: Object.freeze(['on', 'off']),
 });

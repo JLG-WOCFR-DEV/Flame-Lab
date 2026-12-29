@@ -40,7 +40,7 @@ test('the Electron query allow-list stays synchronized with the real studio cata
       foyer: ['buches', 'buches-froid'],
       decor: AMBIENCES.map((entry) => entry.id),
       meteo: WEATHERS.map((entry) => entry.id).filter((id) => id !== 'aucune'),
-      cinema: ['on'], fumee: ['on', 'off'], nappes: ['on', 'off'],
+      objectif: ['off'], fumee: ['on', 'off'], nappes: ['on', 'off'],
     });
   `);
 });
@@ -114,8 +114,8 @@ test('C204: accept the links of the welcome fire and of a chosen ambience', () =
     import { openingFire, urlWithFire } from './src/app/welcomeFire.ts';
     import { createSceneDocument, createShareUrl } from './src/core/persistence/index.ts';
     const share = createShareUrl(createSceneDocument('bois', 'M'), urlWithFire('flame-lab://app/index.html', 'buches'));
-    const none = { decor: null, weather: 'aucune', cinema: false, smoke: null, sheets: null };
-    for (const choices of [none, { decor: 'lune', weather: 'neige', cinema: true, smoke: true, sheets: false }, { ...none, weather: 'pluie' }]) {
+    const none = { decor: null, weather: 'aucune', lens: true, smoke: null, sheets: null };
+    for (const choices of [none, { decor: 'lune', weather: 'neige', lens: false, smoke: true, sheets: false }, { ...none, weather: 'pluie' }]) {
       const link = urlWithAmbience(share, choices), target = parseDeepLinkUrl(link);
       assert.equal(target, link);
       assert.deepEqual(readAmbience(new URL(target).search), choices);

@@ -30,7 +30,7 @@ async function visitor(name, run, viewport = { width: 1280, height: 800 }) {
       seen: async () => { await panel(); const state = await page.evaluate(() => {
         const c = window.__FLAME_CORE__, on = (text) => [...document.querySelectorAll('#ambience-panel .look-grid button')].find((b) => b.textContent.includes(text))?.getAttribute('aria-pressed') ?? null, pose = c.getCameraPose();
         return { fire: c.foyerMode ?? null, decor: c.ambienceId, preset: c.presetId, radios: [...document.querySelectorAll('#ambience-panel [aria-checked="true"]')].map((b) => b.querySelector('.field-label')?.textContent ?? b.textContent),
-          cinema: on('cinéma'), smoke: on('sculptée'), sheets: on('nappes'), sheetsDrawn: c.flameSheets ?? null, camera: [...pose.position, ...pose.target, pose.fov].map((v) => +v.toFixed(3)) }; });
+          lens: on('Objectif'), smoke: on('sculptée'), sheets: on('nappes'), sheetsDrawn: c.flameSheets ?? null, camera: [...pose.position, ...pose.target, pose.fov].map((v) => +v.toFixed(3)) }; });
       await page.keyboard.press('Escape'); return state; },
       share: async () => { await page.getByRole('button', { name: 'Exporter la scène' }).or(page.locator('.export-menu summary')).first().click(); await page.getByRole('button', { name: 'Partager' }).click();
         await page.waitForFunction(() => /Lien/.test(document.querySelector('.action-notice')?.textContent ?? '')); return page.evaluate(() => navigator.clipboard.readText()); },
@@ -44,19 +44,19 @@ const alike = ({ camera: a, ...restA }, { camera: b, ...restB }) => same(restA, 
 // 1. Everything chosen by hand on the welcome fire.
 async function byHand() {
 const chosen = await visitor('auteur', async (v) => {
-  await v.open(base); for (const label of ['Pleine lune', 'Neige', 'Rendu cinéma', 'Fumée sculptée', 'Flammes en nappes']) await v.press(label); await v.close();
+  await v.open(base); for (const label of ['Pleine lune', 'Neige', 'Objectif de caméra', 'Fumée sculptée', 'Flammes en nappes']) await v.press(label); await v.close();
   await v.page.mouse.move(820, 300); await v.page.mouse.down({ button: 'right' }); await v.page.mouse.move(980, 260, { steps: 8 }); await v.page.mouse.up({ button: 'right' }); 
   // The orbit glides to a stop: the link carries the view of the moment it is copied.
   await v.page.evaluate(async () => { const at = () => window.__FLAME_CORE__.getCameraPose().position.map((x) => x.toFixed(5)).join(); for (let last = '', i = 0; i < 50 && last !== at(); i += 1) { last = at(); await new Promise((r) => setTimeout(r, 200)); } });
   const seen = await v.seen(), url = await v.share(); await v.page.screenshot({ path: join(values.out, 'auteur.png') }); return { seen, url };
 });
 if (chosen) {
-  check('auteur : tout est réglé à la main', same([chosen.seen.radios, chosen.seen.cinema, chosen.seen.smoke, chosen.seen.sheets], [['Pleine lune', 'Neige'], 'true', 'true', 'false']), chosen.seen);
+  check('auteur : tout est réglé à la main', same([chosen.seen.radios, chosen.seen.lens, chosen.seen.smoke, chosen.seen.sheets], [['Pleine lune', 'Neige'], 'false', 'true', 'false']), chosen.seen);
   await visitor('invité', async (v) => {
     await v.open(chosen.url); const seen = await v.seen(); await v.page.screenshot({ path: join(values.out, 'invite.png') });
     check('invité : même feu, même décor, même météo, même rendu, même caméra', alike(seen, chosen.seen), { auteur: chosen.seen, invite: seen });
     await v.press('Clairière'); await v.press('Aucune'); await v.close(); await v.page.waitForTimeout(700); await v.page.reload(); await v.ready();
-    const after = await v.seen(); check('invité : ses propres choix survivent au rechargement', same(after.radios, ['Clairière', 'Aucune']) && after.cinema === 'true' && after.fire === 'buches', after);
+    const after = await v.seen(); check('invité : ses propres choix survivent au rechargement', same(after.radios, ['Clairière', 'Aucune']) && after.lens === 'false' && after.fire === 'buches', after);
   });
 }
 }
@@ -64,7 +64,7 @@ if (chosen) {
 async function untouched() {
 const plain = await visitor('accueil', async (v) => { await v.open(base); return { seen: await v.seen(), url: await v.share(), address: v.page.url() }; });
 if (plain) {
-  check('accueil : l’adresse ne nomme pas l’ambiance', !/[?&](decor|meteo|cinema|fumee|nappes)=/.test(plain.url + plain.address), plain.url.slice(0, 120));
+  check('accueil : l’adresse ne nomme pas l’ambiance', !/[?&](decor|meteo|objectif|fumee|nappes)=/.test(plain.url + plain.address), plain.url.slice(0, 120));
   await visitor('accueil partagé', async (v) => { await v.open(plain.url); const seen = await v.seen(); check('accueil partagé : même scène, même caméra', alike(seen, plain.seen), { auteur: plain.seen, invite: seen }); });
   const home = await visitor('téléphone', async (v) => { await v.open(base); return v.seen(); }, { width: 390, height: 844 });
   await visitor('accueil partagé, téléphone', async (v) => { await v.open(plain.url); const seen = await v.seen(); check('accueil partagé sur téléphone : cadré pour le téléphone', alike(seen, home ?? plain.seen), { attendu: home?.camera, invite: seen.camera }); }, { width: 390, height: 844 });

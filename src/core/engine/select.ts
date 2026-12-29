@@ -108,6 +108,14 @@ export function requestedFlameSheets(search: string): 'off' | 'on' | null {
 }
 
 /**
+ * C244: `?objectif=off` draws the studio without its lens (core/lens.ts): everything sharp, no grain, one exposure.
+ * Without it the studio films through the lens. Read once, when the engine is created; the button changes it.
+ */
+export function requestedLens(search: string): 'off' | 'on' {
+  return new URLSearchParams(search).get('objectif') === 'off' ? 'off' : 'on';
+}
+
+/**
  * C170.3: `?jet=bec|arrosoir` chooses how the water travels to the aim: the
  * spout kept after the A/B (default) or `arrosoir`, rollback to the vertical pour.
  * Read once, when the engine is created; no interface, not saved in a scene.

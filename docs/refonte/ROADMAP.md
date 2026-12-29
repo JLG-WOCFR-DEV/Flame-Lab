@@ -25,7 +25,7 @@ des noms d'étape : la version du projet ne change qu'à sa demande.
    de 10 à 20 s, toujours avec les mêmes cadrages.
 4. Pas de campagne de mesures sans un défaut visible à corriger ; un contrôle léger à chaque verrou.
 5. L'ouverture reste immédiate : ce qui est lourd se charge après l'apparition du feu, ou pas du tout.
-6. `FlameCore.ts` (2 884 lignes) ne grossit plus. Un lot qui y touche en sort un bloc cohérent.
+6. `FlameCore.ts` (2 878 lignes) ne grossit plus. Un lot qui y touche en sort un bloc cohérent.
 7. **Rien de dessiné.** Tout lot d'image tient le [contrat de réalisme](#realisme).
 8. Pas de nouveau script npm sans en retirer un (192 aujourd'hui), jusqu'au lanceur unique de C237.
 
@@ -36,7 +36,7 @@ Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 | Scène | À regarder ou à écouter | Lots |
 |---|---|---|
 | **Bûches** | Mode cheminée, sève, bois accéléré ; allumette ; eau et vapeur ; flammes sans trame | [C219](journal/C219.md), [C177](journal/C177.md), [C213](journal/C213.md), [C211](journal/C211.md) |
-| **Air et combustible** | Inspecteur, onglet Flamme : pièce fermée, montagne, air enrichi ; sur le Brasier, gaz, alcool, méthanol. Le Brasier dans le vent, plein et couché | [C249](journal/C249.md) |
+| **L'objectif** | Fond flou, grain, exposition qui suit le feu, dans toutes les scènes sauf Basique. Trop, ou pas assez ? | [C244](journal/C244.md) |
 | **Tornade, Explosion** | La plaine et la carrière, retouchées ; le son | [C219](journal/C219.md), [C217](journal/C217.md), [C212](journal/C212.md) |
 | **Basique** | Jugé trop dessin animé le 29 décembre : repris par [C245](#v08) | [C222](journal/C222.md), [C218](journal/C218.md) |
 | **Bougie** | La fonte et sa durée | [C207](journal/C207.md), [C202](journal/C202.md) |
@@ -44,7 +44,7 @@ Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 | **Clip** | Exporter → Clip : le viseur, le format, le son | [C232a](journal/C232a.md) |
 | **Le reste** | Guide de première visite, Torche, bande-annonce | [C206](journal/C206.md), [C188](journal/C188.md), [C204](journal/C204.md) |
 
-C214, C215, C216 (25 décembre), C220, C221 (26 décembre), C218b sur Mac M4 (28 décembre), C239, C240, C241, C242, C243 et C248 (29 décembre) sont acceptés. C218 et C222 sont jugés trop dessin animé : ils seront repris. Seuls C177, C217, C219 et C249 comptent dans la règle 3 : les lots
+C214, C215, C216 (25 décembre), C220, C221 (26 décembre), C218b sur Mac M4 (28 décembre), C239, C240, C241, C242, C243, C248 et C249 (29 décembre) sont acceptés. C218 et C222 sont jugés trop dessin animé : ils seront repris. Seuls C177, C217, C219 et C244 comptent dans la règle 3 : les lots
 plus anciens attendent encore un avis, mais ne bloquent plus rien.
 
 <a id="realisme"></a>
@@ -77,8 +77,8 @@ des aplats vectoriels en Basique. S'y ajoutent une netteté égale partout, qu'a
 | **C242 · De vraies bûches** (accepté le 29 décembre) | Écorce et bout scié scannés, charbon craquelé et cendre d'après photo, silhouette irrégulière, braises qui ne sont plus des billes | Gros plan comparé à une photo, à froid, à mi-feu et en braises |
 | **C243 · Une flamme filmée** (accepté le 29 décembre) | Base transparente et bleutée, cœur surexposé, bords fondus, flou de mouvement ; fini le rideau de cire en Ultra | Comparée image par image aux films de référence de [C210](journal/C210.md), dans les trois qualités |
 | **C248 · Le vent attise** (accepté le 29 décembre) | Le vent ne fait plus que pencher la flamme : il ravive le bois et les braises, et le feu se redresse plus haut quand la rafale tombe ([C248](journal/C248.md)) | Même rafale, avant et après |
-| **C249 · Le feu face aux lois** (fait, image à juger) | Le feu mesuré contre des lois publiées. Le Brasier ne devient plus un anneau vide dans le vent ; deux listes dans l'inspecteur : l'air et le combustible ([C249](journal/C249.md)) | Hauteur, battement, air et combustibles à côté des lois ; écarts écrits |
-| **C244 · L'objectif** | Profondeur de champ, exposition, halo et grain d'une vraie caméra, dans le studio et dans les clips | Avant/après en mouvement ; coupé tout seul si la machine peine |
+| **C249 · Le feu face aux lois** (accepté le 29 décembre) | Le feu mesuré contre des lois publiées. Le Brasier ne devient plus un anneau vide dans le vent ; deux listes dans l'inspecteur : l'air et le combustible ([C249](journal/C249.md)) | Hauteur, battement, air et combustibles à côté des lois ; écarts écrits |
+| **C244 · L'objectif** (fait, image à juger) | Profondeur de champ, exposition, halo et grain d'une vraie caméra, dans le studio et dans les clips ([C244](journal/C244.md)) | Avant/après en mouvement ; coupé tout seul si la machine peine |
 | **C245 · Basique d'après le réel** | Le décor et les objets de Basique ne sont plus dessinés : ce sont des images calculées par le moteur 3D, avec leur profondeur. La flamme garde ses gestes | Basique et Équilibré côte à côte : même lieu, même matière |
 | **C246 · Cabane, Grange, Arbre** | Vrai bois de charpente, vraie pierre, arbre entier au feuillage scanné, et des proportions justes : plus de maison de poupée | Même contrat |
 | **C247 · Bougie, plaine, carrière** | Table, cire, terre et roche d'après scans et photos | Même contrat |

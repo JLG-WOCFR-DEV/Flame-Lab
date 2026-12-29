@@ -24,6 +24,7 @@ import {
   EMBER_ATTEMPTS, EMBER_COLD_K, MAX_EMBERS, EMBER_FADE_IN, EMBER_FADE_OUT, EMBER_MAX_SPEED, EMBER_OUTSIDE_LENGTH, EMBER_ROW, EMBER_SMOKE_STEPS,
   birthWindow, emberCapacity, packEmberSources, resolveEmbers, type EmberParams,
 } from './emberModel.ts';
+import { MAX_DISC } from '../lens.ts';
 import { BURST, type BurstPlan } from './burst.ts';
 import { SAP_SPARKS } from './sap.ts';
 
@@ -67,7 +68,7 @@ export class FlameEmbers {
   private readonly stateView: Node;
   private readonly sources: Node[];
   private readonly sourceCount: number;
-  private readonly u: { dt: Node; step: Node; birthStart: Node; birthCount: Node; extinction: Node };
+  private readonly u: { dt: Node; step: Node; birthStart: Node; birthCount: Node; extinction: Node; lens: Node };
   private readonly passes: { reset: Node; ab: Node; ba: Node };
   private readonly batch: Node[] = [];
   private readonly lut: THREE.DataTexture;
@@ -113,7 +114,7 @@ export class FlameEmbers {
     const packed = packEmberSources(options.brushes);
     this.sourceCount = packed.count;
     this.sources = Array.from({ length: packed.count * 3 }, (_, i) => uniform(new THREE.Vector4().fromArray(packed.data, i * 4)));
-    this.u = { dt: uniform(1 / 60), step: uniform(0, 'uint'), birthStart: uniform(0, 'uint'), birthCount: uniform(0, 'uint'), extinction: uniform(0) };
+    this.u = { dt: uniform(1 / 60), step: uniform(0, 'uint'), birthStart: uniform(0, 'uint'), birthCount: uniform(0, 'uint'), extinction: uniform(0), lens: uniform(new THREE.Vector2(1, 0)) };
     this.lut = new THREE.DataTexture(generateBlackbodyLut(), BLACKBODY_LUT_SIZE, 1, THREE.RGBAFormat, THREE.FloatType);
     this.lut.name = 'core/embers-lut';
     this.lut.minFilter = this.lut.magFilter = THREE.NearestFilter;
@@ -190,6 +191,9 @@ export class FlameEmbers {
 
   /** Soot extinction of the volume, once per frame (smoke in front of the embers). */
   setExtinction(extinction: number): void { this.u.extinction.value = extinction; }
+
+  /** C244 (lens.ts blurDisc): distance of focus (m) and blur of a point at infinity; 0: every spark is sharp. */
+  setLens(focus: number, blur: number): void { this.u.lens.value.set(focus, blur); }
 
   /**
    * HDR radiance of the embers (linear RGB, already hidden by the scene depth
@@ -568,7 +572,9 @@ export class FlameEmbers {
         const streak: Node = length(drift).toVar();
         const axis: Node = select(streak.greaterThan(1e-6), drift.div(streak.max(1e-6)), vec2(0, 1)).toVar();
         const pixel: Node = depth.mul(2).div((cameraProjectionMatrix as Node).element(1).element(1).mul(screenSize.y));
-        const half: Node = max(traits.size, pixel.mul(MIN_PIXEL_RADIUS)).toVar();
+        // C244: out of focus, the spark is spread over the disc of the lens, and as much paler.
+        const disc = float(1).sub(this.u.lens.x.div(depth)).abs().mul(this.u.lens.y).min(MAX_DISC).mul(pixel.mul(screenSize.y)).mul(0.5);
+        const half: Node = max(max(traits.size, pixel.mul(MIN_PIXEL_RADIUS)), disc).toVar();
         const along: Node = half.add(streak.mul(0.5)).toVar();
         const corner: Node = positionGeometry.xy;
         const offset: Node = axis.mul(corner.y.mul(along)).add(vec2(axis.y, axis.x.negate()).mul(corner.x.mul(half)));

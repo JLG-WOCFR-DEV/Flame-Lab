@@ -24,6 +24,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
 import type { SmokeLookParams } from './render/smokeLook.ts';
+import { Lens, blursIn } from './lens.ts';
 import { recipeSheets, sheetsSuit, type FlameSheetParams } from './render/flameSheets.ts';
 import { FireFieldLight, registerFireFieldLight } from './render/FireFieldLight.ts';
 import { FlameShadows, type FireOccluder } from './render/flameShadows.ts';
@@ -137,8 +138,6 @@ let instanceSequence = 0;
 const LANDING_LEAD = 0.12, LATE_FALL = 0.5;
 /** Slowest simulation speed: bullet time (one step about every 50 frames at 60 i/s). */
 export const MIN_TIME_SCALE = 0.02;
-/** Saturation that gives AgX back the fire's colour (its highlights desaturate). */
-const CINEMA_SATURATION = 1.5;
 
 export class FlameCore implements FlameEngine {
   readonly renderer: THREE.WebGPURenderer;
@@ -231,8 +230,7 @@ export class FlameCore implements FlameEngine {
   /** F01 trial (`?papier=on`): null unless asked; no scene object, no brush, no upload otherwise. */
   private paper: { readonly fire: PaperFire; readonly meshes: PaperMeshes } | null = null;
   private pendingIgnition: TrailSource[] = [];
-  private cinema = false;
-  private cinemaExposure = 1;
+  private readonly lens = new Lens();
   private ambience: Ambience | null = null;
   private readonly weather = new Weather();
   private readonly weatherSteam = createFireSteam();
@@ -406,6 +404,7 @@ export class FlameCore implements FlameEngine {
     // C178: `?fumee=`, likewise.
     this.smokeLookChoice = options.smokeLook ? options.smokeLook === 'on' : null;
     this.flameSheetsChoice = options.flameSheets ? options.flameSheets === 'on' : null;
+    this.lens.set(options.lens === 'on');
     this.ambienceChoice = options.ambience ?? null;
     // C170.3: `?jet=`, likewise.
     if (options.waterJet === 'arrosoir') this.waterJet = options.waterJet;
@@ -696,6 +695,7 @@ export class FlameCore implements FlameEngine {
     this.solver.maccormack = spec.maccormack;
     this.solver.pressureCycles = spec.pressureCycles;
     this.volume.setBloomScale(spec.bloomScale);
+    this.lens?.rearm(blursIn(profile));
     this.volume.setParams(patch);
     const smoke = resolveProfileSmokeLook(profile, this.preset, this.smokeLookChoice);
     this.volume.setSmokeLook(smoke.enabled, smoke.params);
@@ -1538,20 +1538,19 @@ export class FlameCore implements FlameEngine {
   set timeScale(value: number) { this.speed = Number.isFinite(value) ? Math.max(MIN_TIME_SCALE, Math.min(2, value)) : 1; }
 
   /**
-   * Cinema look: AgX tone mapping (highlights roll off instead of clipping to
-   * flat white), film halation from the bloom, and a soft auto exposure driven
-   * by the CPU fire estimate and the flash (no readback). Off restores ACES at
-   * exposure 1: the reference images are unchanged.
+   * C244: film through a lens (lens.ts, render/LensNode.ts): the background blurred by its distance, an exposure set
+   * on the fire, stray light, darker corners, grain. Off, the default of the core: the reference images are unchanged.
    */
-  setCinemaLook(on: boolean): void {
+  setLens(on: boolean): void {
     if (this.disposed) return;
-    this.cinema = on === true;
-    this.renderer.toneMapping = this.cinema ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1;
-    this.cinemaExposure = 1;
-    if (this.volume) { this.volume.halation.value = this.cinema ? 1 : 0; this.volume.gradeSaturation.value = this.cinema ? CINEMA_SATURATION : 1; }
+    this.renderer.toneMappingExposure = this.lens.set(on);
+    this.volume.setLens(on);
+    if (!this.warming && !this.exportRun && (!this.running || this.paused)) this.renderFrame();
   }
-  get cinemaLook(): boolean { return this.cinema === true; }
+  get lensLook(): { readonly on: boolean; readonly blurred: boolean; readonly spared: boolean } {
+    const { on, allowed, blurred } = this.lens;
+    return { on, blurred, spared: on && allowed && !blurred };
+  }
 
   /** Slow automatic orbit around the target (off under reduced motion). */
   setAutoOrbit(on: boolean): void {
@@ -1560,15 +1559,6 @@ export class FlameCore implements FlameEngine {
     this.controls.autoRotateSpeed = 1.2;
   }
   get autoOrbit(): boolean { return this.controls?.autoRotate === true; }
-
-  /** Cinema auto exposure on wall time: brighter for a small flame, lower for a blaze or a flash. */
-  private exposeCinema(interval: number): void {
-    if (!this.cinema) return;
-    const fire = Math.min(2, Math.max(0, this.metrics.activity.fire));
-    const target = Math.max(0.55, Math.min(1.4, 1.05 / (0.6 + 0.4 * fire + 2 * (this.punch?.flash ?? 0))));
-    this.cinemaExposure += (target - this.cinemaExposure) * (1 - Math.exp(-interval / 0.7));
-    this.renderer.toneMappingExposure = this.cinemaExposure;
-  }
 
   /** Paused only: one fixed simulation step, then one rendered frame. */
   stepOnce(): void {
@@ -2067,9 +2057,8 @@ export class FlameCore implements FlameEngine {
       ...(embers ? { extraRadiance: (context) => embers.radiance(context) } : {}),
     });
     this.applyFieldView();
-    // The cinema look survives a rebuild (the halation uniform is the new volume's).
-    this.volume.halation.value = this.cinema ? 1 : 0;
-    this.volume.gradeSaturation.value = this.cinema ? CINEMA_SATURATION : 1;
+    // C244: the lens survives a rebuild (guarded: CPU harnesses build a core without the constructor).
+    if (this.lens) { this.lens.rearm(blursIn(this.renderProfileId ?? 'balanced')); this.volume.setLens(this.lens.on); }
     if (this.weather && this.weather.id !== 'aucune') this.weather.set(this.weather.id, this.solver.bounds, preset.worldHeight);
     if (this.floorMesh) bindFloorSmokeShadow(this.floorMesh, this.solver.bounds, this.volume.lightVolumeTexture, this.volume.floorShadowUniform, this.ambience);
     // Ambience and weather follow the new recipe's size (the clearing reads the shadow bound above).
@@ -2593,7 +2582,7 @@ export class FlameCore implements FlameEngine {
     if (this.keeper?.watching) { if (!this.motionPreference.matches) this.keeper.sway(this.paused ? 0 : interval, this.camera, this.controls.target); }
     else if (!this.view && (!this.scenePaddle || this.controls.enabled)) this.controls.update(this.controls.autoRotate ? interval : undefined);
     this.updateLights();
-    this.exposeCinema(interval);
+    if (this.lens?.on) this.renderer.toneMappingExposure = this.lens.tick(rawIntervalMs / 1000, this.metrics.activity.fire, this.punch?.flash ?? 0);
     this.renderVolume();
 
     const cpu = performance.now() - started;
@@ -2656,6 +2645,7 @@ export class FlameCore implements FlameEngine {
       this.applyHeatHaze();
     }
     this.embers?.setExtinction(this.volume.params.sootExtinction);
+    if (this.lens?.on) this.film();
     const shake = this.punch?.shake ?? 0;
     if (shake > 0 && !this.motionPreference.matches) {
       // Damped camera shake after a detonation; reduced motion skips it.
@@ -2669,6 +2659,14 @@ export class FlameCore implements FlameEngine {
       this.camera.position.copy(saved);
       this.camera.updateMatrixWorld();
     } else this.volume.render(this.solver.simulationTime);
+  }
+
+  /** C244: the camera is focused on what it turns around: the fire. In first person, on the fire itself. */
+  private film(): void {
+    const { camera, volume, embers } = this, aim = this.view ? this.solver.bounds.min.clone().addScaledVector(this.solver.bounds.size, 0.5) : this.controls.target;
+    const view = this.lens.view(aim.distanceTo(camera.position), camera.fov, this.motionPreference.matches ? 0 : this.solver.simulationTime);
+    volume.syncLens(view);
+    embers?.setLens(view.focus, view.blur);
   }
 
   private activity(): void {

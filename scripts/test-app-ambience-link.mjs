@@ -7,7 +7,7 @@ import { AMBIENCES, WEATHERS } from '../src/core/render/ambience.ts';
 import { createSceneDocument, createShareUrl, readSceneFromUrl } from '../src/core/persistence/index.ts';
 
 const base = 'http://localhost/';
-const none = { decor: null, weather: 'aucune', cinema: false, smoke: null, sheets: null };
+const none = { decor: null, weather: 'aucune', lens: true, smoke: null, sheets: null };
 
 test('sans choix à la main, l’adresse ne dit rien et la recette décide', () => {
   assert.deepEqual(readAmbience(''), none);
@@ -18,8 +18,8 @@ test('sans choix à la main, l’adresse ne dit rien et la recette décide', () 
 
 test('chaque choix fait l’aller-retour', () => {
   for (const decor of [null, ...AMBIENCES.map(({ id }) => id)]) for (const { id: weather } of WEATHERS)
-    for (const cinema of [false, true]) for (const smoke of [null, false, true]) for (const sheets of [null, false, true]) {
-      const choices = { decor, weather, cinema, smoke, sheets }, link = urlWithAmbience(`${base}?tier=M`, choices);
+    for (const lens of [true, false]) for (const smoke of [null, false, true]) for (const sheets of [null, false, true]) {
+      const choices = { decor, weather, lens, smoke, sheets }, link = urlWithAmbience(`${base}?tier=M`, choices);
       assert.deepEqual(readAmbience(new URL(link).search), choices);
       assert.equal(new URL(link).searchParams.get('tier'), 'M');
       assert.equal(urlWithAmbience(link, choices), link);
@@ -28,7 +28,7 @@ test('chaque choix fait l’aller-retour', () => {
 });
 
 test('une valeur inconnue ne casse pas le lien', () => {
-  assert.deepEqual(readAmbience('?decor=plage&meteo=grele&cinema=oui&fumee=1&nappes='), none);
+  assert.deepEqual(readAmbience('?decor=plage&meteo=grele&objectif=oui&fumee=1&nappes='), none);
 });
 
 test('le lien partagé garde la scène, le feu et l’ambiance de l’écran, pas celle de l’adresse', () => {

@@ -154,8 +154,8 @@
       "lastStep": 506,
       "cardStep": 416,
       "src": "/effect-library/bois-atlas.webp",
-      "byteLength": 205398,
-      "sha256": "101f5871c6fb6edc32ddff45e5dbb45af8b556522b6ac6a11d42dffcd19ba765",
+      "byteLength": 206336,
+      "sha256": "ce03967e8421ae94d7c82649b83252d98a000b609420760ae076322e523bbe63",
       "dimensions": [
         3072,
         2304
@@ -167,15 +167,15 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/bois-card.webp",
-        "byteLength": 4354,
-        "sha256": "b5f4780e7cf6592a5455c0a9b571efa67a07f5863af658a7a4310ed9861d9949",
+        "byteLength": 4568,
+        "sha256": "2b7e69a4d28ff2507170fef5259f748f7b8ecb3dcea07b19abf7ad7039c11c69",
         "dimensions": [
           480,
           160
         ]
       },
       "capturedOn": "2026-12-29",
-      "commit": "981302d612356d9091c6be2b6a9b02beebb2e7b8",
+      "commit": "b8cb8c5a3aa8c7712221460c7b07fd2cff61bdf6",
       "browserVersion": "159.0.8154.113",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },
@@ -291,8 +291,8 @@
       "lastStep": 506,
       "cardStep": 416,
       "src": "/effect-library/brasier-atlas.webp",
-      "byteLength": 142706,
-      "sha256": "001228f21e2a1b6fc4b1d0e4800d27a60dbe7f5695c6d33e3e12d8c08dd8f882",
+      "byteLength": 142382,
+      "sha256": "47e0a58ada84acca1c912025d8f2e73f536f1ac1bc1364abc1b8144c0c084735",
       "dimensions": [
         3072,
         2304
@@ -304,15 +304,15 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/brasier-card.webp",
-        "byteLength": 4016,
-        "sha256": "18c5763247f011f430bc9c77dc1937695ba2f46d5fa9a851c9dcfbd1235185fe",
+        "byteLength": 3576,
+        "sha256": "dd6c3a71ba719ae5640554adad18ed9239b16c9300030cbe774462b37206ab8c",
         "dimensions": [
           480,
           160
         ]
       },
       "capturedOn": "2026-12-29",
-      "commit": "981302d612356d9091c6be2b6a9b02beebb2e7b8",
+      "commit": "b8cb8c5a3aa8c7712221460c7b07fd2cff61bdf6",
       "browserVersion": "159.0.8154.113",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },
@@ -492,8 +492,8 @@
       "lastStep": 2126,
       "cardStep": 2036,
       "src": "/effect-library/cabane-atlas.webp",
-      "byteLength": 489336,
-      "sha256": "d4748ec0dd24234149e84d0886766043cfbced850b56701b079b4f3b2c7fa98c",
+      "byteLength": 592762,
+      "sha256": "a7610cb44266c46291421128fa86d48b9ec993d7e8311b944b18e02e7603b71d",
       "dimensions": [
         3072,
         2304
@@ -505,15 +505,15 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/cabane-card.webp",
-        "byteLength": 6130,
-        "sha256": "3bd0126a1d8666087402d53427f064f12e7b615a1cb38ac07d5a580409801336",
+        "byteLength": 6986,
+        "sha256": "c9e3599cd5e3f35f0b8082cdc307d37d0a7c457b7854dbfffa68d39c8eef8a89",
         "dimensions": [
           480,
           160
         ]
       },
       "capturedOn": "2026-12-29",
-      "commit": "981302d612356d9091c6be2b6a9b02beebb2e7b8",
+      "commit": "b8cb8c5a3aa8c7712221460c7b07fd2cff61bdf6",
       "browserVersion": "159.0.8154.113",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },
@@ -775,8 +775,8 @@
       "lastStep": 506,
       "cardStep": 416,
       "src": "/effect-library/scene-piece-atlas.webp",
-      "byteLength": 220156,
-      "sha256": "785a6b85e1abdc6794ddd51c1acd533df12ce4f79caabc0f71be1314ad70cf99",
+      "byteLength": 203284,
+      "sha256": "2b76f138e5588c0e25c0830fec9ca7eb8cd5081e165751072bbe73be5ad0ae2a",
       "dimensions": [
         3072,
         2304
@@ -788,15 +788,15 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/scene-piece-card.webp",
-        "byteLength": 4476,
-        "sha256": "99e48d30b95f15711807c8b2533a221f0fc9062bd58acc78f8bd378b05e97bef",
+        "byteLength": 4218,
+        "sha256": "66555d3307d69acf5a0ff94c69ddf6445a1397bedda037b50a93659289792438",
         "dimensions": [
           480,
           160
         ]
       },
-      "capturedOn": "2026-12-26",
-      "commit": "f9238c70105696e8a0835c0d6f81ab69c863871f",
+      "capturedOn": "2026-12-29",
+      "commit": "b8cb8c5a3aa8c7712221460c7b07fd2cff61bdf6",
       "browserVersion": "159.0.8154.113",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },
@@ -1180,8 +1180,8 @@
       "cardStep": 596,
       "minQuality": 30,
       "src": "/effect-library/scene-arbre-atlas.webp",
-      "byteLength": 353350,
-      "sha256": "3fc82e3ce2f4dd690ae456a945d9def3191cddc3a09578af5e9addf527813044",
+      "byteLength": 327704,
+      "sha256": "339feee23fcaa0da985048911329fa4c7e5271a3501590a5e1d38aac7525186a",
       "dimensions": [
         3072,
         2304
@@ -1193,15 +1193,15 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/scene-arbre-card.webp",
-        "byteLength": 8994,
-        "sha256": "5f9407d8ce30bbd4242ff187a019d24d8587e4a0114bc22489dfe7475df57d1d",
+        "byteLength": 7532,
+        "sha256": "725d28bd285fd235a9fcd23af95037ebd8a43e56ae3cf554b6ef9826181d420f",
         "dimensions": [
           480,
           160
         ]
       },
-      "capturedOn": "2026-12-28",
-      "commit": "64242f2490f403cfccc323294315760baeedc3ac",
+      "capturedOn": "2026-12-29",
+      "commit": "b8cb8c5a3aa8c7712221460c7b07fd2cff61bdf6",
       "browserVersion": "159.0.8154.113",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },
@@ -1219,7 +1219,7 @@
           3.65
         ],
         "target": [
-          0.04000000000000001,
+          0.04000000000000002,
           0.9599999999999999,
           0
         ],
@@ -1249,8 +1249,8 @@
       "cardStep": 596,
       "minQuality": 30,
       "src": "/effect-library/scene-ruine-atlas.webp",
-      "byteLength": 250316,
-      "sha256": "4d1cd9ba431baa8cf8e6b5ab7842e1312391a4fe3b57937439b3c8c1c2cbbad7",
+      "byteLength": 229244,
+      "sha256": "b079a501a5367badda147d5d41ffd34f24397d8cd8f55009198f045d6687cdf9",
       "dimensions": [
         3072,
         2304
@@ -1262,15 +1262,15 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/scene-ruine-card.webp",
-        "byteLength": 7242,
-        "sha256": "ffb4bb9a892339cba9bec0d70350d09cd439f24aaadea246fb6012ed39343e39",
+        "byteLength": 6592,
+        "sha256": "25adefa7735ed3a44c45649280c2c036eb891c7ae275c438d4f8ecc6e216dd07",
         "dimensions": [
           480,
           160
         ]
       },
-      "capturedOn": "2026-12-28",
-      "commit": "64242f2490f403cfccc323294315760baeedc3ac",
+      "capturedOn": "2026-12-29",
+      "commit": "b8cb8c5a3aa8c7712221460c7b07fd2cff61bdf6",
       "browserVersion": "159.0.8154.113",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     }

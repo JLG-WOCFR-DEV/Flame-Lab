@@ -72,8 +72,8 @@ function SimpleSlider({ id, label, position, onChange, onPreview, onCancel }: Sl
 const sections = ['Flamme', 'Domaine', 'Vent', 'Outil'] as const;
 type InspectorSection = typeof sections[number];
 
-export function SimpleSettings({ toolSelection, toolPanel, windPanel, wireControl, allowShrink, domainSize, domainScale, domainSteps, cellSize, onDomainAxis, onDomainScale, showGrid, onShowGrid, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
-  toolSelection: number; toolPanel: React.ReactNode;
+export function SimpleSettings({ fireChoices, toolSelection, toolPanel, windPanel, wireControl, allowShrink, domainSize, domainScale, domainSteps, cellSize, onDomainAxis, onDomainScale, showGrid, onShowGrid, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+  toolSelection: number; toolPanel: React.ReactNode; fireChoices?: React.ReactNode;
   windPanel: React.ReactNode; wireControl: React.ReactNode; allowShrink?: boolean;
   domainSteps?: DomainSteps; cellSize?: number; onDomainAxis?: (axis: number, step: number) => void;
   domainSize?: readonly number[]; domainScale?: number; onDomainScale?: (scale: number) => void;
@@ -153,6 +153,7 @@ export function SimpleSettings({ toolSelection, toolPanel, windPanel, wireContro
           <legend className="sr-only">Réglages simples</legend>
           {SIMPLE_CONTROLS.filter(control => control.id !== 'wind').map(({ id, label }) => <SimpleSlider key={`${id}-${disabled}`} id={id} label={label}
             position={positions[id]} onCancel={onCancel} {...sliderActions} />)}
+          {fireChoices}
         </fieldset>}
       </div>
       <div className="inspector-body" role="tabpanel" id="panel-Domaine" aria-labelledby="tab-Domaine" hidden={section !== 'Domaine'}>

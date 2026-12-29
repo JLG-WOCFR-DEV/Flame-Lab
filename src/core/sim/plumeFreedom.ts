@@ -10,7 +10,7 @@ import type { FlowParams } from './FlameSolver.ts';
 import { smoothstep } from './stabilizers.ts';
 
 /** Flow keys added after the Rust/wasm freeze (TSL only). */
-export const TSL_ONLY_FLOW_KEYS = ['plumeEddy', 'plumePulse', 'sourceVents', 'ventScale', 'windFeed'] as const;
+export const TSL_ONLY_FLOW_KEYS = ['plumeEddy', 'plumePulse', 'sourceVents', 'ventScale', 'windFeed', 'windMix', 'oxygen', 'pressure', 'oxygenLimit', 'gasFlow', 'gasSoot'] as const;
 export type TslOnlyFlowKey = typeof TSL_ONLY_FLOW_KEYS[number];
 
 /** Projection on the frozen Rust contract: a copy without the TSL-only flow keys. */

@@ -8,6 +8,7 @@ import { CARRIED_TOOL, TOOLS } from '../core/tools.ts';
 import { CarriedGauge } from './CarriedGauge.tsx';
 import { GrimoirePanel } from './GrimoirePanel.tsx';
 import { DeferredExpertDrawer } from './DeferredExpertDrawer.tsx';
+import { AIR_CHOICES, fuelChoices } from './fireChoices.ts';
 import { GraphicsSettings, SimpleSettings, WindSettings } from './SimpleSettings.tsx';
 import { Icon } from './Icon.tsx';
 import { PresetBar } from './PresetBar.tsx';
@@ -42,7 +43,7 @@ export function AppShell() {
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, floorMode, setFloorMode, history, undo, redo,
     spectacleAvailable, spectacleCue, toggleSpectacle, pyroVj, authoredWind,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
-    windOrientation, changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
+    windOrientation, changeWind, changeFireChoice, airChoice, fuelChoice, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
   const [showGrid,setShowGrid] = useState(false);
   const [wire, setWire] = useState(false);
   const [wind, setWind] = useState(false);
@@ -225,6 +226,12 @@ export function AppShell() {
           onDomainScale={scale => { void rebuild(presetId, tier, false, scale); }} showGrid={showGrid} onShowGrid={setShowGrid} disabled={!ready} positions={simplePositions} expertOpen={expertOpen}
           onPreview={previewSimpleControl} onChange={changeSimpleControl} onCancel={cancelSimpleControl}
           onReset={resetRecipe} onOpenExpert={openExpert}
+          fireChoices={profile !== 'approx' && [['Air', AIR_CHOICES, airChoice] as const, ['Combustible', fuelChoices(presetId), fuelChoice] as const]
+            .map(([label, choices, current]) => choices.length > 0 && <label key={label} className="profile-setting">{label}
+              <select aria-label={label} value={current ?? ''} disabled={!ready} onChange={event => { const next = choices.find(choice => choice.id === event.target.value); if (next) changeFireChoice(label, next.patch); }}>
+                {current === null && <option value="">Personnalisé</option>}
+                {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+              </select></label>)}
           windPanel={core && <WindSettings mount={windMount} key={presetId} core={core} wind={authoredWind} gust={gust} orientation={windOrientation} supportsGust={Boolean(core.setGust)} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
           wireControl={<label className="hud-setting"><input type="checkbox" checked={wire} onChange={e => setWire(e.target.checked)} />Domaine en fil de fer</label>}
         />

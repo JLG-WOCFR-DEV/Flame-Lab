@@ -15,7 +15,8 @@ import { useFirstPersonInput } from './useFirstPersonInput.ts';
 import { useGrimoireInput } from './useGrimoireInput.ts';
 import type { SpellId } from '../core/spells/grimoire.ts';
 import { applySceneDelta, parametersFromScene, readStudioScene, resetSceneParameter, sceneWithParameter } from './sceneState.ts';
-import { effectiveSimplePatch, sceneWithSimplePatch, SIMPLE_CONTROLS, simpleControlPatch, simpleControlPositions, type SimpleControlId } from './simpleControls.ts';
+import { effectiveSimplePatch, sceneWithSimplePatch, SIMPLE_CONTROLS, simpleControlPatch, simpleControlPositions, type SimpleControlId, type SimplePatch } from './simpleControls.ts';
+import { AIR_CHOICES, currentChoice, fuelChoices } from './fireChoices.ts';
 import { createSimpleControlPreview } from './simpleControlPreview.ts';
 import { sceneWithWind } from './windPresets.ts';
 import { spectacleScore, startStudioPyroVj, startStudioSpectacle } from './studioSpectacle.ts';
@@ -1065,6 +1066,13 @@ export function useFlameStudio() {
       editDocument(sceneWithSimplePatch(document, patch), true, undefined, { label, group: `simple:${id}` });
     }
   };
+  /** C249: another air or fuel, one undo step. */
+  const changeFireChoice = (label: string, patch: SimplePatch) => {
+    const core = coreRef.current;
+    if (!core || !ready || preparingRef.current) return;
+    core.applyOverrides(patch);
+    editDocument(sceneWithSimplePatch(documentRef.current, patch), true, undefined, { label, discrete: true });
+  };
   const previewSimpleControl = (id: SimpleControlId, value: number) => {
     const core = coreRef.current;
     if (!core || !ready || preparingRef.current) return;
@@ -1117,5 +1125,5 @@ export function useFlameStudio() {
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, floorMode, setFloorMode,
     history: historyView, undo: () => { void moveHistory('undo'); }, redo: () => { void moveHistory('redo'); },
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
-    windOrientation: sceneDocument.windOrientation, changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
+    windOrientation: sceneDocument.windOrientation, changeWind, changeFireChoice, airChoice: currentChoice(sceneDocument, AIR_CHOICES), fuelChoice: currentChoice(sceneDocument, fuelChoices(sceneDocument.preset)), changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
 }

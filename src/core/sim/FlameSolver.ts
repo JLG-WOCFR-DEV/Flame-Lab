@@ -1,3 +1,4 @@
+import { airEffect, AIR_OXYGEN, ORDINARY_AIR, OXYGEN_LIMIT, windMixing } from './fireLaws.ts';
 import { stepWindFeed, windFeedGain } from './windFeed.ts';
 import { windAtTime, type WindGust } from './windGust.ts';
 /**
@@ -144,6 +145,16 @@ export interface FlowParams {
   ventScale: number;
   /** C248: how much a wind stokes the wood and the coals (windFeed.ts); gas ×(1 + windFeed × level) (0 = off, TSL only). */
   windFeed: number;
+  /** C249: how much a wind mixes the air into the flame, which then burns faster (fireLaws.ts windMixing) (0 = off, TSL only). */
+  windMix: number;
+  /** C249: oxygen of the air, in percent of the volume (21 = ordinary air), and pressure against sea level (1). TSL only. */
+  oxygen: number;
+  pressure: number;
+  /** C249: oxygen below which this fuel goes out (%). TSL only. */
+  oxygenLimit: number;
+  /** C249: gas and soot given by another fuel, against that of the recipe (1). TSL only. */
+  gasFlow: number;
+  gasSoot: number;
   /** Constant wind acceleration (m/s²). */
   wind: [number, number, number];
 }
@@ -171,6 +182,12 @@ export const DEFAULT_FLOW: FlowParams = {
   sourceVents: 0,
   ventScale: VENTS.scale,
   windFeed: 0,
+  windMix: 0,
+  oxygen: AIR_OXYGEN,
+  pressure: 1,
+  oxygenLimit: OXYGEN_LIMIT,
+  gasFlow: 1,
+  gasSoot: 1,
   wind: [0, 0, 0],
 };
 
@@ -249,6 +266,8 @@ export class FlameSolver {
   get effectiveWind() { return windAtTime(this.flow.wind, this.gust, this.simulationTime); }
   /** C248: multiplier of the gas and of the sparks; 1 in still air. */
   get windFeed(): number { return windFeedGain(this.feedLevel, this.flow.windFeed); }
+  /** C249: gas given by this fuel in this air, against the recipe in ordinary air. */
+  get gasGiven(): number { return airEffect(this.flow).gas * this.flow.gasFlow; }
   readonly grid: GridSpec;
   readonly levels: readonly MultigridLevel[];
 
@@ -880,14 +899,15 @@ export class FlameSolver {
     }
     const wind = this.effectiveWind;
     this.flowUniforms.wind.value.set(wind[0], wind[1], wind[2]);
-    if (this.flow.windFeed > 0) this.feedLevel = stepWindFeed(this.feedLevel, wind, dt);
+    if (this.flow.windFeed > 0 || this.flow.windMix > 0) this.feedLevel = stepWindFeed(this.feedLevel, wind, dt);
     const feed = this.windFeed;
+    const gas = this.applyFireLaws();
     if (this.woodField) {
       for (const key of Object.keys(this.solidFuelUniforms) as (keyof SolidFuelParams)[]) this.solidFuelUniforms[key].value = this.solidFuel[key];
-      if (feed > 1) {
+      if (feed * gas !== 1) {
         // More gas from the same wood; the ceiling of a jet rises with it (chokedJet).
-        this.solidFuelUniforms.fuelYield.value = this.solidFuel.fuelYield * feed;
-        this.solidFuelUniforms.vapourChoke.value = this.solidFuel.vapourChoke / feed;
+        this.solidFuelUniforms.fuelYield.value = this.solidFuel.fuelYield * feed * gas;
+        this.solidFuelUniforms.vapourChoke.value = this.solidFuel.vapourChoke / Math.max(feed * gas, 1e-3);
       }
     }
     if (this.collapseData) {
@@ -903,8 +923,27 @@ export class FlameSolver {
         slot.v[k].value.set(packed[o], packed[o + 1], packed[o + 2], packed[o + 3]);
       }
       // C248: only what lies still is stoked; a thrown jet has its own flow.
-      if (feed > 1 && this.brushes[s]?.kind === 'fuel' && !(this.brushes[s].speed > 0)) slot.v[4].value.x *= feed;
+      if (this.brushes[s]?.kind === 'fuel') slot.v[4].value.x *= this.brushes[s].speed > 0 ? gas : feed * gas;
     }
+  }
+
+  /** C249: air, fuel and mixing by the wind on the rates just sent (fireLaws.ts); returns the factor of the gas. */
+  private applyFireLaws(): number {
+    const { flow, combustionUniforms: k, flowUniforms: f } = this, air = airEffect(flow);
+    if (flow.windMix > 0 && this.feedLevel > 0) {
+      const mix = windMixing(this.feedLevel, flow.windMix);
+      for (const key of ['burnRate', 'sootOxidation', 'sootDissipation'] as const) k[key].value *= mix.rate;
+      for (const key of ['linearCooling', 'radiativeCooling'] as const) k[key].value *= mix.cooling;
+      f.turbulence.value *= mix.turbulence;
+      f.vorticity.value *= mix.vorticity;
+    }
+    if (air !== ORDINARY_AIR) {
+      k.heatRelease.value *= air.heat;
+      for (const key of ['burnRate', 'sootOxidation', 'linearCooling', 'radiativeCooling'] as const) k[key].value *= air.speed;
+      k.sootYield.value *= air.soot;
+    }
+    if (flow.gasSoot !== 1) k.sootYield.value *= flow.gasSoot;
+    return air.gas * flow.gasFlow;
   }
 
   private buildPasses(): FlameSolver['passes'] {

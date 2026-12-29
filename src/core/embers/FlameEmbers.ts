@@ -141,7 +141,8 @@ export class FlameEmbers {
   /** One fixed step, after the solver's. */
   step(dt: number): void {
     if (this.disposed) throw new Error('Braises détruites.');
-    const feed = this.solver.windFeed ?? 1;
+    // C249: a starved fire throws fewer sparks, and a clean fuel (gas, alcohol) hardly any.
+    const feed = (this.solver.windFeed ?? 1) * Math.min(1, this.solver.gasGiven ?? 1) * Math.min(1, this.solver.flow?.gasSoot ?? 1);
     const window = birthWindow(this.births, this.params.rate, dt, this.ring, feed);
     this.births += feed;
     this.u.dt.value = dt;

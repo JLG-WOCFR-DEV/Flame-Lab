@@ -50,6 +50,11 @@ for (const rate of [1, 45, 150, 1000]) {
   let ahead = 0, more = 0;
   for (let step = 0; step < 1800; step += 1) { more += birthWindow(ahead, rate, DT, capacity, 1.7).count; ahead += 1.7; }
   assert.ok(Math.abs(more - 1.7 * births) <= 1, `${more} étincelles`);
+  // C249: starved by a poor air, fewer; none once the fire is out.
+  ahead = 0; let fewer = 0;
+  for (let step = 0; step < 1800; step += 1) { fewer += birthWindow(ahead, rate, DT, capacity, 0.3).count; ahead += 0.3; }
+  assert.ok(Math.abs(fewer - 0.3 * births) <= 1, `${fewer} étincelles`);
+  assert.equal(birthWindow(ahead, rate, DT, capacity, 0).count, 0);
 }
 
 // Hash: the same integers as a BigInt reference; draws in [0, 1).

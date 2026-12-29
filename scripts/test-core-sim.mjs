@@ -135,6 +135,7 @@ import { brushSignedDistance as solidDistance, createBrush as solidProbe } from 
 import {
   COLLAPSE_FALL_SECONDS, MAX_COLLAPSE_GROUPS, buildCollapseLayout, debrisHeat, decideCollapse, effectiveSolid, emptyGroupStates, fallProgress, supportSums,
 } from '../src/core/sim/collapse.ts';
+import { AIR_OXYGEN, FLAME_RISE, ORDINARY_AIR, OXYGEN_LIMIT, WOOD_OXYGEN_LIMIT, airEffect, flameHeight, flameRise, oxygenRate, windMixing, windTilt } from '../src/core/sim/fireLaws.ts';
 import { stepWindFeed, windFeedGain, windFeedTarget } from '../src/core/sim/windFeed.ts';
 import { DEFAULT_FLOW, FlameSolver, TSL_ONLY_FLOW_KEYS, frozenFlowParams } from '../src/core/sim/FlameSolver.ts';
 import {
@@ -1255,6 +1256,50 @@ console.log('core-sim: OK');
   assert.ok(Math.abs(rate(0) - 6 * solver.windFeed) < 1e-9 && solver.windFeed > 1.6 && solver.windFeed < 1.8); assert.equal(rate(1), 6, 'un jet lancé garde son débit');
   solver.reset(); assert.equal(solver.windFeed, 1); solver.setFlow({ wind: still }); steps(1); assert.equal(rate(0), 6); solver.dispose();
   for (const preset of PRESETS) assert.equal(preset.flow.windFeed ?? 0, ['bois', 'brasier', 'cabane'].includes(preset.id) ? 1.2 : 0, preset.id);
+}
+
+// C249: the air, the fuel and the mixing by the wind (fireLaws.ts), against the published figures.
+{
+  const near = (value, expected, slack, what) => assert.ok(Math.abs(value - expected) <= slack, `${what} : ${value} pour ${expected}`);
+  const air = (oxygen, pressure = 1, oxygenLimit = OXYGEN_LIMIT) => airEffect({ oxygen, pressure, oxygenLimit });
+  assert.equal(air(AIR_OXYGEN), ORDINARY_AIR); assert.deepEqual({ ...ORDINARY_AIR }, { gas: 1, heat: 1, speed: 1, soot: 1 });
+  // Peatross & Beyler, fig. 4: 0.3 at 14 %, 1 at 21 %; out at the limit of the fuel; held beyond the measured line.
+  near(oxygenRate(14, OXYGEN_LIMIT), 0.3, 1e-9, 'débit à 14 %'); near(oxygenRate(21, OXYGEN_LIMIT), 1, 1e-9, 'débit à 21 %');
+  assert.equal(oxygenRate(11, OXYGEN_LIMIT), 0); assert.equal(oxygenRate(14, WOOD_OXYGEN_LIMIT), 0); assert.equal(oxygenRate(5, 5), 0); assert.equal(oxygenRate(100, OXYGEN_LIMIT), 2);
+  let last = 0; for (let o = 5; o <= 100; o += 0.25) { const r = oxygenRate(o, OXYGEN_LIMIT); assert.ok(r >= last && Number.isFinite(r)); last = r; }
+  for (const [oxygen, rise] of FLAME_RISE) near(flameRise(oxygen), rise, 1e-12, `flamme à ${oxygen} %`);
+  assert.equal(flameRise(5), FLAME_RISE[0][1]); assert.equal(flameRise(200), FLAME_RISE.at(-1)[1]);
+  // Wieser: burning rate as p^1.3.
+  near(air(21, 0.608).gas, 0.608 ** 1.3, 1e-9, 'débit à 4 000 m'); assert.ok(air(21, 0.608).soot < 0.6 && air(21, 0.608).heat === 1);
+  // Heskestad: 1 MW on a bed of 1 m gives 2.7 m; thinner or poorer air lengthens the flame of a same heat.
+  near(flameHeight(1000, 1), 2.7, 0.03, 'hauteur'); assert.ok(flameHeight(1000, 1, 16) > flameHeight(1000, 1) && flameHeight(1000, 1, 21, 0.6) > flameHeight(1000, 1) && flameHeight(1000, 1, 30) < flameHeight(1000, 1));
+  assert.equal(windTilt(0, 0.05, 1), 0); assert.ok(windTilt(1, 0.05, 1) < windTilt(2, 0.05, 1) && windTilt(40, 0.05, 1) < 90);
+  assert.deepEqual(windMixing(0, 1.35), { rate: 1, cooling: 1, turbulence: 1, vorticity: 1 }); assert.deepEqual(windMixing(0.5, 0), windMixing(0, 1));
+  // In proportion of the wind: level = w / (w + 3).
+  near(windMixing(4 / 7, 1).rate - 1, 2 * (windMixing(2 / 5, 1).rate - 1), 1e-9, 'mélange proportionnel au vent'); assert.ok(Number.isFinite(windMixing(1, 10).rate));
+
+  const solver = new FlameSolver({ renderer: { compute() {} }, grid: createGridSpec('S', 1.8, [1, 2, 1]) });
+  solver.setBrushes([createBrush('lit', { kind: 'fuel', shape: 'sphere', fuelRate: 6, speed: 0 }), createBrush('jet', { kind: 'fuel', shape: 'sphere', fuelRate: 6, speed: 2 })]);
+  const { combustionUniforms: k, flowUniforms: f, combustion } = solver;
+  const sent = () => [k.burnRate, k.heatRelease, k.linearCooling, k.radiativeCooling, k.sootYield, k.sootOxidation, k.sootDissipation, f.turbulence, f.vorticity].map((u) => u.value).concat(solver.brushSlots.slice(0, 2).map((slot) => slot.v[4].value.x));
+  const steps = (n) => { for (let i = 0; i < n; i += 1) solver.step(1 / 60); return sent(); };
+  const ordinary = steps(1);
+  assert.equal(ordinary[0], combustion.burnRate); assert.deepEqual(ordinary.slice(-2), [6, 6]); assert.equal(solver.gasGiven, 1);
+  solver.setFlow({ oxygen: 16 }); const poor = steps(3);
+  near(poor.at(-1), 3, 1e-9, 'un jet suit l’air'); near(poor.at(-2), 3, 1e-9, 'un lit suit l’air'); assert.ok(poor[1] < ordinary[1] && poor[0] < ordinary[0]);
+  assert.deepEqual(steps(1), poor, 'les facteurs ne s’accumulent pas');
+  solver.setFlow({ oxygen: 11 }); assert.deepEqual(steps(1).slice(-2), [0, 0], 'éteint'); assert.equal(solver.gasGiven, 0);
+  solver.setFlow({ oxygen: 21, gasFlow: 0.5, gasSoot: 0 }); const clean = steps(1); assert.deepEqual([clean[4], ...clean.slice(-2)], [0, 3, 3]);
+  solver.setFlow({ gasFlow: 1, gasSoot: 1 }); assert.deepEqual(steps(1), ordinary, 'retour exact à l’air ordinaire');
+  solver.setFlow({ wind: [4, 0, 0] }); assert.deepEqual(steps(60), ordinary, 'mélange éteint par défaut');
+  solver.setFlow({ windMix: 1.35 }); const blown = steps(180); assert.ok(blown[0] > 2 * ordinary[0] && blown[2] < 2 * ordinary[2] && blown[7] > ordinary[7]); assert.deepEqual(blown.slice(-2), [6, 6]);
+  solver.dispose();
+  const wood = ['bois', 'cabane'];
+  for (const preset of PRESETS) {
+    assert.equal(preset.flow.windMix ?? 0, preset.id === 'brasier' ? 1.35 : 0, preset.id);
+    assert.equal(preset.flow.oxygenLimit ?? OXYGEN_LIMIT, wood.includes(preset.id) ? WOOD_OXYGEN_LIMIT : OXYGEN_LIMIT, preset.id);
+    for (const key of ['oxygen', 'pressure', 'gasFlow', 'gasSoot']) assert.equal(preset.flow[key], undefined, `${preset.id} brûle dans l’air ordinaire`);
+  }
 }
 
 // C221: free-flowing flame plumes (plumeFreedom.ts) — neutral defaults, bounds, masks and frozen contract.

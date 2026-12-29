@@ -109,6 +109,8 @@ const tooling = closure([
   'scripts/refonte/c144e-trace.mjs',
   'scripts/refonte/c145-settings.mjs',
   'scripts/refonte/c145c-trace.mjs',
+  // C249: bench run by hand (journal C249); no npm command, their number is capped (ROADMAP, rule 8).
+  'scripts/refonte/c249-lois.mjs',
 ], { tooling: true });
 // C40: the native workspace has its own closed inventory; S2 shells stay excluded.
 const nativeRoots = ['crates/flame-core', 'crates/flame-bench', 'crates/flame-wasm'];

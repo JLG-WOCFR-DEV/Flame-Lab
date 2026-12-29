@@ -2685,7 +2685,7 @@ export class FlameCore implements FlameEngine {
     const fire = this.foyerSession ? this.foyerSession.estimateFireActivity(this.preset, this.solver.simulationTime, burning, tools, rest) : (rest > 0 ? Math.min(2, (burning + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0));
     const held = (this.toolInput?.active === true && (this.toolInput.tool === 'lance' || this.toolInput.tool === 'gaz'))
       || this.carried?.state.firing === true;
-    this.metrics.activity.fire = Number.isFinite(fire) ? fire : 0;
+    this.metrics.activity.fire = Number.isFinite(fire) ? Math.min(2, fire * this.solver.gasGiven) : 0;
     // C203: during a rescue the counts tell how much burns, not the brush that started it.
     if (this.rescueRun) this.metrics.activity.fire = Math.max(this.rescueRun.fire, rest > 0 ? 0.35 * burning / rest : 0);
     this.metrics.activity.jet = held ? 1 : 0;

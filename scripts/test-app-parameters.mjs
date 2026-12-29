@@ -8,6 +8,7 @@ import { createSceneDocument, parseSceneDocument, serializeSceneDocument, SCENE_
 import { SIMPLE_CONTROLS, SIMPLE_CONTROL_LIMIT, effectiveSimplePatch, sceneWithSimplePatch, simpleControlPatch, simpleControlPositions } from '../src/app/simpleControls.ts';
 import { createSimpleControlPreview } from '../src/app/simpleControlPreview.ts';
 import { resetSceneParameter, parametersFromScene, sceneWithParameter } from '../src/app/sceneState.ts';
+import { AIR_CHOICES, currentChoice, fuelChoices } from '../src/app/fireChoices.ts';
 
 const sources = { combustion: DEFAULT_COMBUSTION, flow: DEFAULT_FLOW, render: DEFAULT_RENDER };
 assert.equal(new Set(PARAMETERS.map(parameterId)).size, PARAMETERS.length);
@@ -191,3 +192,25 @@ for (const preset of PRESETS) {
   }
 }
 console.log('[app:expert] PASS · recherche intergroupes et restauration exacte des 40 réglages pour chaque recette.');
+
+// C249: the air and the fuel offered by the inspector.
+for (const preset of PRESETS) {
+  const fuels = fuelChoices(preset.id), scene = createSceneDocument(preset.id);
+  assert.equal(fuels.length, preset.id === 'brasier' ? 4 : 0, preset.id);
+  assert.equal(currentChoice(scene, AIR_CHOICES), 'normal', preset.id);
+  if (fuels.length) assert.equal(currentChoice(scene, fuels), 'essence');
+  for (const list of [AIR_CHOICES, fuels]) for (const { id, patch } of list) {
+    const chosen = sceneWithSimplePatch(scene, patch);
+    validateSceneDocument(chosen);
+    assert.equal(currentChoice(parseSceneDocument(serializeSceneDocument(chosen)), list), id, `${preset.id} ${id}`);
+    const back = sceneWithSimplePatch(chosen, list[0].patch);
+    assert.equal(currentChoice(back, list), list[0].id);
+  }
+}
+{
+  const scene = createSceneDocument('brasier'), fuels = fuelChoices('brasier');
+  const both = sceneWithSimplePatch(sceneWithSimplePatch(scene, fuels[2].patch), AIR_CHOICES[1].patch);
+  assert.deepEqual([currentChoice(both, fuels), currentChoice(both, AIR_CHOICES)], ['alcool', 'confine'], 'l’air ne change pas le combustible');
+  assert.equal(currentChoice(sceneWithSimplePatch(scene, { flow: { oxygen: 18 } }), AIR_CHOICES), null);
+}
+console.log('[app:fire-choices] PASS · air et combustible : bornes, aller-retour, retour à la recette, réglage à la main.');

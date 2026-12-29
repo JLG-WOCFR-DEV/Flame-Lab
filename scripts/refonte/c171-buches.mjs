@@ -8,7 +8,7 @@
 // log burns as one block (a cold or fresh share remains on each while it burns);
 // each log keeps a different state at its two ends; images per time.
 //
-// Usage (Portly server first): npm run c171:buches:browser -- --port 5311 [--out dir] [--times …] [--only buches]
+// Usage (Portly server first): npm run c171:buches:browser -- --port 5311 [--out dir] [--times …] [--only buches] [--tier L]
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -21,7 +21,7 @@ import { HIDE_UI, QUALITY, benchUrl } from '../recipes/config.mjs';
 
 const { values: args } = parseArgs({ options: {
   port: { type: 'string', default: '5767' }, out: { type: 'string', default: 'artifacts/refonte/C171/buches' },
-  times: { type: 'string', default: '8,20,60,120,180,240' }, only: { type: 'string', default: '' }, water: { type: 'string', default: '' },
+  times: { type: 'string', default: '8,20,60,120,180,240' }, only: { type: 'string', default: '' }, water: { type: 'string', default: '' }, tier: { type: 'string', default: 'M' },
   solid: { type: 'string', default: '' }, // C188: wood parameters to try, JSON, from the first step
 } });
 const OUT = resolve(args.out), TIMES = args.times.split(',').map(Number);
@@ -55,7 +55,7 @@ async function run(variant) {
   page.on('pageerror', (e) => errors.push(String(e.stack ?? e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   const url = new URL(benchUrl(Number(args.port), 'bois', undefined, { ...QUALITY, maxSubsteps: 2 }));
-  url.searchParams.set('tier', 'M');
+  url.searchParams.set('tier', args.tier);
   if (variant !== 'historique') url.searchParams.set('foyer', variant);
   await page.goto(url.href);
   await page.waitForFunction(() => window.__FLAME_CORE__?.isRunning && window.__FLAME_TRACE__);

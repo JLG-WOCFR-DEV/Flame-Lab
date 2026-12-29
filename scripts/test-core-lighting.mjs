@@ -64,7 +64,7 @@ test('session : froid sans combustible, puis l’amorce de la recette ; le dépa
   assert.ok(small.radius < source.radius * 0.4 && small.enabled); assert.deepEqual([full.a, full.b, full.radius], [source.a, source.b, source.radius]);
   session.lighting.strike(); let t = 40; while (session.lighting.phase !== 'feu') { t += DT; session.stepLighting(preset, DT, t, []); session.updatePriming(preset, t); assert.ok(t < 60); }
   session.updatePriming(preset, t); assert.deepEqual(session.recipeBrushes(preset)[0], source, 'l’amorce entière, comme au départ');
-  assert.ok(Math.abs(session.hearthLevel(preset, t) - LOGS_BURN_CURVE[0][1]) < 0.02); assert.ok(session.hearthLevel(preset, t + 11) < 0.45);
+  assert.ok(Math.abs(session.hearthLevel(preset, t) - LOGS_BURN_CURVE[0][1]) < 0.02); assert.ok(session.hearthLevel(preset, t + 11) < 0.6);
   session.updatePriming(preset, t + FOYER_PRIMING.hold + FOYER_PRIMING.fade); assert.equal(session.recipeBrushes(preset)[0].enabled, false, 'puis le bois seul');
   session.reset(preset); assert.equal(session.lighting.phase, 'froid', 'le mode froid le reste'); assert.equal(session.hearthLevel(preset, 0), 0);
   const lit = new FoyerSession('buches', DT, map), hot = foyerPreset(bois, 'buches'); lit.configureForBuild(hot, true);

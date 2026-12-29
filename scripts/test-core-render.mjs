@@ -20,7 +20,7 @@ import { sameMarch } from './refonte/c127-march-shader.mjs';
 import { uniform } from 'three/tsl';
 import { OPENNESS_PATHS, OPENNESS_SAMPLES, SHOULDER_KNEE, SMOKE_LOOK, TEAR_FREQUENCY, rimColour, rimDirection, scatterAlbedo, shoulderColour, skyOpenness, smokeCoolness, tearFactor, tearPhase } from '../src/core/render/smokeLook.ts';
 import { foyerPreset } from '../src/core/foyer.ts';
-import { FILM_GAIN, FILM_SHUTTER, FLAME_SHEETS, SOFT_REACH, SOFT_TAPS, filmFire, filmSoftness, recipeSheets, sheetEmission, sheetMean, sheetsSuit, softReads } from '../src/core/render/flameSheets.ts';
+import { FILM_GAIN, FILM_SHUTTER, FLAME_SHEETS, SOFT_REACH, SOFT_TAPS, filmFire, filmSoftness, filmStrength, recipeSheets, sheetEmission, sheetMean, sheetsSuit, softReads } from '../src/core/render/flameSheets.ts';
 import { Ambience, AMBIENCES, Weather } from '../src/core/render/ambience.ts';
 import { QUARRY, blockPlaces, plainHeight, quarryGeometry } from '../src/core/render/openGrounds.ts';
 import { CLEARING, PIT_TOPS, SCAN_HEIGHT, forestLayout, groundHeight, needlePlaces, pineTrunk, treePlaces } from '../src/core/render/clearingGeometry.ts';
@@ -2278,7 +2278,7 @@ test('C188: a recipe may set its own sheets; the Torch keeps the whole of its cl
     const [dim, bright] = [0.2, 1.6].map((l) => filmFire([l * film.pivot, l * film.pivot * 0.3, 0], film)[0] / (l * film.pivot)); assert.ok(dim < 0.3 && bright > 1.4, 'creux sombres, peaux vives');
     // Between flame and smoke, no line darker than both.
     for (let k = 0; k <= 50; k += 1) { const m = k / 50, mixed = filmFire([0.9 * m + 0.12, 0.3 * m + 0.12, 0.02 * m + 0.12], film); assert.ok(Math.max(...mixed) >= 0.12 - 1e-9, 'pas de liseré noir'); }
-    const seen = filmFire([1, 0.3, 0.02], film); assert.ok(seen[2] < 0.75 * 0.02 * seen[0], 'moins de bleu');
+    const seen = filmFire([1, 0.3, 0.02], film); assert.ok(film.blue >= 1 ? seen[2] <= 0.02 * 1.0001 : seen[2] < 0.75 * 0.02 * seen[0], 'moins de bleu, ou le pied bleu des bûches tel quel (C243)');
   }
   assert.equal(own.body, 1, 'le cœur n’est pas assombri'); assert.ok(own.strength < FLAME_SHEETS.strength); assert.equal(sheetEmission(1, 1, 0, 0, own), 0, 'pied bleu gardé');
   assert.deepEqual(recipeSheets(PRESETS.find((preset) => preset.id === 'fumee')), { ...FLAME_SHEETS });
@@ -2303,12 +2303,13 @@ test('C243: the film keeps the same skins on every grid, smeared by the shutter,
   const slow = softReads([0, 0.6, 0], 0, 0.014).map((r) => r[1]); assert.ok(Math.abs(Math.max(...slow) - Math.min(...slow) - 0.6 * FILM_SHUTTER / 0.014) < 1e-9);
   // Whole on the fine grids, slight on the coarse ones, absent when not asked.
   assert.equal(filmSoftness(0, 0.007), 0); assert.equal(filmSoftness(0.008, 0.007), 1); assert.ok(filmSoftness(0.008, 0.014) < 0.6);
+  assert.equal(filmStrength(17, 0, 1), 17); assert.equal(filmStrength(17, 1, 0), 17, 'les autres feux ne changent pas'); assert.equal(filmStrength(17, filmSoftness(0.008, 1.8 / 128), 1), 17, 'réglé en M'); assert.ok(filmStrength(17, 1, 1) > 17 * 1.7 && filmStrength(17, 1, 1) < 17 * 1.8, 'grille fine : peaux plus minces, même éclat');
   // A ripple of two cells goes; a tongue of sixteen stays.
   const kept = (period) => { const reads = softReads([0, 0, 0], 1, 0.007); return Math.abs(mean(reads.map((r) => Math.cos(2 * Math.PI * r[0] / period) * Math.cos(2 * Math.PI * r[1] / period)))); };
   assert.ok(kept(4) < 0.05 && kept(16) > 0.8, `${kept(4)} ${kept(16)}`);
   // The renderer: light pass each image while it is read, nothing without the film, back to 0 when off.
   const volume = c127Volume(), u = volume.sheetUniforms, own = recipeSheets(PRESETS.find((preset) => preset.id === 'bois'));
-  volume.setFlameSheets(true, own); assert.equal(u.soften.value, filmSoftness(own.soften, volume.solver.grid.cellSize)); assert.ok(u.soften.value > 0);
+  volume.setFlameSheets(true, own); assert.equal(u.soften.value, filmSoftness(own.soften, volume.solver.grid.cellSize)); assert.ok(u.soften.value > 0); assert.equal(u.strength.value, filmStrength(own.strength, u.soften.value, own.even));
   volume.setFlameSheets(true, { contrast: 0 }); assert.equal(u.soften.value, 0, 'sans film, l’image d’avant');
   volume.setFlameSheets(false, own); assert.equal(u.soften.value, 0);
   volume.dispose();

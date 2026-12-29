@@ -100,6 +100,8 @@ export interface FlamePreset {
   readonly burnCurve?: readonly (readonly [number, number])[];
   /** C215: size (m) of the cells `solidFuel` was tuned on; finer grids are brought back to the same fire (onFinerCells). Absent: the settings are read as they are. */
   readonly woodCell?: number;
+  /** C243: share of the extra gas given to finer grids (onFinerCells); 1 when absent, 0 for the logs, whose vented flames need none. */
+  readonly finerGas?: number;
   /** C176.2: places where a log can be added while the fire burns (logFeed.ts); at most four, combustible capsules. */
   readonly reserveLogs?: readonly SolidShape[];
   /** C178 sculpted smoke (render/smokeLook.ts) drawn by default on this recipe. Recipe data only, like `embers`. */

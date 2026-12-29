@@ -99,7 +99,7 @@ import {
   OPENNESS_PATHS, OPENNESS_REACH, OPENNESS_SAMPLES, RIM_ANISOTROPY, RIM_STEPS, SHOULDER_KNEE, SMOKE_LOOK, SMOKE_LOOK_OFF, SMOKE_SOLID_EXTINCTION,
   TEAR_CELLS, TEAR_FINE, TEAR_FREQUENCY, TEAR_NOISE, rimColour, rimDirection, tearPhase, type SmokeLookParams,
 } from './smokeLook.ts';
-import { ERF, FILM_GAIN, FLAME_SHEETS, FILM_SHUTTER, SHEET_FLAT, SOFT_REACH, SOFT_TAPS, filmSoftness, type FlameSheetParams } from './flameSheets.ts';
+import { ERF, FILM_GAIN, FLAME_SHEETS, FILM_SHUTTER, SHEET_FLAT, SOFT_REACH, SOFT_TAPS, filmSoftness, filmStrength, type FlameSheetParams } from './flameSheets.ts';
 import { DETAIL_FLOW_MAX_SPEED, detailFlowPhases } from './detailFlow.ts';
 import { BLAST_LOOK } from '../fx/pyro.ts';
 import type { ExportView } from '../persistence/sheetFraming.ts';
@@ -198,7 +198,7 @@ export class FlameVolumeRenderer {
   /** C188: luminous sheets last asked for (setFlameSheets); an export keeps its own until endExport(). */
   private flameSheetsAsked = false;
   private flameSheetParams: FlameSheetParams = { ...FLAME_SHEETS };
-  private readonly sheetUniforms = { contrast: uniform(0), pivot: uniform(1), blue: uniform(1), strength: uniform(0), heat: uniform(FLAME_SHEETS.heat), width: uniform(FLAME_SHEETS.width), soot: uniform(FLAME_SHEETS.soot), fuel: uniform(FLAME_SHEETS.fuel), body: uniform(1), soften: uniform(0) } as Record<keyof FlameSheetParams, Node>;
+  private readonly sheetUniforms = { contrast: uniform(0), pivot: uniform(1), blue: uniform(1), strength: uniform(0), heat: uniform(FLAME_SHEETS.heat), width: uniform(FLAME_SHEETS.width), soot: uniform(FLAME_SHEETS.soot), fuel: uniform(FLAME_SHEETS.fuel), body: uniform(1), soften: uniform(0), even: uniform(0) } as Record<keyof FlameSheetParams, Node>;
   private readonly smokeUniforms = {
     rimDirection: uniform(new THREE.Vector3(0, 1, 0)), rimColour: uniform(new THREE.Vector3()),
     openness: uniform(0), tears: uniform(0), tone: uniform(0), shoulder: uniform(0), tearPhase: uniform(new THREE.Vector3()),
@@ -652,10 +652,10 @@ export class FlameVolumeRenderer {
   private applyFlameSheets(changed = false): void {
     const on = this.flameSheetsAsked, p = this.flameSheetParams, u = this.sheetUniforms;
     if (this.disposed || (this.flameSheets === on && !(on && changed))) return;
-    u.strength.value = on ? p.strength : 0;
+    const softness = on && p.contrast > 0 ? filmSoftness(p.soften, this.solver.grid.cellSize) : 0;
+    u.soften.value = softness; u.even.value = p.even; u.strength.value = on ? filmStrength(p.strength, softness, p.even) : 0;
     u.contrast.value = on ? p.contrast : 0; u.pivot.value = Math.max(p.pivot, 1e-3); u.blue.value = p.blue;
     u.heat.value = p.heat; u.width.value = Math.max(p.width, 1e-3); u.soot.value = p.soot; u.fuel.value = p.fuel; u.body.value = p.body;
-    u.soften.value = on && p.contrast > 0 ? filmSoftness(p.soften, this.solver.grid.cellSize) : 0;
     this.temporalPass.resetHistory();
   }
 

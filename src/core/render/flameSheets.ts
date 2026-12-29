@@ -34,9 +34,11 @@ export interface FlameSheetParams {
   blue: number;
   /** C243: size of what the film keeps of the skins (m), whatever the cells: filmSoftness. 0: every cell, as before. */
   soften: number;
+  /** C243: share of the strength given back to the thinner skins of finer grids, 0…1: filmStrength. */
+  even: number;
 }
 
-export const FLAME_SHEETS: Readonly<FlameSheetParams> = Object.freeze({ strength: 10, heat: 0.8, width: 0.12, soot: 0.3, fuel: 5, body: 0.4, contrast: 0, pivot: 1, blue: 1, soften: 0 });
+export const FLAME_SHEETS: Readonly<FlameSheetParams> = Object.freeze({ strength: 10, heat: 0.8, width: 0.12, soot: 0.3, fuel: 5, body: 0.4, contrast: 0, pivot: 1, blue: 1, soften: 0, even: 0 });
 
 /** Settings of a recipe: those above, but the ones it gives itself (the Torch keeps its clear core). */
 export const recipeSheets = (preset: Pick<FlamePreset, 'flameSheets'>): FlameSheetParams =>
@@ -102,6 +104,13 @@ export const SOFT_TAPS: readonly { along: number; corner: readonly [number, numb
 
 /** Share of the averaged heat in the skins, and radius of the average (cells): whole on fine grids, slight on coarse ones. */
 export const filmSoftness = (soften: number, cellSize: number): number => (soften > 0 ? Math.min(1, soften / cellSize) : 0);
+
+/**
+ * Strength of the skins on a grid: finer cells draw thinner skins, which shone less. Softness 0.57, that of Équilibré
+ * on the wood fires, is where the recipes are set; a coarser grid keeps their strength. The fires fed by brushes are
+ * bright enough on every grid (`even` 0); the vented logs are not.
+ */
+export const filmStrength = (strength: number, softness: number, even: number): number => strength * (1 + Math.max(0, softness / 0.57 - 1) * even);
 
 /** Places read around a cell (cells) for a gas at `velocity` (m/s): mirror of the light pass. */
 export function softReads(velocity: readonly [number, number, number], radius: number, cellSize: number): [number, number, number][] {

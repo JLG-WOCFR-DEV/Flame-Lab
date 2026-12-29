@@ -12,16 +12,18 @@ import { onFinerCells } from '../src/core/sim/solidFuel.ts';
 
 const logs = foyerPreset(getPreset('bois'), 'buches');
 
-test('grilles : S et M gardent les réglages des bûches, L et XL reçoivent le gaz qui leur manquait', () => {
+test('grilles : S et M gardent les réglages des bûches, L et XL chauffent aussi vite, sans gaz de plus (C243)', () => {
   const cell = (tier) => createGridSpec(tier, logs.worldHeight, logs.aspect).cellSize;
   assert.equal(cell('M'), logs.woodCell, 'réglé en M');
   for (const tier of GRID_TIERS) {
     const own = onFinerCells(logs.solidFuel, cell(tier), logs.woodCell), ratio = Math.max(1, logs.woodCell / cell(tier));
     if (ratio === 1) { assert.equal(own, logs.solidFuel, tier); continue; }
-    // One layer of cells: the gas of a square metre of wood is yield × thickness.
+    // One layer of cells: the gas of a square metre of wood is yield × thickness; the vented logs ask for none of it.
     assert.ok(Math.abs(own.fuelYield * cell(tier) / (logs.solidFuel.fuelYield * logs.woodCell) - 1) < 1e-9, tier);
+    assert.deepEqual(onFinerCells(logs.solidFuel, cell(tier), logs.woodCell, logs.finerGas), { ...own, fuelYield: logs.solidFuel.fuelYield });
     assert.ok(own.heatUpRate > logs.solidFuel.heatUpRate && own.heatUpRate < 1); assert.equal(own.pyrolysisRate, logs.solidFuel.pyrolysisRate);
   }
+  assert.equal(logs.finerGas, 0);
   assert.ok(onFinerCells(logs.solidFuel, 1e-4, logs.woodCell).fuelYield <= 2 * logs.solidFuel.fuelYield, 'borné');
   for (const preset of PRESETS) {
     if (preset.id === 'cabane') assert.equal(preset.woodCell, createGridSpec('M', preset.worldHeight, preset.aspect).cellSize, 'cabane réglée en M (C218b)');

@@ -62,8 +62,8 @@ export const RESERVE_LOGS: readonly SolidShape[] = [
   { shape: 'capsule', a: [0.224, 0.069, -0.273], b: [0.032, 0.329, 0.113], radius: 0.052, combustible: true },
 ];
 
-/** C171.5: release of the three logs over their peak, grid M, every point from 11 s on measured again with the taller fire (journal C210). */
-export const LOGS_BURN_CURVE = [[0, 0.9], [11, 0.41], [20, 0.52], [45, 0.73], [60, 0.81], [90, 0.96], [120, 1], [150, 0.99], [180, 0.7], [210, 0.4], [240, 0.25], [270, 0.11], [300, 0.05], [360, 0]] as const;
+/** C171.5: release of the three logs over their peak, grid M, every point from 11 s on measured again with the vented fire (journal C243). */
+export const LOGS_BURN_CURVE = [[0, 0.9], [11, 0.48], [20, 0.55], [45, 0.7], [60, 0.8], [90, 0.99], [120, 1], [150, 0.89], [180, 0.56], [210, 0.33], [240, 0.15], [270, 0.06], [300, 0.02], [360, 0]] as const;
 
 /** Linear reading of a burn curve at simulated time `time` (held before its first and after its last point). */
 export function burnLevel(curve: readonly (readonly [number, number])[], time: number): number {
@@ -125,19 +125,26 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
   return {
     ...base,
     description: 'Les trois bûches amorcées sous leur croisement, puis livrées à leur bois. Essai de développement.',
+    // C243: a light priming. Its gas burns under the logs, sooty and amber; the wood carries the fire from the second second on.
     brushes: [createBrush(FOYER_PRIMING.id, {
       kind: 'fuel', shape: 'capsule', a: [-0.12, 0.05, 0.01], b: [0.12, 0.05, 0.01], radius: 0.1, softness: 0.05,
-      fuelRate: 8, heat: 0.95, flicker: 0.6,
+      fuelRate: 5, heat: 0.95, flicker: 0.6,
     })],
     priming: FOYER_PRIMING,
     burnCurve: LOGS_BURN_CURVE,
     // C210/C221: the film and the cooling of Bois, kept crisp above the logs with pyroclastic smoke glow.
-    decorLight: 65,
+    // C243: after an hour-long film of birch logs in a hearth. Gold rather than orange, hardly any halo, a blue foot against
+    // the wood, veils one sees the logs through. Lower flames light the hearth less: 190 (65 before) keeps the stones readable.
+    decorLight: 190,
     heatHaze: 3.4,
-    render: { ...base.render, pyroGlow: 0.85, sootExtinction: 12 },
+    render: { ...base.render, pyroGlow: 0.85, sootExtinction: 12, kelvinPerHeat: 1250, bloomStrength: 0.04, blueStrength: 0.75, blueSootCut: 0.35, blueColor: [0.1, 0.17, 1], smokeAlbedo: 0.15 },
+    // C243: shorter flames, each on its own vent (solidFuel.ts VENTS), instead of one column over the logs.
+    combustion: { ...base.combustion, linearCooling: 4.2, radiativeCooling: 1.5 },
+    // C243: the boost of the eddies dug holes three cells wide in the strongest flame and drew it out into a column.
+    flow: { ...base.flow, vorticity: 0.15 },
     // C240: livelier velocity-streaked sparks on ?foyer=buches only (C37 Bois untouched).
     embers: { ...base.embers, rate: 135, radius: 0.0031, intensity: 68, shutter: 1 / 42, kick: 1.15, heatMin: 1550, heatMax: 2150 },
-    flameSheets: { body: 0, strength: 26, width: 0.11, soot: 0.22, fuel: 2.4, contrast: 1.5, pivot: 1.15, blue: 0.5, soften: 0.008 },
+    flameSheets: { body: 0, strength: 17, width: 0.075, soot: 0.22, fuel: 2.4, contrast: 1.4, pivot: 1.1, blue: 1, soften: 0.008, even: 1 },
     ambience: 'clairiere',
     ...(preheated ? { preheat: FOYER_PREHEAT } : {}),
     solids,
@@ -146,8 +153,9 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     // C188: the gas leaves the wood over 2 cm instead of one layer of cells (the grain of the flames was
     // born there). It bathes the logs more, so the wood takes later and slower than on the single log:
     // with its settings the three logs caught as one block in 20 s (journal C188). C210: the taller fire
-    // bathes them more still, so they heat slower (0.35, 0.5 before) to keep fresh wood at the peak.
+    // bathes them more still, so they heat slower (0.35, 0.5 before) to keep fresh wood at the peak. C243: 0.6, for flames that touch less of the wood.
     woodCell: 1.8 / 128,
-    solidFuel: { conduction: 3e-5, heatUpRate: 0.35, ignitionHeat: 0.75, pyrolysisRate: 0.006, fuelYield: 1850, charCooling: 0.05, bellowsBoost: 1.4, bellowsMinTheta: 0.28, bellowsPyrolysisGain: 0.8, vapourSpread: 0.022, vapourFlicker: 0.6 },
+    finerGas: 0,
+    solidFuel: { conduction: 3e-5, heatUpRate: 0.6, ignitionHeat: 0.75, pyrolysisRate: 0.006, fuelYield: 2200, charCooling: 0.05, bellowsBoost: 1.4, bellowsMinTheta: 0.28, bellowsPyrolysisGain: 0.8, vapourSpread: 0.0255, vapourFlicker: 0.6, vapourVents: 1, vapourChoke: 0.03 },
   };
 }

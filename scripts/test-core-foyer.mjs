@@ -1,5 +1,7 @@
 // C171.1: « Foyer » development variants of Bois (src/core/foyer.ts), CPU only.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createNoiseVolumeData } from '../src/core/noise.ts';
 import { FOYER_PREHEAT, FOYER_PRIMING, FOYER_WATER, LOGS_BURN_CURVE, RESERVE_LOGS, burnLevel, foyerPreset, primingLevel } from '../src/core/foyer.ts';
 import { FlameCore } from '../src/core/FlameCore.ts';
 import { FoyerSession } from '../src/core/foyerSession.ts';
@@ -9,7 +11,7 @@ import { requestedFoyer } from '../src/core/engine/select.ts';
 import { getPreset, PRESETS } from '../src/core/presets.ts';
 import { createGridSpec } from '../src/core/sim/gridSpec.ts';
 import { rasterizeCombustible, rasterizeSolids } from '../src/core/sim/solids.ts';
-import { DEFAULT_SOLID_FUEL, MAX_RESERVE_LOGS, VAPOUR_REACH, addReserveLog, charHold, heatWood, pyrolyseWood, resetWood, spreadVapourCpu, stepWoodCpu, vapourBox, vapourWeights, woodBoxOf } from '../src/core/sim/solidFuel.ts';
+import { DEFAULT_SOLID_FUEL, MAX_RESERVE_LOGS, VAPOUR_REACH, VENTS, addReserveLog, charHold, chokedJet, heatWood, pyrolyseWood, resetWood, spreadVapourCpu, stepWoodCpu, vapourBox, vapourWeights, ventShare, woodBoxOf } from '../src/core/sim/solidFuel.ts';
 import { WET, WET_WIDTH, WoodWetness, logFrame, texelSurface, wetCoord } from '../src/core/sim/woodWetness.ts';
 
 const checks = [];
@@ -223,7 +225,7 @@ for (const log of [0, 1, 2]) {
 assert.equal(buches.burnCurve, LOGS_BURN_CURVE); assert.equal(temoin.burnCurve, undefined); assert.equal(bois.burnCurve, undefined);
 for (const [time, level] of LOGS_BURN_CURVE) assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, time) - level) < 1e-12);
 assert.equal(burnLevel(LOGS_BURN_CURVE, -1), LOGS_BURN_CURVE[0][1]); assert.equal(burnLevel(LOGS_BURN_CURVE, 1e6), 0);
-assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, 165) - (0.99 + 0.7) / 2) < 1e-12);
+assert.ok(Math.abs(burnLevel(LOGS_BURN_CURVE, 165) - (LOGS_BURN_CURVE.find(([t]) => t === 150)[1] + LOGS_BURN_CURVE.find(([t]) => t === 180)[1]) / 2) < 1e-12);
 // C210: without a light field (phones, Fluide), the logs keep lighting the scene once their priming is gone, as strong as Bois at their peak.
 {
   const session = new FoyerSession('buches', 1 / 60, () => ({ needsUpdate: false, dispose() {} }));
@@ -417,7 +419,7 @@ checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée
   assert.deepEqual([240, 270].map((time) => session.canLight(buches, time)), [true, false], 'prend à 240 s, plus à 270 s (mesuré)');
   land(270); assert.equal(level(315), burnLevel(LOGS_BURN_CURVE, 315), 'une bûche froide ne compte pas');
   session.reset(buches); assert.equal(session.feed.count, 0);
-  land(180); assert.ok(Math.abs(level(225) - burnLevel(LOGS_BURN_CURVE, 225) - 0.28) < 1e-12);
+  land(180); assert.ok(Math.abs(level(225) - burnLevel(LOGS_BURN_CURVE, 225) - 0.23) < 1e-12);
   assert.equal(session.canLight(buches, 260), true, 'la bûche ajoutée entretient le foyer');
   assert.equal(session.canLight(bois, 0), false);
   checks.push(`ajout d’une bûche : ${RESERVE_LOGS.length} places au contact, ${added} cellules neuves et froides, toutes les autres intactes ; une en l’air à la fois, la plus ancienne remplacée`);
@@ -449,6 +451,23 @@ checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée
   const again = spreadVapourCpu(source, fluid, dims, vapourWeights(0.022, 0.0138), share);
   assert.deepEqual(again.gas, gas, 'parts du pas précédent : même résultat tant que le bois ne bouge pas');
   checks.push('gaz du bois étalé (C188) : rien de perdu, rien dans le bois, damier effacé ; défaut et témoin inchangés');
+}
+
+// C243: the gas leaves by vents, each held to what a crack can blow; the wood as a whole gives what it gave.
+{
+  assert.deepEqual([DEFAULT_SOLID_FUEL.vapourVents, DEFAULT_SOLID_FUEL.vapourChoke], [0, 0], 'éteint par défaut');
+  assert.deepEqual([temoin.solidFuel.vapourVents, temoin.solidFuel.vapourChoke], [undefined, undefined], 'témoin inchangé');
+  assert.equal(buches.solidFuel.vapourVents, 1); assert.ok(buches.solidFuel.vapourChoke > 0 && buches.solidFuel.vapourChoke < 0.1);
+  for (const noise of [0, 0.3, 0.53, 0.8, 1]) assert.equal(ventShare(noise, 0), 1, 'sans évents, le gaz d’avant');
+  const volume = createNoiseVolumeData(); let sum = 0, open = 0, count = 0;
+  for (let i = 1; i < volume.length; i += 4) { const share = ventShare(volume[i] / 255, 1); assert.ok(share >= 0 && share <= VENTS.gain + 1e-9); sum += share; open += share > VENTS.gain / 2 ? 1 : 0; count += 1; }
+  assert.ok(Math.abs(sum / count - 1) < 2e-3, `moyenne ${sum / count}`); assert.ok(open / count > 0.3 && open / count < 0.55, `ouvert ${open / count}`);
+  assert.equal(chokedJet(12, 0), 12); assert.equal(chokedJet(0, 0.03), 0);
+  let last = -1; for (let rate = 0; rate <= 400; rate += 5) { const jet = chokedJet(rate, 0.03); assert.ok(jet > last && jet <= rate && jet < 1 / 0.03); last = jet; }
+  const kernel = readFileSync(new URL('../src/core/sim/FlameSolver.ts', import.meta.url), 'utf8');
+  assert.ok(kernel.includes('smoothstep(VENTS.band[0], VENTS.band[1], vent).mul(VENTS.gain).sub(1).mul(s.vapourVents)'), 'le noyau lit les mêmes évents');
+  assert.ok(kernel.includes('jet.div(float(1).add(jet.mul(s.vapourChoke)))'), 'et le même plafond');
+  checks.push(`évents (C243) : moyenne ${(sum / count).toFixed(3)}, ${Math.round(open / count * 100)} % du bois souffle, jet plafonné ; défaut et témoin inchangés`);
 }
 
 for (const check of checks) console.log(`✓ ${check}`);

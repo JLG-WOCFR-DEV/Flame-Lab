@@ -36,7 +36,7 @@ Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 | Scène | À regarder ou à écouter | Lots |
 |---|---|---|
 | **Bûches** | Mode cheminée, sève, bois accéléré ; allumette ; eau et vapeur ; flammes sans trame | [C219](journal/C219.md), [C177](journal/C177.md), [C213](journal/C213.md), [C211](journal/C211.md) |
-| **La flamme** | Cœur ivoire, bords ambrés, nappes sans plis fins ; Bûches, Feu de bois, Brasier, Cabane, dans les trois qualités | [C243](journal/C243.md) |
+| **La flamme** | Cœur ivoire, bords ambrés, nappes sans plis fins ; Bûches, Feu de bois, Brasier, Cabane, dans les trois qualités. Bûches reprises d'après une heure de vrai feu de cheminée donnée par l'utilisateur : petites flammes par évents, pied bleu, or sans halo | [C243](journal/C243.md) |
 | **Tornade, Explosion** | La plaine et la carrière, retouchées ; le son | [C219](journal/C219.md), [C217](journal/C217.md), [C212](journal/C212.md) |
 | **Basique** | Jugé trop dessin animé le 29 décembre : repris par [C245](#v08) | [C222](journal/C222.md), [C218](journal/C218.md) |
 | **Bougie** | La fonte et sa durée | [C207](journal/C207.md), [C202](journal/C202.md) |

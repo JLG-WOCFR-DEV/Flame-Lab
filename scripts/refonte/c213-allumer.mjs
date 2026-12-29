@@ -56,7 +56,7 @@ const byHand = () => visitor('à la main', { width: 1280, height: 800 }, async (
   await v.page.keyboard.press('b'); truth('B craque l’allumette', await v.phase('allumette', 10_000) && await v.says('Le feu prend'));
   await v.page.waitForTimeout(450); const match = await v.look('allumette.png'); truth('elle éclaire le bois', match.wood > cold.wood * 1.3 && match.blue < cold.blue, match);
   truth('le petit bois prend, puis les bûches', await v.phase('prend') && await v.phase('feu') && await v.says('Ajouter une bûche'), await v.state());
-  await v.page.waitForTimeout(4000); const lit = await v.look('allume.png'); truth('le feu est là', lit.flame > 250, lit);
+  await v.page.waitForTimeout(4000); const lit = await v.look('allume.png'); truth('le feu est là', lit.flame > 90, lit);
   await v.page.locator('.hearth-actions .detonate-cta').click(); await v.page.waitForFunction(() => window.__FLAME_CORE__.logFeed.count === 1, undefined, { timeout: 15_000 }).catch(() => undefined); truth('on peut alors ajouter une bûche', (await v.state()).logs === 1);
   await v.page.evaluate(() => window.__FLAME_CORE__.resetSimulation()); await v.page.waitForTimeout(400); const again = await v.state(); truth('relancer rend le feu d’accueil', again.phase === 'feu' && again.logs === 0 && again.time < 2, again);
 });

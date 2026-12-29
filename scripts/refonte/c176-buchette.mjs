@@ -70,7 +70,7 @@ async function scenario(at) {
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(`http://127.0.0.1:${args.port}/?preset=bois&tier=M&foyer=buches`);
   await page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready');
-  await page.addStyleTag({ content: '.studio > *:not(canvas) { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: 'body * { visibility: hidden !important; } canvas { visibility: visible !important; }' });
   await page.evaluate(install);
   await page.evaluate(() => { window.__FLAME_CORE__.resetSimulation(); });
   const shot = async (name) => { await page.evaluate(() => { const c = window.__FLAME_CORE__; c.renderFrame(); c.renderFrame(); }); await page.screenshot({ path: join(out, `${name}${args.tag}.png`) }); };

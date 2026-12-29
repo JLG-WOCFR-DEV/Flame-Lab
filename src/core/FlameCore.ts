@@ -2047,7 +2047,7 @@ export class FlameCore implements FlameEngine {
     }
     this.solver.setCombustion(preset.combustion);
     this.solver.setFlow(preset.flow);
-    if (preset.solidFuel) this.solver.setSolidFuel(preset.woodCell ? onFinerCells(preset.solidFuel, grid.cellSize, preset.woodCell) : preset.solidFuel);
+    if (preset.solidFuel) this.solver.setSolidFuel(preset.woodCell ? onFinerCells(preset.solidFuel, grid.cellSize, preset.woodCell, preset.finerGas) : preset.solidFuel);
     this.recipeMask = prepared?.mask;
     this.solver.setSolidMask(this.recipeMask ?? rasterizeSolids(grid, [0, 0, 0], preset.solids));
     const embers = preset.embers?.rate

@@ -82,6 +82,10 @@ export interface SolidFuelParams {
   vapourSpread: number;
   /** C188: slow variation of the spread gas in space and time, as the flicker of a brush (0: none). */
   vapourFlicker: number;
+  /** C243: share of the spread gas that leaves by vents that move slowly along the wood, 0…1 (ventShare); the total stays the same. */
+  vapourVents: number;
+  /** C243: what holds a strong jet back (s): the gas let out at a place is r / (1 + r·vapourChoke) instead of r. 0: nothing. */
+  vapourChoke: number;
   /** C203: water kept by the wood under a jet, per unit of its cooling rate (0: the walls keep none). Read when the solver is built. */
   soakRate: number;
   /** C203: share of the water of a cell that runs down to the wood below, per second. */
@@ -116,6 +120,8 @@ export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
   bellowsPyrolysisGain: 0,
   vapourSpread: 0,
   vapourFlicker: 0,
+  vapourVents: 0,
+  vapourChoke: 0,
   soakRate: 0,
   soakRun: 0.5,
   soakDry: 0.01,
@@ -214,11 +220,13 @@ export function pyrolyseWood(
  * C215: `params` tuned on cells of `tuned` metres, read on finer cells `h`. The wood gives its gas in one layer of
  * cells: half the thickness, half the gas, and a duller fire that burns its logs less. The yield makes up for the
  * thickness; the thinner layer also heats a little faster. Coarser cells keep the settings as they are.
+ * C243: `gas` is the share of that yield a recipe asks for. Flames standing on vents (VENTS) lose less on fine cells
+ * and grow by themselves: the logs ask for none (0), or L and XL burnt half as high again as M.
  */
-export function onFinerCells(params: Partial<SolidFuelParams>, h: number, tuned: number): Partial<SolidFuelParams> {
+export function onFinerCells(params: Partial<SolidFuelParams>, h: number, tuned: number, gas = 1): Partial<SolidFuelParams> {
   const ratio = Math.min(2, tuned / h);
   if (!(ratio > 1 + 1e-6)) return params;
-  return { ...params, fuelYield: (params.fuelYield ?? DEFAULT_SOLID_FUEL.fuelYield) * ratio, heatUpRate: (params.heatUpRate ?? DEFAULT_SOLID_FUEL.heatUpRate) * Math.sqrt(ratio) };
+  return { ...params, fuelYield: (params.fuelYield ?? DEFAULT_SOLID_FUEL.fuelYield) * ratio ** gas, heatUpRate: (params.heatUpRate ?? DEFAULT_SOLID_FUEL.heatUpRate) * Math.sqrt(ratio) };
 }
 
 /** Fuel added to a fluid cell and its ember heat floor, from Σe of its wood neighbours. */
@@ -287,6 +295,27 @@ export function spreadVapourCpu(source: ArrayLike<number>, fluid: ArrayLike<numb
   const gas = blur(scaled, dims, weights);
   for (let i = 0; i < gas.length; i += 1) if (!fluid[i]) gas[i] = 0;
   return { gas, share };
+}
+
+// --- C243: vents ------------------------------------------------------------------
+// Wood does not let its gas out evenly: it blows through cracks and knots, and each jet carries its own small flame.
+// Released everywhere at once, the gas made one column above the logs. A pattern fixed to the hearth, that drifts over
+// some ten seconds, gathers it; its mean is 1, so the wood gives what it gave.
+
+/** Pattern: cycles of the noise volume per metre, drift (1/s), band of the noise where a vent opens. */
+export const VENTS = { scale: 3, drift: 0.012, band: [0.48, 0.58], gain: 2.317 } as const;
+
+/** Gas let out at a place, as a multiple of the even release, from the noise (y channel) read there. */
+export function ventShare(noise: number, vents: number): number {
+  return 1 + (VENTS.gain * smoothstep(VENTS.band[0], VENTS.band[1], noise) - 1) * vents;
+}
+
+/**
+ * Fuel per second a jet really lets out. Where two hot logs face each other the jets grew so strong that the gas they
+ * push away in one cell excited the odd-even modes again, and the flame came out spotted; a crack only blows so hard.
+ */
+export function chokedJet(rate: number, choke: number): number {
+  return rate / (1 + Math.max(0, rate) * choke);
 }
 
 // --- Combustible bounding box ----------------------------------------------------

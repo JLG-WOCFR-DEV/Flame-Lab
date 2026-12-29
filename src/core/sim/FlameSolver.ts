@@ -90,7 +90,7 @@ import { MovingObstacleNodes } from './movingObstacleNodes.ts';
 import type { MovingObstacle } from './movingObstacle.ts';
 import { NOISE_SIZE, createNoiseVolumeData } from '../noise.ts';
 import { SPONGE_TOP_SCALE, VISCOSITY_DIFFUSION_CAP } from './stabilizers.ts';
-import { CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, VAPOUR_MIN_SHARE, vapourBox, vapourWeights, type SolidFuelParams, type WoodBox } from './solidFuel.ts';
+import { CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, VAPOUR_MIN_SHARE, VENTS, vapourBox, vapourWeights, type SolidFuelParams, type WoodBox } from './solidFuel.ts';
 import type { WoodWetness } from './woodWetness.ts';
 import { wetNearest } from '../render/woodWetnessNode.ts';
 import { MAX_COLLAPSE_GROUPS, PUFF, type CollapseGroup, type CollapseLayout, type CollapsePuff } from './collapse.ts';
@@ -1311,7 +1311,11 @@ export class FlameSolver {
           .and(local.z.greaterThanEqual(int(0))).and(local.z.lessThan(int(vd[2])));
         If(inBox, () => {
           const released = this.load(a, local).x;
-          const vapourBase = s.fuelYield.mul(released).mul(float(1).add(flickerNoise.mul(s.vapourFlicker)).max(0));
+          // C243 (ventShare): it leaves by vents rather than everywhere.
+          const vent = texture3D(this.noise, p.mul(VENTS.scale).add(vec3(0, this.uniforms.time.mul(-VENTS.drift), 0)), 0).y;
+          const vents = float(1).add(smoothstep(VENTS.band[0], VENTS.band[1], vent).mul(VENTS.gain).sub(1).mul(s.vapourVents));
+          const jet = s.fuelYield.mul(released).mul(vents).mul(float(1).add(flickerNoise.mul(s.vapourFlicker)).max(0)).toVar();
+          const vapourBase = jet.div(float(1).add(jet.mul(s.vapourChoke))); // chokedJet
           fuel.addAssign((pulseFuel ? vapourBase.mul(pulseFuel) : vapourBase).mul(dt));
           heat.assign(max(heat, s.emberHeat.mul(smoothstep(0, s.emberRate, released))));
         });

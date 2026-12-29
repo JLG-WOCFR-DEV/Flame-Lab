@@ -1,6 +1,7 @@
 # Flame Lab · Feuille de route
 
-**La seule à suivre.** Mise à jour le 26 décembre 2026, d'après trois avis croisés sur l'app. Les anciens plans
+**La seule à suivre.** Mise à jour le 29 décembre 2026 : l'utilisateur trouve l'image **trop dessin animé** et veut du
+**réaliste**. Le [virage réaliste](#realisme) passe devant tout le reste. Les anciens plans
 ([liste en bas](#anciens-plans)) restent la référence pour le détail technique d'un lot.
 
 **La cible.** Un feu aussi beau qu'un vrai, qu'on allume, nourrit, ravive et éteint soi-même. On doit pouvoir
@@ -9,7 +10,7 @@ Tous les effets sont visuels.
 
 | Étape | Promesse | Verrou de sortie |
 |---|---|---|
-| [**v0.8**](#v08) | Impressionner dès les premières secondes | Trois vidéos de 15 s côte à côte (Basique, Équilibré sur M4, Ultra sur RTX 4080), un essai sur un vrai téléphone, le test en échec réparé |
+| [**v0.8**](#v08) | Impressionner dès les premières secondes, **avec une image qui passe pour filmée** | Le [contrat de réalisme](#realisme) tenu sur les Bûches ; trois vidéos de 15 s côte à côte (Basique, Équilibré sur M4, Ultra sur RTX 4080), un essai sur un vrai téléphone, le test en échec réparé |
 | [**v0.9**](#v09) | Un feu vivant, qu'on a envie d'explorer | Une prise de 60 s sans coupure : allumer, papier, pluie ou eau, bûche qui s'affaisse, braises |
 | [**v1.0**](#v10) | Créer et partager | Une séquence de 10 s créée, recadrée et exportée avec le son depuis le studio : c'est la nouvelle bande-annonce |
 
@@ -24,8 +25,9 @@ des noms d'étape : la version du projet ne change qu'à sa demande.
    de 10 à 20 s, toujours avec les mêmes cadrages.
 4. Pas de campagne de mesures sans un défaut visible à corriger ; un contrôle léger à chaque verrou.
 5. L'ouverture reste immédiate : ce qui est lourd se charge après l'apparition du feu, ou pas du tout.
-6. `FlameCore.ts` (3 074 lignes) ne grossit plus. Un lot qui y touche en sort un bloc cohérent.
-7. Pas de nouveau script npm sans en retirer un (192 aujourd'hui), jusqu'au lanceur unique de C237.
+6. `FlameCore.ts` (2 884 lignes) ne grossit plus. Un lot qui y touche en sort un bloc cohérent.
+7. **Rien de dessiné.** Tout lot d'image tient le [contrat de réalisme](#realisme).
+8. Pas de nouveau script npm sans en retirer un (192 aujourd'hui), jusqu'au lanceur unique de C237.
 
 ## À juger
 
@@ -35,30 +37,61 @@ Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 |---|---|---|
 | **Bûches** | Mode cheminée, sève, bois accéléré ; allumette ; eau et vapeur ; flammes sans trame | [C219](journal/C219.md), [C177](journal/C177.md), [C213](journal/C213.md), [C211](journal/C211.md) |
 | **Tornade, Explosion** | La plaine et la carrière, retouchées ; le son | [C219](journal/C219.md), [C217](journal/C217.md), [C212](journal/C212.md) |
-| **Basique** | Langues de feu, bûches, bougie, cabane ; occlusion, combustion, décor multi-plans et netteté RCAS | [C222](journal/C222.md), [C218](journal/C218.md) |
+| **Basique** | Jugé trop dessin animé le 29 décembre : repris par [C245](#v08) | [C222](journal/C222.md), [C218](journal/C218.md) |
 | **Bougie** | La fonte et sa durée | [C207](journal/C207.md), [C202](journal/C202.md) |
 | **Cabane** | L'effondrement ; la difficulté du jeu | [C209](journal/C209.md), [C203](journal/C203.md) |
 | **Clip** | Exporter → Clip : le viseur, le format, le son | [C232a](journal/C232a.md) |
 | **Le reste** | Guide de première visite, Torche, bande-annonce | [C206](journal/C206.md), [C188](journal/C188.md), [C204](journal/C204.md) |
 
-C214, C215, C216 (25 décembre), C220, C221 (26 décembre), C218b sur Mac M4 (28 décembre), C239 et C240 (29 décembre) sont acceptés. Seuls C177, C217, C218, C219 et C222 comptent dans la règle 3 : les lots
+C214, C215, C216 (25 décembre), C220, C221 (26 décembre), C218b sur Mac M4 (28 décembre), C239 et C240 (29 décembre) sont acceptés. C218 et C222 sont jugés trop dessin animé : ils seront repris. Seuls C177, C217 et C219 comptent dans la règle 3 : les lots
 plus anciens attendent encore un avis, mais ne bloquent plus rien.
+
+<a id="realisme"></a>
+## Le virage réaliste
+
+**Pourquoi l'image fait dessin animé.** La flamme vient d'un calcul de fluide, mais tout ce qui l'entoure est fabriqué par
+des formules : arbres à facettes, herbe en piquants, pierres lisses, écorce aux traits noirs, lune découpée, et
+des aplats vectoriels en Basique. S'y ajoutent une netteté égale partout, qu'aucun objectif ne donne, et une flamme
+à contours trop marqués en Ultra.
+
+**Le contrat.** Un lot d'image n'est fini que si :
+
+1. la matière vient du réel : scan ou photo, sous licence CC0 (Poly Haven en premier), notée dans
+   `THIRD_PARTY_NOTICES.md`. Les formules ne servent plus qu'à ce que le feu change (charbon, cendre, eau, vent) et à
+   casser les répétitions ;
+2. la lumière a une source : le feu, puis le ciel. Rien ne luit tout seul, rien n'a de contour ;
+3. l'image a un objectif : une zone nette, un fond flou, une exposition calée sur le feu, les noirs acceptés ;
+4. la comparaison se fait **à côté d'une vraie photo ou d'un vrai film**, et non plus seulement avec notre ancienne image ;
+5. l'ouverture reste immédiate : le feu d'abord, dans la nuit noire ; la forêt apparaît ensuite, comme quand l'œil
+   s'habitue. L'ancien décor dessiné ne se montre jamais en attendant.
 
 <a id="v08"></a>
 ## v0.8 · Impressionner tout de suite
 
-Dans l'ordre.
+### À faire, dans l'ordre
 
 | Lot | Ce qu'on verra | Fini quand |
+|---|---|---|
+| **C241 · Une vraie forêt** | Les Bûches dans une forêt photographiée : pins dans la brume passés en nuit, sol d'aiguilles, pierres et bois mort scannés, troncs à vraie écorce. Plus d'arbres à facettes, d'herbe en piquants ni de lune découpée | À côté d'une photo de feu de camp, on ne cherche plus ce qui est faux ; paquet chargé après le feu, 8 Mo au plus |
+| **C242 · De vraies bûches** | Écorce et bout scié scannés, charbon craquelé et cendre d'après photo, silhouette irrégulière, braises qui ne sont plus des billes | Gros plan comparé à une photo, à froid, à mi-feu et en braises |
+| **C243 · Une flamme filmée** | Base transparente et bleutée, cœur surexposé, bords fondus, flou de mouvement ; fini le rideau de cire en Ultra | Comparée image par image aux films de référence de [C210](journal/C210.md), dans les trois qualités |
+| **C244 · L'objectif** | Profondeur de champ, exposition, halo et grain d'une vraie caméra, dans le studio et dans les clips | Avant/après en mouvement ; coupé tout seul si la machine peine |
+| **C245 · Basique d'après le réel** | Le décor et les objets de Basique ne sont plus dessinés : ce sont des images calculées par le moteur 3D, avec leur profondeur. La flamme garde ses gestes | Basique et Équilibré côte à côte : même lieu, même matière |
+| **C246 · Cabane, Grange, Arbre** | Vrai bois de charpente, vraie pierre, arbre entier au feuillage scanné, et des proportions justes : plus de maison de poupée | Même contrat |
+| **C247 · Bougie, plaine, carrière** | Table, cire, terre et roche d'après scans et photos | Même contrat |
+| **C223 · Accueil et catalogue** | Voir [ci-dessous](#accueil) | Un visiteur trouve quoi faire sans aide |
+| **C224 · De vraies machines** | Un vrai téléphone, Safari, Windows avec la RTX 4080, un ordinateur modeste | Chaque machine a son essai écrit, défauts compris |
+
+### Déjà faits
+
+| Lot | Ce qu'on voit | État |
 |---|---|---|
 | **C220 · La clairière** | Fait ([C220](journal/C220.md)) : arbres variés, bouleaux, sapins retombants, fougères, tronc couché, sol et pierres moussues, brume et lune, lumière chaud → froid | Accepté (26 décembre) |
 | **C221 · Une flamme plus libre** | Fait ([C221](journal/C221.md)) : grandes langues libres, volutes charnues, calmes et reprises, fumée pyroclastique dense illuminée de l'intérieur et braises ravivées (Bûches, Feu de bois, Brasier) | Accepté (26 décembre) |
 | **C218b · Ultra** | Fait sur Mac M4 ([C218b](journal/C218b.md)) : grille XL fidèle à M, fumée pyroclastique C189, ombres portées dynamiques du feu (shadow map cube) et air qui tremble ; passage RTX 4080 à lancer | Accepté sur Mac M4 (28 décembre ; passe RTX 4080 en attente) |
 | **C239 · Scènes vitrines HD** | Fait ([C239](journal/C239.md)) : Arbre en feu et Grange en feu en `.glb` + `.ktx2` chargés à la demande en Détaillé/Ultra, ouverture du studio inchangée | Accepté (29 décembre ; passe RTX 4080 en attente) |
 | **C240 · Clairière façon Campfire** | Fait ([C240](journal/C240.md)) : portages TSL pur MIT (`vgpu.sh/registry` : ombres radiales polaires 2D, 32 000 aiguilles de pin, micro-relief, vent sans étirement, brume bleue resserrée, lune/bouleaux adoucis, étincelles étirées sur `?foyer=buches`) | Accepté (29 décembre) |
-| **C222 · Basique, suite** | Fait ([C222](journal/C222.md)) : occlusion profondeur des flammes/braises, combustion visuelle du bois (carbonisation, cendre, fissures, propagation Cabane, eau/souffle), décor multi-plans en cache avec parallaxe/météo et netteté adaptative RCAS 5-taps MIT | À juger sur avant/après et vidéo 12 s |
-| **C223 · Accueil et catalogue** | Voir [ci-dessous](#accueil) | Un visiteur trouve quoi faire sans aide |
-| **C224 · De vraies machines** | Un vrai téléphone, Safari, Windows avec la RTX 4080, un ordinateur modeste | Chaque machine a son essai écrit, défauts compris |
+| **C222 · Basique, suite** | Fait ([C222](journal/C222.md)) : occlusion profondeur des flammes/braises, combustion visuelle du bois (carbonisation, cendre, fissures, propagation Cabane, eau/souffle), décor multi-plans en cache avec parallaxe/météo et netteté adaptative RCAS 5-taps MIT | Jugé trop dessin animé (29 décembre) : repris par C245 |
 
 <a id="ultra"></a>
 **Contrat d'Ultra (C218b).** Sur la RTX 4080, même cadrage en M, Détaillé et Ultra :

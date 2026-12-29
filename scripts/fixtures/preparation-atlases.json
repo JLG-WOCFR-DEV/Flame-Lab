@@ -1083,21 +1083,21 @@
       "toolInput": null,
       "camera": {
         "position": [
-          -5.1000000000000005,
-          1.6999999999999995,
-          6.500000000000001
+          -3.5,
+          1.7000000000000002,
+          6.7
         ],
         "target": [
-          -1.4,
+          0,
           1.45,
           0
         ],
         "fov": 42
       },
       "grid": [
-        160,
+        112,
         64,
-        48
+        96
       ],
       "renderScale": 0.75,
       "raySteps": 96,
@@ -1118,8 +1118,8 @@
       "cardStep": 236,
       "minQuality": 30,
       "src": "/effect-library/jet-atlas.webp",
-      "byteLength": 208848,
-      "sha256": "47baea2696489aee0c67f7fba9184b02cdeea0f1f0463448145b4309d150530b",
+      "byteLength": 185946,
+      "sha256": "913ad3040097c231120b874e7bc9ea686d96c58256afbd80023610a289302864",
       "dimensions": [
         3072,
         2304
@@ -1131,15 +1131,15 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/jet-card.webp",
-        "byteLength": 6666,
-        "sha256": "0ed6a44d32dfdc6b7aa72961d0f98ab8659b8eeb32ae558311993cbced0bdc3a",
+        "byteLength": 5414,
+        "sha256": "732706074fe0bbc17f2bb8de441099eca03748d7fa2caa3174615bb6a5da6b8e",
         "dimensions": [
           480,
           160
         ]
       },
       "capturedOn": "2026-12-29",
-      "commit": "b54d707c8ba41541380d18158f53a1adb8ccdbe3",
+      "commit": "4d00d005b0c8cbbad06f60200a0965e276cacdbf",
       "browserVersion": "159.0.8154.113",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))"
     },

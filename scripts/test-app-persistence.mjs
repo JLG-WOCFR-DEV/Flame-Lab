@@ -379,7 +379,7 @@ test('C122: les préréglages couvrent les dix recettes et respectent l’orient
     bougie: [[0.05, 0], [0.1, 0.3], [0.35, 0.5]],
     bois: [[0.6, 0], [1, 3], [4, 6]],
     torche: [[0.4, 0], [0.65, 1.9], [2.5, 3.8]],
-    brasier: [[0.5, 0], [0.8, 2.4], [3.25, 4.9]],
+    brasier: [[0.6, 0], [1, 3], [4, 6]],
     lance: [[0.4, 0], [0.65, 1.9], [2.5, 3.8]],
     fumee: [[0.15, 0], [0.25, 0.8], [1, 1.5]],
     cabane: [[0.55, 0], [0.9, 2.6], [3.5, 5.3]],
@@ -421,11 +421,11 @@ test('C122: les préréglages couvrent les dix recettes et respectent l’orient
 
 test('C122: le pic de Tempête doit suivre le vent de fond', () => {
   const profile = windPresetsFor(PRESETS.find(recipe => recipe.id === 'brasier')).at(-1);
-  const current = { ...profile, wind: [3.25, 0, 0] };
-  assert.equal(matchesWindPreset(profile, { ...current, peak: [0, 0, 4.9] }, true), false, 'pic orthogonal');
-  assert.equal(matchesWindPreset(profile, { ...current, peak: [-4.9, 0, 0] }, true), false, 'pic opposé');
-  assert.equal(matchesWindPreset(profile, { ...current, peak: [4.9, 1e-10, 0] }, true), true, 'écart numérique');
-  assert.equal(matchesWindPreset(profile, { ...current, wind: [0, -3.25, 0], peak: [0, -4.9, 0] }, true), true, 'rotation commune');
+  const current = { ...profile, wind: [4, 0, 0] };
+  assert.equal(matchesWindPreset(profile, { ...current, peak: [0, 0, 6] }, true), false, 'pic orthogonal');
+  assert.equal(matchesWindPreset(profile, { ...current, peak: [-6, 0, 0] }, true), false, 'pic opposé');
+  assert.equal(matchesWindPreset(profile, { ...current, peak: [6, 1e-10, 0] }, true), true, 'écart numérique');
+  assert.equal(matchesWindPreset(profile, { ...current, wind: [0, -4, 0], peak: [0, -6, 0] }, true), true, 'rotation commune');
 });
 
 test('C122: un préréglage produit une seule écriture v1 contenant le vent et les rafales', () => {
@@ -447,7 +447,7 @@ test('C122: un préréglage produit une seule écriture v1 contenant le vent et 
   assert.deepEqual(saves.inspect('brasier').document, next);
   assert.deepEqual(JSON.parse(saved).document, { ...original, flow: { drag: 0.2, wind }, gust });
   assert.deepEqual(original.flow.wind, [0, -2, 0]);
-  assert.deepEqual(wind, [0, -3.25, 0]);
+  assert.deepEqual(wind, [0, -4, 0]);
   assert.deepEqual(sceneWithWind(next, [0, 0, 0]), { ...original, flow: { drag: 0.2, wind: [0, 0, 0] } });
 });
 

@@ -12,7 +12,7 @@ pub enum DecorLightMode {
 
 pub fn reference_gain(id: &str) -> f32 {
     match id {
-        "bois" => 130.,
+        "bois" => 70.,
         "bougie" | "fumee" => 10.,
         "torche" => 30.,
         "lance" | "festival" => 1.5,

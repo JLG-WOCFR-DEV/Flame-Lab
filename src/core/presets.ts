@@ -310,16 +310,18 @@ export const PRESETS: readonly FlamePreset[] = [
     // keeps every perturbed trajectory from growing late, in TSL and wasm.
     // C221: dual-scale billowing eddies and slow lulls/surges (plumeFreedom.ts, TSL only).
     flow: {
-      buoyancy: 8.8, turbulence: 12.8, vorticity: 0.75, turbulenceScale: 1.9, drag: 0.98,
+      buoyancy: 8.8, turbulence: 12.8, vorticity: 0.15, turbulenceScale: 1.9, drag: 0.98,
       confinementHeatMin: 0.3, confinementHeatMax: 1.2, confinementSourceCut: 1, confinementFloor: 0.05,
       plumeEddy: 0.85, plumePulse: 0.65,
+      // C243: the flame of the reference hearth. Gas let out everywhere wrapped the logs in a bubble; by vents it stands in tongues.
+      sourceVents: 1, ventScale: 3,
     },
     // C17: paired 0.75 → 0.5 → 0.75 measurements isolate the volume pixel cost.
     // C75: smoke lit by the fire, open faces faded at render; halo 0.45 → 0.2 (it veiled the edges).
     // C210: a wood fire as nine films show it (journal C210): eddies wide enough to fold and part the tongues
     // (flow), thin yellow skins, dark gaps (flameSheets below). The film leaves the sharpening out, see syncFrame.
     // C221: internally-lit billowing pyroclastic smoke (pyroGlow) with wider glow gather.
-    render: { renderScale: 0.5, bloomStrength: 0.08, bloomThreshold: 0.8, sootExtinction: 13.5, smokeAlbedo: 0.4, fireGlow: 0.25, fireGlowRadius: 16, pyroGlow: 1.35, edgeFade: 1, sharpen: 1, kelvinPerHeat: 1000 },
+    render: { renderScale: 0.5, bloomStrength: 0.04, bloomThreshold: 0.8, sootExtinction: 13.5, smokeAlbedo: 0.4, fireGlow: 0.25, fireGlowRadius: 16, pyroGlow: 1.35, edgeFade: 1, sharpen: 1, kelvinPerHeat: 1250, blueStrength: 0.75, blueSootCut: 0.35, blueColor: [0.1, 0.17, 1] },
     brushes: logs().map((log, index) => createBrush(`buche-${index}`, {
       kind: 'fuel', shape: 'capsule', a: log.a, b: log.b, radius: log.radius + 0.03, softness: 0.04,
       fuelRate: 5, heat: 0.9, flicker: 0.6,
@@ -328,14 +330,14 @@ export const PRESETS: readonly FlamePreset[] = [
     props: logs().map((solid) => ({ solid, color: '#3b2a1f', emissiveHeat: 0.25, model: 'buche' as const })),
     camera: { position: [1.78, 0.92, 2.25], target: [0, 0.66, 0], fov: 40 },
     lightGain: 26,
-    decorLight: 130,
+    decorLight: 70,
     heatHaze: 3.0,
     // C77/C221: livelier, hotter embers rising through the billowing tongues.
     embers: { rate: 95, lifeMin: 1.1, lifeMax: 3.4, heatMin: 1450, heatMax: 1950, radius: 0.0024, intensity: 34, flutter: 17, kick: 0.95, shutter: 1 / 110 },
     // C210: less soot asked and fuel less dark than by default, or the tongues hang above the logs.
     // C221: slight luminous body kept under the silky skins while preserving dark gaps.
-    // C243: exposed for the gaps, like the reference films: the core clips to ivory, amber stays at the thin edges.
-    flameSheets: { body: 0.05, strength: 15, width: 0.1, soot: 0.2, fuel: 3.6, contrast: 1.5, pivot: 1.1, blue: 0.5, soften: 0.008 },
+    // C243: the veils of the three logs of the hearth (foyer.ts), gold and seen through.
+    flameSheets: { body: 0, strength: 14, width: 0.075, soot: 0.22, fuel: 2.4, contrast: 1.4, pivot: 1.1, blue: 1, soften: 0.008 },
   },
   {
     id: 'torche',
@@ -366,11 +368,14 @@ export const PRESETS: readonly FlamePreset[] = [
     aspect: [1.18, 2, 1.18],
     boundary: OPEN,
     // C221: heavier pyroclastic smoke plume with internal glow, free eddies and embers.
-    combustion: { burnRate: 7, heatRelease: 2.15, sootYield: 0.62, sootOxidation: 2.4, sootDissipation: 0.62 },
-    flow: { buoyancy: 6.5, turbulence: 12.8, vorticity: 0.72, turbulenceScale: 1.5, sootWeight: 0.25, plumeEddy: 1.0, plumePulse: 0.65 },
+    // C243: smaller eddies fold the sheet of fire into tongues that lean on each other; it keeps its heat higher.
+    // Vents only made it burst in balls (journal C243).
+    combustion: { burnRate: 7, heatRelease: 2.8, linearCooling: 1.7, radiativeCooling: 0.8, sootYield: 0.62, sootOxidation: 2.4, sootDissipation: 0.62 },
+    // Almost without drag, a wind settled in the box and laid the fire flat in Détaillé and Ultra: that of Bois holds it upright.
+    flow: { buoyancy: 8, drag: 0.98, turbulence: 12.8, vorticity: 0.4, turbulenceScale: 2.3, sootWeight: 0.25, plumeEddy: 1.0, plumePulse: 0.65 },
     // C76 reprise: sharpening at 0.5, its flicker grew faster than its sharpness at 1 and the base yellowed.
     // C210: as Bois, with some body left: the pool burns thick under its black smoke.
-    render: { exposure: 1.55, sootExtinction: 15, smokeAlbedo: 0.4, ambientColor: [0.022, 0.025, 0.032], detailAmplitude: 1, bloomStrength: 0.08, fireGlow: 0.15, fireGlowRadius: 16, pyroGlow: 1.85, edgeFade: 1, sharpen: 0.5, kelvinPerHeat: 1000 },
+    render: { exposure: 1.55, sootExtinction: 15, smokeAlbedo: 0.4, ambientColor: [0.022, 0.025, 0.032], detailAmplitude: 1, bloomStrength: 0.04, fireGlow: 0.15, fireGlowRadius: 16, pyroGlow: 1.85, edgeFade: 1, sharpen: 0.5, kelvinPerHeat: 1250, blueStrength: 0.5, blueSootCut: 0.35, blueColor: [0.1, 0.17, 1] },
     brushes: [createBrush('nappe', { kind: 'fuel', shape: 'box', a: [0, 0.02, 0], b: [0.45, 0.015, 0.45], radius: 0.02, softness: 0.06, fuelRate: 9, heat: 0.8, flicker: 0.8, fuelEdgeNoise: 0.14, fuelFalloff: 0.15, fuelFalloffCompensation: 0.14 / 0.15 })],
     solids: [],
     props: [],
@@ -379,7 +384,7 @@ export const PRESETS: readonly FlamePreset[] = [
     decorLight: 1,
     heatHaze: 3.6,
     embers: { rate: 130, lifeMin: 1.2, lifeMax: 3.6, heatMin: 1400, heatMax: 1900, radius: 0.0032, intensity: 32, flutter: 15, kick: 1.1, shutter: 1 / 110 },
-    flameSheets: { body: 0.08, strength: 36, width: 0.09, contrast: 1.4, pivot: 0.7, blue: 0.5, soften: 0.016 },
+    flameSheets: { body: 0, strength: 28, width: 0.075, soot: 0.22, fuel: 3.5, contrast: 1.4, pivot: 0.8, blue: 1, soften: 0.016 },
   },
   {
     id: 'lance',
@@ -427,10 +432,10 @@ export const PRESETS: readonly FlamePreset[] = [
     boundary: OPEN,
     combustion: { burnRate: 14, heatRelease: 2.2, sootYield: 0.45, sootDissipation: 0.6, linearCooling: 3, radiativeCooling: 1.2, fuelDissipation: 1 },
     flow: {
-      buoyancy: 7, turbulence: 7, vorticity: 0.4, turbulenceScale: 3, drag: 0.8, sootWeight: 0.2,
+      buoyancy: 7, turbulence: 7, vorticity: 0.1, turbulenceScale: 3, drag: 0.8, sootWeight: 0.2,
       confinementHeatMin: 0.3, confinementHeatMax: 1.2, confinementSourceCut: 1, confinementFloor: 0.05,
     },
-    render: { exposure: 1.6, sootExtinction: 12, smokeAlbedo: 0.5, ambientColor: [0.03, 0.032, 0.04], renderScale: 0.5, bloomStrength: 0.08, bloomThreshold: 0.8, fireGlow: 0.2, edgeFade: 1, sharpen: 1, kelvinPerHeat: 1000 },
+    render: { exposure: 1.6, sootExtinction: 12, smokeAlbedo: 0.5, ambientColor: [0.03, 0.032, 0.04], renderScale: 0.5, bloomStrength: 0.04, bloomThreshold: 0.8, fireGlow: 0.2, edgeFade: 1, sharpen: 1, kelvinPerHeat: 1250, blueStrength: 0.75, blueSootCut: 0.35, blueColor: [0.1, 0.17, 1] },
     brushes: [createBrush('allumage', { kind: 'fuel', shape: 'sphere', a: [-0.32, 0.07, 0.55], radius: 0.08, softness: 0.05, fuelRate: 4, heat: 0.9, flicker: 0.6 })],
     solids: cabin(),
     props: cabin().map((solid) => ({ solid, color: solid.combustible ? '#7a5a3a' : '#5d5a55' })),
@@ -439,11 +444,12 @@ export const PRESETS: readonly FlamePreset[] = [
     decorLight: 60,
     heatHaze: 3.2,
     woodCell: 3 / 112,
-    solidFuel: { soakRate: 0.12 },
+    // C243: the logs blow by vents two hands wide: separate tongues along the roof.
+    solidFuel: { soakRate: 0.12, vapourVents: 1, vapourVentScale: 2 },
     collapse: cabinCollapse(),
     ambience: 'clairiere',
     // C210: the image only. Stronger eddies kept the house from catching.
-    flameSheets: { body: 0.1, strength: 34, width: 0.1, contrast: 1.4, pivot: 1, blue: 0.5, soften: 0.008 },
+    flameSheets: { body: 0, strength: 26, width: 0.075, soot: 0.22, fuel: 2.4, contrast: 1.4, pivot: 1.1, blue: 1, soften: 0.008 },
     sceneLight: { hemisphere: 1.1, key: 2.2, keyColor: 0x9db4ff },
     // Every firebrand lands where the camera of the recipe sees it.
     rescue: {

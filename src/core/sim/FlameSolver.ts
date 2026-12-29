@@ -137,6 +137,10 @@ export interface FlowParams {
   plumeEddy: number;
   /** C221: slow lull/surge breathing modulation (0 = off, TSL only). */
   plumePulse: number;
+  /** C243: share of the gas of still brushes that leaves by vents (solidFuel.ts ventShare), 0–1; the total stays the same (0 = off, TSL only). */
+  sourceVents: number;
+  /** C243: cycles of the vent pattern per metre. */
+  ventScale: number;
   /** Constant wind acceleration (m/s²). */
   wind: [number, number, number];
 }
@@ -161,6 +165,8 @@ export const DEFAULT_FLOW: FlowParams = {
   spongeCells: 5,
   plumeEddy: 0,
   plumePulse: 0,
+  sourceVents: 0,
+  ventScale: VENTS.scale,
   wind: [0, 0, 0],
 };
 
@@ -1241,6 +1247,12 @@ export class FlameSolver {
       .clamp(-1, 1);
   }
 
+  /** C243: mirror of solidFuel.ts ventShare() at a place of the scene. */
+  private ventNode(p: Node, scale: Node, amount: Node): Node {
+    const noise = texture3D(this.noise, p.mul(scale).add(vec3(0, this.uniforms.time.mul(-VENTS.drift), 0)), 0).y;
+    return float(1).add(smoothstep(VENTS.band[0], VENTS.band[1], noise).mul(VENTS.gain).sub(1).mul(amount));
+  }
+
   /** Sources + combustion + cooling. Mirror of combustion.ts reactCell(). */
   private reactPass(source: THREE.Storage3DTexture, name: string, oxygen = false, profile = false, plume = false): Node {
     const dims = this.grid.dims;
@@ -1257,7 +1269,9 @@ export class FlameSolver {
 
       // C221: slow lulls & surges + rising local fuel pockets (dedicated plume graph only).
       let pulseFuel: Node | null = null;
+      let sourceVents: Node | null = null;
       if (plume) {
+        sourceVents = this.ventNode(p, this.flowUniforms.ventScale, this.flowUniforms.sourceVents).toVar();
         pulseFuel = float(1).toVar();
         If(this.flowUniforms.plumePulse.greaterThan(0), () => {
           const wave = this.breathWaveNode();
@@ -1276,7 +1290,7 @@ export class FlameSolver {
       const edgeNoise = profile ? texture3D(this.noise, p.mul(FUEL_NOISE_SCALE), 0).w : null;
       for (let i = 0; i < this.brushSlots.length; i += 1) {
         const slot = this.brushSlots[i];
-        const [meta, , , , rates] = slot.v;
+        const [meta, , , dir, rates] = slot.v;
         const active = meta.z.greaterThan(0.5);
         const weight = select(active, this.brushWeight(slot, p), float(0));
         const dry = profile && i === 0 ? texture(this.dryBed,
@@ -1287,7 +1301,9 @@ export class FlameSolver {
         const isQuench = kind.greaterThan(1.5).and(kind.lessThan(2.5));
         const isHeat = kind.greaterThan(2.5);
         const baseFlicker = float(1).add(flickerNoise.mul(meta.w)).max(0);
-        const flicker = pulseFuel ? baseFlicker.mul(pulseFuel) : baseFlicker;
+        const gust = pulseFuel ? baseFlicker.mul(pulseFuel) : baseFlicker;
+        // C243: a thrown jet stays whole, only what lies still blows by its vents.
+        const flicker = sourceVents ? gust.mul(select(dir.w.lessThan(1e-3), sourceVents, float(1))) : gust;
         if (edgeNoise) {
           If(isFuel.and(w.greaterThan(0)), () => {
             const fuelWeight = this.profiledFuelWeight(slot, this.fuelProfiles[i], p, edgeNoise, weight).mul(dry);
@@ -1312,8 +1328,7 @@ export class FlameSolver {
         If(inBox, () => {
           const released = this.load(a, local).x;
           // C243 (ventShare): it leaves by vents rather than everywhere.
-          const vent = texture3D(this.noise, p.mul(VENTS.scale).add(vec3(0, this.uniforms.time.mul(-VENTS.drift), 0)), 0).y;
-          const vents = float(1).add(smoothstep(VENTS.band[0], VENTS.band[1], vent).mul(VENTS.gain).sub(1).mul(s.vapourVents));
+          const vents = this.ventNode(p, s.vapourVentScale, s.vapourVents);
           const jet = s.fuelYield.mul(released).mul(vents).mul(float(1).add(flickerNoise.mul(s.vapourFlicker)).max(0)).toVar();
           const vapourBase = jet.div(float(1).add(jet.mul(s.vapourChoke))); // chokedJet
           fuel.addAssign((pulseFuel ? vapourBase.mul(pulseFuel) : vapourBase).mul(dt));
@@ -1333,7 +1348,7 @@ export class FlameSolver {
           const clamped = local.clamp(ivec3(0), ivec3(bd[0] - 1, bd[1] - 1, bd[2] - 1));
           released.addAssign(select(inBox, this.load(texture, clamped).z, float(0)));
         }
-        fuel.addAssign(s.fuelYield.mul(released).mul(dt));
+        fuel.addAssign(s.fuelYield.mul(released).mul(this.ventNode(p, s.vapourVentScale, s.vapourVents)).mul(dt));
         heat.assign(max(heat, s.emberHeat.mul(smoothstep(0, s.emberRate, released))));
       }
 

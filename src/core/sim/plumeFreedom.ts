@@ -10,7 +10,7 @@ import type { FlowParams } from './FlameSolver.ts';
 import { smoothstep } from './stabilizers.ts';
 
 /** Flow keys added after the Rust/wasm freeze (TSL only). */
-export const TSL_ONLY_FLOW_KEYS = ['plumeEddy', 'plumePulse'] as const;
+export const TSL_ONLY_FLOW_KEYS = ['plumeEddy', 'plumePulse', 'sourceVents', 'ventScale'] as const;
 export type TslOnlyFlowKey = typeof TSL_ONLY_FLOW_KEYS[number];
 
 /** Projection on the frozen Rust contract: a copy without the TSL-only flow keys. */
@@ -21,8 +21,8 @@ export function frozenFlowParams<T extends Partial<FlowParams>>(params: T): Omit
 }
 
 /** True when the C221 free-plume shader variants are used (TypeScript choice, no shader branch when off). */
-export function plumeFreedomActive(flow: Partial<Pick<FlowParams, 'plumeEddy' | 'plumePulse'>>): boolean {
-  return (flow.plumeEddy ?? 0) > 0 || (flow.plumePulse ?? 0) > 0;
+export function plumeFreedomActive(flow: Partial<Pick<FlowParams, 'plumeEddy' | 'plumePulse' | 'sourceVents'>>): boolean {
+  return (flow.plumeEddy ?? 0) > 0 || (flow.plumePulse ?? 0) > 0 || (flow.sourceVents ?? 0) > 0;
 }
 
 /** Broad lateral drafts that bend and split the plume instead of a straight column. */

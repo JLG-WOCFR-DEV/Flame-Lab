@@ -9,6 +9,8 @@ import { ADDED_LOG_CURVE, LOG_DROP, LogFeed } from '../src/core/logFeed.ts';
 import { WATER_BRUSH, createToolBrushes } from '../src/core/tools.ts';
 import { requestedFoyer } from '../src/core/engine/select.ts';
 import { getPreset, PRESETS } from '../src/core/presets.ts';
+import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
+import { plumeFreedomActive } from '../src/core/sim/plumeFreedom.ts';
 import { createGridSpec } from '../src/core/sim/gridSpec.ts';
 import { rasterizeCombustible, rasterizeSolids } from '../src/core/sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, MAX_RESERVE_LOGS, VAPOUR_REACH, VENTS, addReserveLog, charHold, chokedJet, heatWood, pyrolyseWood, resetWood, spreadVapourCpu, stepWoodCpu, vapourBox, vapourWeights, ventShare, woodBoxOf } from '../src/core/sim/solidFuel.ts';
@@ -465,8 +467,13 @@ checks.push('trois bûches : mêmes places, aucune brosse de bûche, eau gardée
   assert.equal(chokedJet(12, 0), 12); assert.equal(chokedJet(0, 0.03), 0);
   let last = -1; for (let rate = 0; rate <= 400; rate += 5) { const jet = chokedJet(rate, 0.03); assert.ok(jet > last && jet <= rate && jet < 1 / 0.03); last = jet; }
   const kernel = readFileSync(new URL('../src/core/sim/FlameSolver.ts', import.meta.url), 'utf8');
-  assert.ok(kernel.includes('smoothstep(VENTS.band[0], VENTS.band[1], vent).mul(VENTS.gain).sub(1).mul(s.vapourVents)'), 'le noyau lit les mêmes évents');
+  assert.ok(kernel.includes('smoothstep(VENTS.band[0], VENTS.band[1], noise).mul(VENTS.gain).sub(1).mul(amount)') && kernel.includes('this.ventNode(p, s.vapourVentScale, s.vapourVents)'), 'le noyau lit les mêmes évents');
   assert.ok(kernel.includes('jet.div(float(1).add(jet.mul(s.vapourChoke)))'), 'et le même plafond');
+  // Bois: its brush plays the wood and blows by the same vents; the scenes whose wood burns have none on their priming.
+  assert.deepEqual([DEFAULT_FLOW.sourceVents, DEFAULT_FLOW.ventScale, DEFAULT_SOLID_FUEL.vapourVentScale], [0, VENTS.scale, VENTS.scale]);
+  assert.equal(plumeFreedomActive({ sourceVents: 0.5 }), true); assert.equal(plumeFreedomActive({ ventScale: 9 }), false);
+  assert.deepEqual([bois.flow.sourceVents, buches.flow.sourceVents, temoin.flow.sourceVents], [1, 0, 0]);
+  assert.ok(kernel.includes('select(dir.w.lessThan(1e-3), sourceVents, float(1))'), 'un jet lancé reste entier');
   checks.push(`évents (C243) : moyenne ${(sum / count).toFixed(3)}, ${Math.round(open / count * 100)} % du bois souffle, jet plafonné ; défaut et témoin inchangés`);
 }
 

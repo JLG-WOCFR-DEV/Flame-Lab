@@ -89,7 +89,8 @@ const FOYER_COOLING = { linearCooling: 4, radiativeCooling: 1.4 } as const;
 export function foyerPreset(recipe: FlamePreset, mode: FoyerMode): FlamePreset {
   if (recipe.id !== 'bois' || recipe.priming || recipe.solidFuel) return recipe;
   if (mode === 'buches' || mode === 'buches-chaud' || mode === 'buches-froid') return threeLogs(recipe, mode === 'buches-chaud');
-  const base: FlamePreset = { ...recipe, combustion: { ...recipe.combustion, ...FOYER_COOLING } };
+  // Vents belong to a brush that plays the wood; here the wood has its own gas.
+  const base: FlamePreset = { ...recipe, combustion: { ...recipe.combustion, ...FOYER_COOLING }, flow: { ...recipe.flow, sourceVents: 0 } };
   const drawn: SolidShape = { shape: 'capsule', ...LOG, combustible: true };
   const primed = mode !== 'temoin-froid';
   return {
@@ -141,7 +142,7 @@ function threeLogs(base: FlamePreset, preheated: boolean): FlamePreset {
     // C243: shorter flames, each on its own vent (solidFuel.ts VENTS), instead of one column over the logs.
     combustion: { ...base.combustion, linearCooling: 4.2, radiativeCooling: 1.5 },
     // C243: the boost of the eddies dug holes three cells wide in the strongest flame and drew it out into a column.
-    flow: { ...base.flow, vorticity: 0.15 },
+    flow: { ...base.flow, vorticity: 0.15, sourceVents: 0 },
     // C240: livelier velocity-streaked sparks on ?foyer=buches only (C37 Bois untouched).
     embers: { ...base.embers, rate: 135, radius: 0.0031, intensity: 68, shutter: 1 / 42, kick: 1.15, heatMin: 1550, heatMax: 2150 },
     flameSheets: { body: 0, strength: 17, width: 0.075, soot: 0.22, fuel: 2.4, contrast: 1.4, pivot: 1.1, blue: 1, soften: 0.008, even: 1 },

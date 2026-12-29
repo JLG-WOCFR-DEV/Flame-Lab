@@ -84,6 +84,8 @@ export interface SolidFuelParams {
   vapourFlicker: number;
   /** C243: share of the spread gas that leaves by vents that move slowly along the wood, 0…1 (ventShare); the total stays the same. */
   vapourVents: number;
+  /** C243: cycles of the vent pattern per metre; coarser for a house than for three logs. */
+  vapourVentScale: number;
   /** C243: what holds a strong jet back (s): the gas let out at a place is r / (1 + r·vapourChoke) instead of r. 0: nothing. */
   vapourChoke: number;
   /** C203: water kept by the wood under a jet, per unit of its cooling rate (0: the walls keep none). Read when the solver is built. */
@@ -121,6 +123,7 @@ export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
   vapourSpread: 0,
   vapourFlicker: 0,
   vapourVents: 0,
+  vapourVentScale: 3,
   vapourChoke: 0,
   soakRate: 0,
   soakRun: 0.5,
@@ -302,7 +305,7 @@ export function spreadVapourCpu(source: ArrayLike<number>, fluid: ArrayLike<numb
 // Released everywhere at once, the gas made one column above the logs. A pattern fixed to the hearth, that drifts over
 // some ten seconds, gathers it; its mean is 1, so the wood gives what it gave.
 
-/** Pattern: cycles of the noise volume per metre, drift (1/s), band of the noise where a vent opens. */
+/** Pattern: usual cycles of the noise volume per metre, drift (1/s), band of the noise where a vent opens. */
 export const VENTS = { scale: 3, drift: 0.012, band: [0.48, 0.58], gain: 2.317 } as const;
 
 /** Gas let out at a place, as a multiple of the even release, from the noise (y channel) read there. */

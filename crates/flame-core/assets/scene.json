@@ -33,7 +33,7 @@
   "flow": {
     "buoyancy": 8.8,
     "sootWeight": 0.6,
-    "vorticity": 0.75,
+    "vorticity": 0.15,
     "vorticityFlameBoost": 1.5,
     "turbulence": 12.8,
     "turbulenceScale": 1.9,
@@ -57,17 +57,17 @@
   "render": {
     "exposure": 2.4,
     "kelvinBase": 700,
-    "kelvinPerHeat": 1000,
+    "kelvinPerHeat": 1250,
     "heatFloor": 0.55,
     "emissionGamma": 2.2,
     "gasGlow": 0.35,
-    "blueStrength": 0.03,
+    "blueStrength": 0.75,
     "blueColor": [
-      0.18,
-      0.38,
+      0.1,
+      0.17,
       1
     ],
-    "blueSootCut": 0.12,
+    "blueSootCut": 0.35,
     "sootExtinction": 13.5,
     "smokeAlbedo": 0.4,
     "anisotropy": 0.35,

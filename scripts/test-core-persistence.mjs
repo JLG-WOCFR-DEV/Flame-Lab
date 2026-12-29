@@ -319,11 +319,12 @@ test('strict corruption rejection: shape, missing keys, unknown values/fields, n
   assert.equal(stabilized.flow.spongeCells, 5);
   assert.equal(validateSceneDocument(scene()).flow.viscosity, undefined, 'Documents without stabilizers stay neutral.');
   for (const [key, value] of [['confinementSourceCut', 1.5], ['viscosity', -1e-4], ['spongeCells', 40], ['spongeTop', 51], ['confinementHeatMax', 5],
-    ['plumeEddy', -0.1], ['plumeEddy', 3.1], ['plumeEddy', NaN], ['plumePulse', -0.1], ['plumePulse', 1.1], ['plumePulse', '0.5']]) {
+    ['plumeEddy', -0.1], ['plumeEddy', 3.1], ['plumeEddy', NaN], ['plumePulse', -0.1], ['plumePulse', 1.1], ['plumePulse', '0.5'],
+    ['sourceVents', -0.1], ['sourceVents', 1.1], ['ventScale', 0], ['ventScale', Infinity]]) {
     invalid({ ...scene(), flow: { [key]: value } }, new RegExp(key));
   }
-  const free = validateSceneDocument({ ...scene(), flow: { ...scene().flow, plumeEddy: 1.1, plumePulse: 0.7 } });
-  assert.deepEqual([free.flow.plumeEddy, free.flow.plumePulse], [1.1, 0.7]);
+  const free = validateSceneDocument({ ...scene(), flow: { ...scene().flow, plumeEddy: 1.1, plumePulse: 0.7, sourceVents: 0.5, ventScale: 4 } });
+  assert.deepEqual([free.flow.plumeEddy, free.flow.plumePulse, free.flow.sourceVents, free.flow.ventScale], [1.1, 0.7, 0.5, 4]);
   for (const group of ['combustion', 'flow', 'render']) {
     invalid({ ...scene(), [group]: null }, /objet/);
     invalid({ ...scene(), [group]: { typo: 1 } }, /champ inconnu/);

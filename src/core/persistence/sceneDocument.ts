@@ -94,6 +94,8 @@ export const SCENE_PARAMETER_LIMITS = Object.freeze({
     spongeSide: n(0, 50), spongeTop: n(0, 50), spongeCells: n(0, 32),
     // C221 plume freedom keys: optional overrides, neutral (0) when absent. TSL only.
     plumeEddy: n(0, 3), plumePulse: n(0, 1),
+    // C243 vents of the still sources: same rule, sourceVents 0 is neutral.
+    sourceVents: n(0, 1), ventScale: n(0.1, 50),
   } satisfies ParameterLimits<FlowParams>),
   render: Object.freeze({
     exposure: n(0, 20), kelvinBase: n(0, 20_000), kelvinPerHeat: n(0, 10_000),

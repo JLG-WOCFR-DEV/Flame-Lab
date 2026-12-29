@@ -10,7 +10,10 @@ import { windAtTime, type WindGust } from '../sim/windGust.ts';
 import { coalLayout } from '../render/coalBed.ts';
 import { steamImage, steamPose, drawWateringCan, fillWaterSpray, waterSprayVertices } from '../render/waterSpray.ts';
 import { FIELD_BUDGETS, FlameField } from './flameField.ts';
+import { BackdropPainter } from './BackdropPainter.ts';
 import { PropPainter } from './PropPainter.ts';
+import { WoodBurnState, type WoodBurnSummary } from './woodBurn.ts';
+import type { AmbienceId, WeatherId } from '../render/ambience.ts';
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, blackbodyChromaticityRec709 } from '../../shared/blackbody.ts';
@@ -229,11 +232,16 @@ export class ApproxFlameEngine implements FlameEngine {
   private fastFrames = 0;
   private pixelRatio = 1;
   private painter: PropPainter | null = null;
+  private backdrop: BackdropPainter | null = null;
+  private ambienceChoice: AmbienceId | null = null;
+  private activeAmbience: AmbienceId = 'studio';
+  private weather: WeatherId = 'aucune';
+  private woodBurn: WoodBurnState | null = null;
   private readonly flowDir: MutableVec3 = [0, 1, 0];
   private flowRun = 0;
   private readonly fireCentre: MutableVec3 = [0, 0, 0];
   private firePower = 0;
-  private readonly fieldLook = { grain: 1, fold: 0, gaps: 0, dirX: 0, dirY: -1, drift: 0, originX: 0, originY: 0, smoke: 60, warmth: 40 };
+  private readonly fieldLook = { grain: 1, fold: 0, gaps: 0, dirX: 0, dirY: -1, drift: 0, originX: 0, originY: 0, smoke: 60, warmth: 40, sharpen: 0, depthFeather: 0.04 };
   private toolInput: ToolAim | null = null;
 
   static async create(options: FlameCoreOptions): Promise<ApproxFlameEngine> {
@@ -253,6 +261,7 @@ export class ApproxFlameEngine implements FlameEngine {
     this.domainScale = validateDomainScale(options.domainScale ?? 1);
     this.domainSteps = validateDomainSteps(options.domainSteps ?? DEFAULT_DOMAIN_STEPS);
     this.tier = options.tier ?? 'S';
+    this.ambienceChoice = options.ambience ?? null;
     this.qualityState = createQualityState(this.tier, { raySteps: 48, renderScale: 0.5, pressureCycles: 1, maxSubsteps: 1 });
     this.controls = new OrbitControls(this.camera, options.canvas);
     this.controls.enableDamping = true;
@@ -333,6 +342,15 @@ export class ApproxFlameEngine implements FlameEngine {
   get isPaused(): boolean { return this.paused; }
   get quality(): Readonly<QualityState> { return this.qualityState; }
   get renderProfile(): RenderProfileId { return this.renderProfileId; }
+  get ambienceId(): AmbienceId { return this.activeAmbience; }
+  setAmbience(choice: AmbienceId | null): void {
+    this.ambienceChoice = choice;
+    if (this.preset) this.activeAmbience = this.resolveAmbience(this.preset);
+  }
+  setWeather(id: WeatherId): void { this.weather = id; }
+  readWoodBurn(): WoodBurnSummary {
+    return this.woodBurn?.summary() ?? { count: 0, meanFuel: 0, meanChar: 0, meanEmber: 0, meanWet: 0 };
+  }
   get solverForTools(): { readonly grid: GridSpec; readonly bounds: { min: THREE.Vector3; size: THREE.Vector3 } } {
     return { grid: this.grid, bounds: { min: this.boundsMin.clone(), size: this.boundsSize.clone() } };
   }
@@ -366,6 +384,7 @@ export class ApproxFlameEngine implements FlameEngine {
   resetSimulation(): void {
     this.playback?.stop();
     this.wetFuel = undefined;
+    this.woodBurn?.reset();
     this.clearParticles();
     this.simulationTime = 0;
     this.rngState = 0x5eed1234;
@@ -489,11 +508,17 @@ export class ApproxFlameEngine implements FlameEngine {
   // Internals: build, simulation & Canvas 2D rendering
   // ---------------------------------------------------------------------------
 
+  private resolveAmbience(preset: FlamePreset): AmbienceId {
+    return this.ambienceChoice ?? preset.ambience ?? (preset.id === 'bois' || preset.id === 'brasier' ? 'clairiere' : 'studio');
+  }
+
   private build(preset: FlamePreset, applyCamera: boolean): void {
     this.playback?.stop();
     this.wetFuel = undefined;
     this.coals = preset.id === 'brasier' ? coalLayout(preset.brushes[0]) : [];
     this.preset = preset;
+    this.woodBurn = new WoodBurnState(preset);
+    this.activeAmbience = this.resolveAmbience(preset);
     this.painter = null;
     this.grid = createGridSpec(this.tier, preset.worldHeight * (this.domainScale ?? 1), preset.aspect, this.domainSteps);
     const [wx, wy, wz] = this.grid.worldSize;
@@ -730,6 +755,7 @@ export class ApproxFlameEngine implements FlameEngine {
     const dt = SIMULATION_DT;
     const brushes = this.advanceTools(dt);
     const hScale = this.preset.worldHeight;
+    this.woodBurn?.step(dt, brushes, hScale, this.wetFuel, this.simulationTime);
     const flow = this._flow;
     const comb = this._combustion;
 
@@ -738,8 +764,10 @@ export class ApproxFlameEngine implements FlameEngine {
       const brush = brushes[b];
       if (!brush.enabled) continue;
       if (brush.kind === 'fuel' || brush.kind === 'heat') {
+        const propIdx = this.woodBurn ? this.woodBurn.propForBrush(b) : -1;
+        const burnScale = propIdx >= 0 && this.woodBurn ? this.woodBurn.fireScale(propIdx) : 1;
         const spawnCount = brush.kind === 'fuel' ? (brushes.length > 3 ? 2 : 3) : 1;
-        for (let s = 0; s < spawnCount; s += 1) this.spawnPuff(brush, hScale);
+        for (let s = 0; s < spawnCount; s += 1) this.spawnPuff(brush, hScale, burnScale);
         if (this.preset.embers?.rate && this.rand() < 0.35) this.spawnEmber(brush, hScale);
       }
     }
@@ -860,7 +888,7 @@ export class ApproxFlameEngine implements FlameEngine {
     centre[0] += (x / sum - centre[0]) * jump; centre[1] += (y / sum - centre[1]) * jump; centre[2] += (z / sum - centre[2]) * jump;
   }
 
-  private spawnPuff(brush: FlameBrush, hScale: number): void {
+  private spawnPuff(brush: FlameBrush, hScale: number, burnScale = 1): void {
     const slot = this.puffCursor;
     this.puffCursor = (this.puffCursor + 1) % MAX_PUFFS;
     let x = brush.a[0], y = brush.a[1], z = brush.a[2];
@@ -891,10 +919,12 @@ export class ApproxFlameEngine implements FlameEngine {
     this.puffVy[slot] = brush.direction[1] * speed * 0.45 + hScale * (0.18 + this.rand() * 0.25);
     this.puffVz[slot] = brush.direction[2] * speed * 0.45 + (this.rand() - 0.5) * hScale * 0.2;
     const flicker = 1 + (this.rand() - 0.5) * (brush.flicker ?? 0.4);
-    this.puffHeat[slot] = Math.max(0.4, (brush.heat ?? 0.85) * 1.45 * flicker);
+    const heatScale = burnScale >= 0.999 ? 1 : 0.72 + 0.28 * burnScale;
+    const radiusScale = burnScale >= 0.999 ? 1 : 0.8 + 0.2 * burnScale;
+    this.puffHeat[slot] = Math.max(0.4, (brush.heat ?? 0.85) * 1.45 * flicker * heatScale);
     this.puffSoot[slot] = 0.04 + this._combustion.sootYield * 0.15;
     this.puffReaction[slot] = brush.kind === 'fuel' ? 1 : 0;
-    this.puffRadius[slot] = Math.max(brush.radius * 1.25, hScale * 0.045);
+    this.puffRadius[slot] = Math.max(brush.radius * 1.25, hScale * 0.045) * radiusScale;
     this.puffAge[slot] = 0;
     this.puffMaxAge[slot] = 0.55 + this.rand() * 0.85;
   }
@@ -952,12 +982,7 @@ export class ApproxFlameEngine implements FlameEngine {
     const focalPx = (h * 0.5) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
     const flicker = 0.88 + 0.08 * Math.sin(this.simulationTime * 11.3) + 0.04 * Math.sin(this.simulationTime * 23.1);
 
-    // 1. Night, ground and solids, lit by the fire.
-    const painter = this.painter ??= new PropPainter(this.preset);
-    painter.paint(ctx, this.camera, w, h, focalPx, this.fireCentre, this.firePower * flicker, this.coals, this.wetFuel, this.simulationTime);
-    const solidsEnd = prof ? performance.now() : 0;
-
-    // 2. Every puff becomes a tongue in the field.
+    // 1. Pre-project puffs to size the field grid (so solids can write occlusion depth in one pass).
     const field = this.openField(w, h), rParams = this._render, floor = rParams.heatFloor;
     const e = this.camera.matrixWorldInverse.elements, p = this.camera.projectionMatrix.elements;
     const { sortIndices: list, sortDepths: depths } = this;
@@ -973,12 +998,23 @@ export class ApproxFlameEngine implements FlameEngine {
     }
     field.begin(area);
     const projectedEnd = prof ? performance.now() : 0;
+
+    // 2. Multi-plane parallax backdrop, ground and solids (filling the coarse occlusion depth buffer).
+    const backdrop = this.backdrop ??= new BackdropPainter();
+    backdrop.paint(ctx, this.camera, w, h, focalPx, this.activeAmbience, this.preset, this.fireCentre, this.firePower * flicker, this.fieldLevel);
+    const painter = this.painter ??= new PropPainter(this.preset);
+    painter.paint(ctx, this.camera, w, h, focalPx, this.fireCentre, this.firePower * flicker, this.coals, this.wetFuel, this.simulationTime, field, this.woodBurn, false);
+    const solidsEnd = prof ? performance.now() : 0;
+
+    // 3. Every puff becomes a depth-tested tongue in the field.
     const candle = Boolean(this.preset.candle), bed = this.preset.brushes[0]?.shape === 'box';
     const smokeGain = rParams.sootExtinction * (candle ? 0.004 : 0.03);
     // A wide bed spreads the same puffs thin.
     const fireGain = candle ? 0.2 : bed ? 0.62 : 0.2;
     const root = this.preset.props.some((prop) => prop.emissiveHeat) ? 0.62 : candle ? 0.5 : 0.28;
     const curl = Math.min(1, this._flow.turbulence / 5);
+    const minFeather = this.preset.worldHeight * 0.006;
+    const maxFeather = this.preset.worldHeight * 0.04;
     // A candle has one flame: its puffs close up on the line from the wick through the heart of the fire, wherever a breath bends it.
     let wickX = 0, wickY = 0, lean = 0;
     if (candle) {
@@ -995,9 +1031,10 @@ export class ApproxFlameEngine implements FlameEngine {
       if (candle) { const line = wickX + lean * Math.max(0, wickY - sy); sx = line + (sx - line) * 0.35; }
       const rad = Math.min(w * 0.3, Math.max(2, this.puffRadius[i] * focalPx / depth));
       const age = this.puffAge[i], life = 1 - age / this.puffMaxAge[i], heat = this.puffHeat[i], soot = this.puffSoot[i];
+      const feather = Math.min(maxFeather, Math.max(minFeather, this.puffRadius[i] * 0.65));
       if (soot > 0.03) {
         const amount = Math.min(0.6, soot * smokeGain * life);
-        if (amount > 0.01) field.puff(sx, sy, Math.min(w * 0.35, rad * 1.45), amount);
+        if (amount > 0.01) field.puff(sx, sy, Math.min(w * 0.35, rad * 1.45), amount, depth, feather);
       }
       const young = age < 0.14 ? this.puffReaction[i] * rParams.blueStrength * (1 - age / 0.14) : 0;
       const cold = Math.min(candle ? 0.02 : 0.12, young * 0.03);
@@ -1013,13 +1050,13 @@ export class ApproxFlameEngine implements FlameEngine {
       const side = i & 1 ? 1 : -1;
       // The puff is the foot of its tongue: nothing burns under the wood or the floor.
       const lift = long * root;
-      field.tongue(sx + dx * lift, sy + dy * lift, dx, dy, long, wide, side * curl * (0.35 + 0.4 * (1 - life)), fire, 0);
+      field.tongue(sx + dx * lift, sy + dy * lift, dx, dy, long, wide, side * curl * (0.35 + 0.4 * (1 - life)), fire, 0, depth, feather);
       // The blue cup stays at the foot.
-      if (cold > 0.01) field.tongue(sx + dx * rad * 0.3, sy + dy * rad * 0.3, dx, dy, rad * 0.8, rad * 0.75, 0, 0, cold);
+      if (cold > 0.01) field.tongue(sx + dx * rad * 0.3, sy + dy * rad * 0.3, dx, dy, rad * 0.8, rad * 0.75, 0, 0, cold, depth, feather);
     }
     const splatEnd = prof ? performance.now() : 0;
 
-    // 3. Folds, gaps and colours, then one image on the canvas.
+    // 4. Folds, gaps, colours, RCAS edge-adaptive sharpen, then one image on the canvas.
     if (field.x1 > field.x0) {
       const target = this.controls.target;
       const reach = Math.max(0.05, this.view ? 2 : this.camera.position.distanceTo(target));
@@ -1035,6 +1072,8 @@ export class ApproxFlameEngine implements FlameEngine {
       look.drift = this.flowRun * focalPx / reach;
       look.originX = (anchor.x * 0.5 + 0.5) * w; look.originY = (0.5 - anchor.y * 0.5) * h;
       look.smoke = 26 + rParams.smokeAlbedo * 60; look.warmth = 40 + Math.min(80, rParams.fireGlow * 160);
+      look.sharpen = candle ? 0.45 : (this.fieldLevel > 0 ? 0.8 : 0.62);
+      look.depthFeather = Math.max(this.preset.worldHeight * 0.008, this.preset.worldHeight * 0.028);
       field.shade(rParams, rParams.blueColor, look);
       const screen = this.fieldCanvas!.getContext('2d')!;
       // The buffer is as wide as the frame under way; a new view on it only when the grid changes size.
@@ -1050,29 +1089,33 @@ export class ApproxFlameEngine implements FlameEngine {
     }
     const shadeEnd = prof ? performance.now() : 0;
 
-    // 4. Embers: short streaks along their flight.
+    // 5. Embers: short streaks along their flight, hidden behind foreground solids.
+    const emberMargin = this.preset.worldHeight * 0.006;
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
     for (let i = 0; i < MAX_EMBERS; i += 1) {
       if (!this.emberActive[i]) continue;
       activeEmbers += 1;
       const x = this.emberX[i], y = this.emberY[i], z = this.emberZ[i];
+      const emberDepth = -(e[2] * x + e[6] * y + e[10] * z + e[14]);
       const head = this.projVec.set(x, y, z).project(this.camera);
       const tail = this.projVec2.set(x - this.emberVx[i] * 0.013, y - this.emberVy[i] * 0.013, z - this.emberVz[i] * 0.013).project(this.camera);
       if (Math.abs(head.z) > 1 || Math.abs(tail.z) > 1) continue;
+      const headSx = (head.x + 1) * w / 2, headSy = (1 - head.y) * h / 2;
+      if (field.isOccluded(headSx, headSy, emberDepth, emberMargin)) continue;
       const life = 1 - this.emberAge[i] / this.emberMaxAge[i];
       ctx.strokeStyle = EMBER_COLOURS[Math.min(EMBER_COLOURS.length - 1, Math.floor(life * EMBER_COLOURS.length))];
       ctx.lineWidth = (0.7 + life * 0.9) * this.pixelRatio;
       ctx.beginPath();
       ctx.moveTo((tail.x + 1) * w / 2, (1 - tail.y) * h / 2);
-      ctx.lineTo((head.x + 1) * w / 2, (1 - head.y) * h / 2);
+      ctx.lineTo(headSx, headSy);
       ctx.stroke();
     }
     if (prof) {
       const end = performance.now();
-      this.profSolidsMs += solidsEnd - drawStart;
-      this.profProjectionMs += projectedEnd - solidsEnd;
-      this.profTonguesMs += splatEnd - projectedEnd;
+      this.profSolidsMs += solidsEnd - projectedEnd;
+      this.profProjectionMs += projectedEnd - drawStart;
+      this.profTonguesMs += splatEnd - solidsEnd;
       this.profShadeMs += shadeEnd - splatEnd;
       this.profEmbersMs += end - shadeEnd;
       this.profTotalDrawMs += end - drawStart;
@@ -1081,6 +1124,10 @@ export class ApproxFlameEngine implements FlameEngine {
       this.profDrawFrames += 1;
     }
     ctx.globalCompositeOperation = 'source-over';
+    if (this.weather !== 'aucune') {
+      const fireProj = this.projVec.set(this.fireCentre[0], this.fireCentre[1], this.fireCentre[2]).project(this.camera);
+      backdrop.paintWeather(ctx, w, h, this.weather, this.simulationTime, this.effectiveWind[0], (fireProj.x + 1) * w * 0.5, (1 - fireProj.y) * h * 0.5, this.firePower * flicker);
+    }
     for (const puff of this.wetFuel?.steam ?? []) {
       if (this.simulationTime-puff.born >= STEAM_LIFETIME) continue;
       const pose = steamPose(puff, this.simulationTime);

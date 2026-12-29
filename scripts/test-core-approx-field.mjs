@@ -2,6 +2,9 @@
 // C218: the grid that draws the fire of the approximate engine. Shapes, colours and bounded cost; no canvas, no beauty.
 import assert from 'node:assert/strict';
 import { FIELD_BUDGETS, FlameField, SPLAT_BUDGET, flameNoise, flameRamp } from '../src/core/approx/flameField.ts';
+import { WoodBurnState } from '../src/core/approx/woodBurn.ts';
+import { getPreset } from '../src/core/presets.ts';
+import { createBrush } from '../src/core/sim/emitters.ts';
 
 const LOOK = { grain: 60, fold: 0, gaps: 0, dirX: 0, dirY: -1, drift: 0, originX: 200, originY: 150, smoke: 60, warmth: 60 };
 const WARM = { kelvinBase: 700, kelvinPerHeat: 1000 }, BLUE = [0.18, 0.38, 1];
@@ -65,4 +68,95 @@ for (let turn = 0; turn < 24; turn += 1) for (const bend of [-0.75, -0.3, 0, 0.4
   for (const at of [0, 1, 2]) assert.ok([f.fire, f.smoke, f.blue][at].every(Number.isFinite));
   const empty = new FlameField(300, 200); empty.begin(0); empty.shade(WARM, BLUE, LOOK); assert.ok(empty.pixels.every((v) => v === 0), 'rien à montrer, rien de montré');
 }
-console.log('core-approx-field: PASS — stretched and pointed tongues, folds carried by the gas, blackbody rim to core, bounded grid. No picture judged.');
+
+// C222: depth occlusion by capsules and convex polygons, zero fold leak, and O(1) ember test.
+{
+  const f = new FlameField(400, 300);
+  const maxAlphaRow = (y, x0, x1) => {
+    let best = 0;
+    for (let x = x0; x <= x1; x += f.cell) best = Math.max(best, alpha(f, x, y));
+    return best;
+  };
+  // Tongue behind a capsule (depth 3.0 vs capsule depth 2.0): masked even with strong fold.
+  f.begin(0);
+  f.occludeCapsule(100, 150, 2.0, 28, 300, 150, 2.0, 28, 0.08);
+  f.tongue(200, 150, 0, -1, 110, 40, 0, 1.0, 0, 3.0, 0.03);
+  f.shade(WARM, BLUE, { ...LOOK, gaps: 0.8, fold: 22, depthFeather: 0.03 });
+  assert.equal(maxAlphaRow(150, 150, 250), 0, 'langue derrière une capsule masquée même avec pliage');
+  assert.ok(maxAlphaRow(85, 160, 240) > 40, 'langue visible au-dessus de la capsule');
+  assert.equal(f.isOccluded(200, 150, 3.0, 0.01), true);
+  assert.equal(f.isOccluded(200, 150, 1.2, 0.01), false);
+  assert.equal(f.isOccluded(10, 10, 5.0, 0.01), false);
+
+  // Tongue in front of the same capsule (depth 1.2 vs capsule depth 2.0): fully visible.
+  f.begin(0);
+  f.occludeCapsule(100, 150, 2.0, 28, 300, 150, 2.0, 28, 0.08);
+  f.tongue(200, 150, 0, -1, 110, 40, 0, 1.0, 0, 1.2, 0.03);
+  f.shade(WARM, BLUE, { ...LOOK, gaps: 0.8, fold: 22, depthFeather: 0.03 });
+  assert.ok(maxAlphaRow(150, 160, 240) > 120, 'langue devant la capsule pleinement visible');
+
+  // Convex polygon occlusion (box face / wall / pillar).
+  f.begin(0);
+  f.occludePolygon([150, 110, 1.5, 250, 110, 1.5, 250, 190, 1.5, 150, 190, 1.5], 4);
+  f.tongue(200, 150, 0, -1, 120, 40, 0, 1.0, 0, 2.6, 0.03);
+  f.shade(WARM, BLUE, { ...LOOK, gaps: 0.5, fold: 18, depthFeather: 0.03 });
+  assert.equal(maxAlphaRow(150, 160, 240), 0, 'langue derrière un polygone masquée');
+  assert.ok(maxAlphaRow(70, 160, 240) > 40, 'haut de la langue visible au-dessus du polygone');
+  assert.equal(f.isOccluded(200, 150, 2.6, 0.01), true);
+  assert.equal(f.isOccluded(200, 150, 1.0, 0.01), false);
+}
+
+// C222: RCAS 5-taps edge-adaptive sharpening stays halo-free, preserves transparent cells, and boosts contrast between tongues.
+{
+  const run = (sharpen) => {
+    const f = new FlameField(400, 300);
+    f.begin(0);
+    f.tongue(178, 160, 0, -1, 90, 28, 0, 1.1, 0);
+    f.tongue(222, 160, 0, -1, 90, 28, 0, 1.1, 0);
+    f.shade(WARM, BLUE, { ...LOOK, sharpen });
+    return { f, px: f.pixels.slice() };
+  };
+  const soft = run(0), crisp = run(0.8);
+  assert.ok(crisp.px.every(Number.isFinite));
+  for (let i = 3; i < soft.px.length; i += 4) if (soft.px[i] === 0) assert.equal(crisp.px[i], 0, 'alpha nul préservé');
+  let white = 0, diffCount = 0;
+  for (let i = 0; i < soft.px.length; i += 4) {
+    if (crisp.px[i] === 255 && crisp.px[i + 1] === 255 && crisp.px[i + 2] === 255) white += 1;
+    if (Math.abs(crisp.px[i] - soft.px[i]) > 0 || Math.abs(crisp.px[i + 1] - soft.px[i + 1]) > 0) diffCount += 1;
+  }
+  assert.equal(white, 0, 'aucun bloc blanc introduit par RCAS');
+  assert.ok(diffCount > 0, 'RCAS modifie réellement les bords internes');
+}
+
+// C222: deterministic CPU wood consumption, water quench, neighbour propagation, and exact reset.
+{
+  const bois = getPreset('bois');
+  const burn = new WoodBurnState(bois);
+  assert.equal(burn.woodCount, 3);
+  const start = burn.summary();
+  assert.equal(start.meanFuel, 1); assert.equal(start.meanChar, 0);
+  const dt = 1 / 60;
+  for (let i = 0; i < 120; i += 1) burn.step(dt, bois.brushes, bois.worldHeight, undefined, i * dt);
+  const t2 = burn.summary();
+  assert.ok(t2.meanFuel > 0.94 && t2.meanChar < 0.15, `t=2s : ${JSON.stringify(t2)}`);
+  for (let i = 120; i < 1800; i += 1) burn.step(dt, bois.brushes, bois.worldHeight, undefined, i * dt);
+  const t30 = burn.summary();
+  assert.ok(t30.meanChar > 0.35 && t30.meanFuel < 0.88 && t30.meanEmber > 0.4, `t=30s : ${JSON.stringify(t30)}`);
+  assert.ok(burn.fireScale(0) <= 1 && burn.fireScale(0) >= 0.5);
+  const water = createBrush('outil-eau', { kind: 'quench', shape: 'sphere', a: [0, 0.08, 0], radius: 0.45, softness: 0.15 });
+  for (let i = 0; i < 120; i += 1) burn.step(dt, [...bois.brushes, water], bois.worldHeight, undefined, 30 + i * dt);
+  const wet = burn.summary();
+  assert.ok(wet.meanWet > 0.5 && wet.meanEmber < t30.meanEmber * 0.4, `eau : ${JSON.stringify(wet)}`);
+  burn.reset();
+  assert.deepEqual(burn.summary(), start, 'reset exact de la combustion');
+
+  // Cabane: stone base stays non-combustible (-1), heat spreads to adjacent wall logs.
+  const cabane = getPreset('cabane');
+  const cb = new WoodBurnState(cabane);
+  assert.equal(cb.fuel[0], -1, 'socle en pierre non combustible');
+  for (let i = 0; i < 1800; i += 1) cb.step(dt, cabane.brushes, cabane.worldHeight, undefined, i * dt);
+  let charredLogs = 0;
+  for (let i = 1; i < cabane.props.length; i += 1) if (cb.char[i] > 0.15) charredLogs += 1;
+  assert.ok(charredLogs >= 4, `propagation cabane : ${charredLogs} rondins carbonisés`);
+}
+console.log('core-approx-field: PASS — stretched/pointed tongues, occlusion, RCAS, wood burn, folds, blackbody rim to core, bounded grid. No picture judged.');

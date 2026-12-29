@@ -67,6 +67,51 @@ export function glowSprite(): HTMLCanvasElement {
   return canvas;
 }
 
+/** C222: deeply cracked blackened char laid progressively over burning wood. */
+export function charSprite(): HTMLCanvasElement {
+  const [canvas, c] = sheet(LENGTH, GIRTH);
+  const grad = c.createLinearGradient(0, 0, 0, GIRTH);
+  grad.addColorStop(0, 'rgba(18,14,12,0.72)');
+  grad.addColorStop(0.28, 'rgba(11,9,8,0.92)');
+  grad.addColorStop(0.75, 'rgba(7,6,6,0.96)');
+  grad.addColorStop(1, 'rgba(5,4,4,0.98)');
+  c.fillStyle = grad; c.fillRect(0, 0, LENGTH, GIRTH);
+  // Alligator char plates: short dark blocks and crisp longitudinal fissures.
+  for (let i = 0; i < 120; i += 1) {
+    const x = hash(i + 1100) * LENGTH, y = hash(i + 1200) * GIRTH;
+    const w = 6 + hash(i + 1300) * 18, h = 2 + hash(i + 1400) * 5;
+    c.fillStyle = i % 3 === 0 ? 'rgba(26,22,20,0.48)' : 'rgba(4,3,3,0.65)';
+    c.fillRect(x, y, w, h);
+    if (x + w > LENGTH) c.fillRect(x - LENGTH, y, w, h);
+  }
+  c.lineCap = 'butt';
+  for (let i = 0; i < 48; i += 1) {
+    const x = hash(i + 1500) * LENGTH, y = hash(i + 1600) * GIRTH;
+    c.strokeStyle = 'rgba(0,0,0,0.85)';
+    c.lineWidth = 0.8 + hash(i + 1700) * 1.6;
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x + 8 + hash(i + 1800) * 20, y + (hash(i + 1900) - 0.5) * 4); c.stroke();
+  }
+  return canvas;
+}
+
+/** C222: discrete pale ash veil settling on the upper ridge of charred logs. */
+export function ashSprite(): HTMLCanvasElement {
+  const [canvas, c] = sheet(LENGTH, GIRTH);
+  const top = c.createLinearGradient(0, 0, 0, GIRTH);
+  top.addColorStop(0, 'rgba(138,130,122,0.75)');
+  top.addColorStop(0.28, 'rgba(116,108,100,0.48)');
+  top.addColorStop(0.55, 'rgba(92,86,80,0.12)');
+  top.addColorStop(1, 'rgba(80,76,72,0)');
+  c.fillStyle = top; c.fillRect(0, 0, LENGTH, GIRTH);
+  for (let i = 0; i < 90; i += 1) {
+    const x = hash(i + 2100) * LENGTH, y = hash(i + 2200) * GIRTH * 0.52;
+    const r = 2 + hash(i + 2300) * 5;
+    c.fillStyle = i % 2 === 0 ? 'rgba(162,154,146,0.22)' : 'rgba(42,36,32,0.18)';
+    c.beginPath(); c.ellipse(x, y, r * 1.6, r * 0.65, 0, 0, Math.PI * 2); c.fill();
+  }
+  return canvas;
+}
+
 /** A soft round light, to lay on the ground or on a solid. */
 export function haloSprite(r: number, g: number, b: number): HTMLCanvasElement {
   const [canvas, c] = sheet(128, 128), light = c.createRadialGradient(64, 64, 0, 64, 64, 64);

@@ -176,15 +176,16 @@ Le transcodeur Runtime `public/basis/basis_transcoder.js` et
 distribué sous licence **Apache-2.0**. Il n’est chargé à la demande que dans les
 scènes vitrines HD en profil `Détaillé` ou `Ultra`.
 
-## Portages algorithmiques TSL (`vercel-labs/vgpu`) — C240
+## Portages algorithmiques TSL (`vercel-labs/vgpu`) — C240, C222
 
 `src/core/render/polarShadows.ts` (carte d’ombres radiales polaires 2D
-précalculée sur CPU) et `src/core/render/windBend.ts` (flexion de végétation
-préservant la longueur et frémissement de feuillage, GPU Gems 3 ch. 16) sont des
-portages indépendants en TypeScript / TSL pur des algorithmes publiés dans
-[vercel-labs/vgpu](https://github.com/vercel-labs/vgpu) (`campfire.wgsl` et
-`length-preserving-wind-bend.wgsl`), sous licence **MIT**. Aucune dépendance
-`vgpu` n’est ajoutée au projet.
+précalculée sur CPU), `src/core/render/windBend.ts` (flexion de végétation
+préservant la longueur et frémissement de feuillage, GPU Gems 3 ch. 16) et le
+filtre de netteté adaptative RCAS 5-taps CPU dans `src/core/approx/flameField.ts`
+(C222) sont des portages indépendants en TypeScript / TSL pur des algorithmes
+publiés dans [vercel-labs/vgpu](https://github.com/vercel-labs/vgpu)
+(`campfire.wgsl`, `length-preserving-wind-bend.wgsl` et `edge-adaptive-upscale`),
+sous licence **MIT**. Aucune dépendance `vgpu` n’est ajoutée au projet.
 
 ```text
 MIT License

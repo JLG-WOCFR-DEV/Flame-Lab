@@ -6,7 +6,9 @@ import * as THREE from 'three/webgpu';
 import type { FlamePreset } from '../presets.ts';
 import type { coalLayout } from '../render/coalBed.ts';
 import type { WetFuel } from '../sim/emitters.ts';
-import { barkSprite, drawAlong, endSprite, glowSprite, haloSprite, rgbOf } from './propSprites.ts';
+import type { FlameField } from './flameField.ts';
+import type { WoodBurnState } from './woodBurn.ts';
+import { ashSprite, barkSprite, charSprite, drawAlong, endSprite, glowSprite, haloSprite, rgbOf } from './propSprites.ts';
 
 type Coals = ReturnType<typeof coalLayout>;
 type Rgb = readonly [number, number, number];
@@ -29,6 +31,8 @@ const hex = (c: readonly number[]) => `#${c.map((v) => Math.max(0, Math.min(255,
 export class PropPainter {
   private readonly skins = new Map<string, Skin>();
   private readonly glow = glowSprite();
+  private readonly charBark = charSprite();
+  private readonly ash = ashSprite();
   private readonly halo = haloSprite(255, 122, 40);
   private readonly shadow = haloSprite(0, 0, 0);
   private readonly order: Int32Array;
@@ -38,6 +42,7 @@ export class PropPainter {
   private readonly look = new THREE.Vector3();
   private readonly clip = new Float64Array(8 * 3);
   private readonly quad = new Float64Array(4 * 3);
+  private readonly polyVerts = new Float64Array(8 * 3);
   private readonly coalOrder: Int32Array;
   private readonly coalDepth: Float64Array;
 
@@ -62,15 +67,16 @@ export class PropPainter {
   paint(
     ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, w: number, h: number, focal: number,
     fire: readonly [number, number, number], power: number, coals: Coals, wet: WetFuel | undefined, time: number,
+    field: FlameField | null = null, woodBurn: WoodBurnState | null = null, clearBackground = false,
   ): void {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-    ctx.fillStyle = '#0b0b0e'; ctx.fillRect(0, 0, w, h);
+    if (clearBackground) { ctx.fillStyle = '#0b0b0e'; ctx.fillRect(0, 0, w, h); }
     camera.getWorldDirection(this.look);
     const size = this.preset.worldHeight;
     if (!this.preset.candle) this.ground(ctx, camera, w, h, focal, fire, power, size);
     if (coals.length > 0) this.coals(ctx, camera, w, h, focal, coals, wet, time);
-    if (this.preset.candle) { this.candle(ctx, camera, w, h, focal, this.preset.candle, power); return; }
+    if (this.preset.candle) { this.candle(ctx, camera, w, h, focal, this.preset.candle, power, field); return; }
 
     const props = this.preset.props, e = camera.matrixWorldInverse.elements;
     for (let i = 0; i < props.length; i += 1) {
@@ -81,9 +87,13 @@ export class PropPainter {
       this.insert(this.order, this.depth, i, i, large - (e[2] * x + e[6] * y + e[10] * z + e[14]));
     }
     for (let k = 0; k < props.length; k += 1) {
-      const prop = props[this.order[k]], { solid } = prop, skin = this.skins.get(prop.color)!;
-      if (solid.shape === 'box') this.box(ctx, camera, w, h, solid.a, solid.b, skin, fire, power, size);
-      else if (solid.shape === 'capsule') this.log(ctx, camera, w, h, focal, solid.a, solid.b, solid.radius, skin, fire, power, size, (prop.emissiveHeat ?? 0) > 0 && !this.soaked(this.order[k], wet));
+      const propIndex = this.order[k];
+      const prop = props[propIndex], { solid } = prop, skin = this.skins.get(prop.color)!;
+      if (solid.shape === 'box') this.box(ctx, camera, w, h, solid.a, solid.b, skin, fire, power, size, field);
+      else if (solid.shape === 'capsule') {
+        const soaked = this.soaked(propIndex, wet);
+        this.log(ctx, camera, w, h, focal, solid.a, solid.b, solid.radius, skin, fire, power, size, (prop.emissiveHeat ?? 0) > 0 && !soaked, soaked, propIndex, field, woodBurn, time);
+      }
     }
   }
 
@@ -123,8 +133,16 @@ export class PropPainter {
   private log(
     ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, w: number, h: number, focal: number,
     p: readonly number[], q: readonly number[], radius: number, skin: Skin, fire: readonly number[], power: number, size: number, burning: boolean,
+    soaked: boolean, propIndex: number, field: FlameField | null, woodBurn: WoodBurnState | null, time: number,
   ): void {
-    const long = Math.max(1e-6, Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2])), cap = radius * 0.7 / long;
+    const fuel = woodBurn ? woodBurn.fuel[propIndex] : -1;
+    const isWood = fuel >= 0;
+    const char = isWood ? woodBurn!.char[propIndex] : 0;
+    const ember = isWood ? woodBurn!.ember[propIndex] : (burning ? 1 : 0);
+    const wetness = isWood ? woodBurn!.wet[propIndex] : 0;
+    const rVis = isWood ? radius * (0.76 + 0.24 * fuel) : radius;
+
+    const long = Math.max(1e-6, Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2])), cap = rVis * 0.7 / long;
     const a = this.a.set(p[0] - (q[0] - p[0]) * cap, p[1] - (q[1] - p[1]) * cap, p[2] - (q[2] - p[2]) * cap);
     const b = this.b.set(q[0] + (q[0] - p[0]) * cap, q[1] + (q[1] - p[1]) * cap, q[2] + (q[2] - p[2]) * cap);
     const t = Math.max(0, Math.min(1, ((fire[0] - a.x) * (b.x - a.x) + (fire[1] - a.y) * (b.y - a.y) + (fire[2] - a.z) * (b.z - a.z)) / a.distanceToSquared(b)));
@@ -133,42 +151,62 @@ export class PropPainter {
     let da = -(e[2] * a.x + e[6] * a.y + e[10] * a.z + e[14]), db = -(e[2] * b.x + e[6] * b.y + e[10] * b.z + e[14]);
     if (da <= camera.near && db <= camera.near) return;
     // A pipe that runs over the head of the visitor is cut in front of the eye.
-    const eye = Math.max(camera.near, radius);
+    const eye = Math.max(camera.near, rVis);
     if (da < eye && db > eye) { a.lerp(b, (eye - da) / (db - da)); da = eye; } else if (db < eye && da > eye) { b.lerp(a, (eye - db) / (da - db)); db = eye; }
     // How much of the sawn face is seen: the axis against the line of sight.
     const axisX = (b.x - a.x), axisY = (b.y - a.y), axisZ = (b.z - a.z), length = a.distanceTo(b);
     const near = da < db ? a : b;
     const c = camera.position, sight = near.distanceTo(c), facing = Math.abs((axisX * (c.x - near.x) + axisY * (c.y - near.y) + axisZ * (c.z - near.z)) / (length * sight));
-    const nearDepth = Math.min(da, db), wide = Math.max(2, radius * 2 * focal / ((da + db) / 2)), face = Math.max(2, radius * 2 * focal / nearDepth);
+    const nearDepth = Math.min(da, db), wide = Math.max(2, rVis * 2 * focal / ((da + db) / 2)), face = Math.max(2, rVis * 2 * focal / nearDepth);
     const onGround = Math.min(p[1], q[1]) < radius * 1.6;
     a.project(camera); b.project(camera);
     const x1 = (a.x + 1) * w / 2, y1 = (1 - a.y) * h / 2, x2 = (b.x + 1) * w / 2, y2 = (1 - b.y) * h / 2;
+    if (field) field.occludeCapsule(x1, y1, da, wide * 0.46, x2, y2, db, wide * 0.46, rVis);
     if (onGround) { ctx.globalAlpha = 0.6; drawAlong(ctx, this.shadow, x1 - (x2 - x1) * 0.06, y1 + wide * 0.42, x2 + (x2 - x1) * 0.06, y2 + wide * 0.42, wide * 0.9); ctx.globalAlpha = 1; }
     const angle = Math.atan2(y2 - y1, x2 - x1), cos = Math.cos(angle), sin = Math.sin(angle);
     if (facing > 0.06) {
       // The hidden end keeps its round.
       ctx.setTransform(cos * facing, sin * facing, -sin, cos, da < db ? x2 : x1, da < db ? y2 : y1);
       ctx.fillStyle = skin.rim; ctx.beginPath(); ctx.arc(0, 0, wide * 0.49, 0, Math.PI * 2); ctx.fill();
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, lit * 1.1); ctx.fillStyle = skin.rimLit; ctx.fill();
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, lit * 1.1 * (1 - char * 0.55)); ctx.fillStyle = skin.rimLit; ctx.fill();
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
     drawAlong(ctx, skin.bark, x1, y1, x2, y2, wide);
+    if (char > 0.01) {
+      ctx.globalAlpha = Math.min(0.88, char * 0.85);
+      drawAlong(ctx, this.charBark, x1, y1, x2, y2, wide);
+      ctx.globalAlpha = 1;
+    }
+    if (char > 0.4) {
+      ctx.globalAlpha = Math.max(0, (char - 0.4) / 0.6) * 0.42 * (1 - wetness * 0.6);
+      drawAlong(ctx, this.ash, x1, y1, x2, y2, wide);
+      ctx.globalAlpha = 1;
+    }
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = Math.min(1, lit * 1.1); drawAlong(ctx, skin.lit, x1, y1, x2, y2, wide);
-    if (burning) { ctx.globalAlpha = Math.min(1, 0.35 + power * 0.65); drawAlong(ctx, this.glow, x1, y1, x2, y2, wide); }
+    ctx.globalAlpha = Math.min(1, lit * 1.1 * (1 - char * 0.55)); drawAlong(ctx, skin.lit, x1, y1, x2, y2, wide);
+    const drawGlow = isWood ? (ember > 0.04 && !soaked) : burning;
+    if (drawGlow) {
+      const pulse = 0.88 + 0.12 * Math.sin(time * 2.4 + propIndex * 1.7);
+      const glowAlpha = isWood
+        ? Math.min(1, ember * (0.45 + 0.55 * power) * pulse * (1 - wetness * 0.85))
+        : Math.min(1, 0.35 + power * 0.65);
+      if (glowAlpha > 0.02) { ctx.globalAlpha = glowAlpha; drawAlong(ctx, this.glow, x1, y1, x2, y2, wide); }
+    }
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     if (facing < 0.06) return;
     const nx = da < db ? x1 : x2, ny = da < db ? y1 : y2;
     ctx.setTransform(cos * facing, sin * facing, -sin, cos, nx, ny);
     ctx.fillStyle = '#120c08'; ctx.beginPath(); ctx.arc(0, 0, face * 0.49, 0, Math.PI * 2); ctx.fill();
-    ctx.globalAlpha = Math.min(1, 0.34 + lit * 1.1); ctx.drawImage(skin.end, -face / 2, -face / 2, face, face); ctx.globalAlpha = 1;
+    const endShade = char < 0.45 ? 1 : Math.max(0.45, 1 - (char - 0.45) * 0.72);
+    ctx.globalAlpha = Math.min(1, (0.34 + lit * 1.1) * endShade); ctx.drawImage(skin.end, -face / 2, -face / 2, face, face); ctx.globalAlpha = 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
   /** Visible faces of a box, cut at the eye so that a corridor stays a corridor. */
-  private box(ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, w: number, h: number, a: readonly number[], b: readonly number[], skin: Skin, fire: readonly number[], power: number, size: number): void {
-    const eye = camera.position, e = camera.matrixWorldInverse.elements, p = camera.projectionMatrix.elements, { quad, clip } = this, near = camera.near;
+  private box(ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, w: number, h: number, a: readonly number[], b: readonly number[], skin: Skin, fire: readonly number[], power: number, size: number, field: FlameField | null): void {
+    const eye = camera.position, e = camera.matrixWorldInverse.elements, p = camera.projectionMatrix.elements, { quad, clip, polyVerts } = this, near = camera.near;
+    const occlude = field !== null && a[1] + b[1] > size * 0.03;
     for (const face of FACES) {
       const mx = a[0] + face.n[0] * b[0], my = a[1] + face.n[1] * b[1], mz = a[2] + face.n[2] * b[2];
       if ((eye.x - mx) * face.n[0] + (eye.y - my) * face.n[1] + (eye.z - mz) * face.n[2] <= 0) continue;
@@ -193,11 +231,13 @@ export class PropPainter {
       ctx.beginPath();
       for (let i = 0; i < n; i += 1) {
         const d = clip[i * 3 + 2], x = ((p[0] * clip[i * 3] - p[8] * d) / d + 1) * w / 2, y = (1 - (p[5] * clip[i * 3 + 1] - p[9] * d) / d) * h / 2;
+        if (occlude) { polyVerts[i * 3] = x; polyVerts[i * 3 + 1] = y; polyVerts[i * 3 + 2] = d; }
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       }
       ctx.closePath();
       ctx.fillStyle = ctx.strokeStyle = skin.faces[Math.min(SHADES - 1, Math.max(0, Math.round(shade * SHADES)))];
       ctx.lineWidth = 1; ctx.fill(); ctx.stroke();
+      if (occlude) field!.occludePolygon(polyVerts, n);
     }
   }
 
@@ -219,7 +259,7 @@ export class PropPainter {
   }
 
   /** Straight wax, a flat pool on top and its wick; the flame shines through the last centimetres. */
-  private candle(ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, w: number, h: number, focal: number, candle: NonNullable<FlamePreset['candle']>, power: number): void {
+  private candle(ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, w: number, h: number, focal: number, candle: NonNullable<FlamePreset['candle']>, power: number, field: FlameField | null): void {
     const skin = this.skins.values().next().value, foot = this.preset.brushes[0];
     if (!skin) return;
     const top = this.a.set(0, candle.rim, 0), depth = -this.b.copy(top).applyMatrix4(camera.matrixWorldInverse).z;
@@ -227,6 +267,16 @@ export class PropPainter {
     const base = this.b.set(0, this.preset.props[0].solid.a[1], 0).project(camera), r = candle.radius * focal / depth, slant = Math.max(0.06, Math.abs(this.look.y));
     top.project(camera);
     const x = (top.x + 1) * w / 2, y = (1 - top.y) * h / 2, low = Math.max(y + r, (1 - base.y) * h / 2), flat = r * slant;
+    if (field) {
+      // Flat-topped cylinder body: never cap above the wax pool or hide the wick/flame foot.
+      const { polyVerts } = this;
+      const topY = y + flat * 0.22;
+      polyVerts[0] = x - r * 0.95; polyVerts[1] = topY; polyVerts[2] = depth;
+      polyVerts[3] = x + r * 0.95; polyVerts[4] = topY; polyVerts[5] = depth;
+      polyVerts[6] = x + r * 0.95; polyVerts[7] = low;  polyVerts[8] = depth;
+      polyVerts[9] = x - r * 0.95; polyVerts[10] = low; polyVerts[11] = depth;
+      field.occludePolygon(polyVerts, 4);
+    }
     ctx.save();
     ctx.beginPath(); ctx.moveTo(x - r, y); ctx.lineTo(x - r, low); ctx.ellipse(x, low, r, flat, 0, Math.PI, 0, true); ctx.lineTo(x + r, y); ctx.ellipse(x, y, r, flat, 0, 0, Math.PI); ctx.closePath(); ctx.clip();
     // The round of the wax: the bark sprite without furrows, stood on end.

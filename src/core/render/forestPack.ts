@@ -48,6 +48,12 @@ async function bytes(url: string, signal: AbortSignal): Promise<ArrayBuffer> {
   return response.arrayBuffer();
 }
 
+/** C251: the weapon of the hand-held jet, put together from scanned parts. */
+const ARMS = { color: withBase('/scene-library/arme/couleur.ktx2') } as const;
+const ARMS_RELIEF = { relief: withBase('/scene-library/arme/relief.ktx2'), matter: withBase('/scene-library/arme/matiere.ktx2') } as const;
+const ARMS_MODEL = withBase('/scene-library/arme/arme.glb');
+export interface ArmsPack { readonly color: THREE.Texture; readonly relief: THREE.Texture; readonly matter: THREE.Texture; readonly shape: THREE.BufferGeometry; dispose(): void }
+
 type Transcoder = import('three/addons/loaders/KTX2Loader.js').KTX2Loader;
 /** One transcoder per renderer for the sets that load at the same time; the last one to finish releases it. */
 const transcoders = new WeakMap<THREE.WebGPURenderer, { loader: Transcoder; users: number }>();
@@ -129,6 +135,25 @@ async function loadForestPack(renderer: THREE.WebGPURenderer, signal: AbortSigna
   return { color, relief, sky, shapes, dispose: release };
 }
 
+async function loadArmsPack(renderer: THREE.WebGPURenderer, signal: AbortSignal): Promise<ArmsPack> {
+  const [{ owned, release, all, settle }, { GLTFLoader }] = await Promise.all([opener(renderer, signal), import('three/addons/loaders/GLTFLoader.js')]);
+  const model = async () => {
+    const { scene } = await new GLTFLoader().parseAsync(await bytes(ARMS_MODEL, signal), '');
+    let shape: THREE.BufferGeometry | null = null;
+    scene.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      (mesh.material as THREE.Material).dispose();
+      owned.push(mesh.geometry);
+      shape = mesh.geometry;
+    });
+    if (!shape) throw new Error('Arme sans maillage.');
+    return shape as THREE.BufferGeometry;
+  };
+  const [color, relief, shape] = await settle<[Record<keyof typeof ARMS, THREE.Texture>, Record<keyof typeof ARMS_RELIEF, THREE.Texture>, THREE.BufferGeometry]>([all(ARMS, true), all(ARMS_RELIEF, false), model()]);
+  return { ...color, ...relief, shape, dispose: release };
+}
+
 /** What one core has asked for: each set once, kept until the core goes away. */
 export class ScanSource {
   private readonly abort = new AbortController();
@@ -139,6 +164,7 @@ export class ScanSource {
 
   readonly forest = (): Promise<ForestPack> => this.once('forest', loadForestPack);
   readonly wood = (): Promise<WoodScans> => this.once('wood', loadWoodScans);
+  readonly arms = (): Promise<ArmsPack> => this.once('arms', loadArmsPack);
 
   private once<T extends { dispose(): void }>(name: string, load: (renderer: THREE.WebGPURenderer, signal: AbortSignal) => Promise<T>): Promise<T> {
     let asked = this.pending.get(name) as Promise<T> | undefined;

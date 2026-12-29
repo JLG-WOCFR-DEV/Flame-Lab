@@ -135,6 +135,8 @@ test('active tools round-trip and incompatible selections are rejected', () => {
     const doc = {...createSceneDocument('brasier'), selectedTool};
     assert.equal(decodeSceneHash(encodeSceneHash(doc)).selectedTool, selectedTool);
   }
+  // C251: the weapon in the hands is a tool of its own recipe only.
+  assert.equal(decodeSceneHash(encodeSceneHash({...createSceneDocument('jet'), selectedTool:'porte'})).selectedTool, 'porte');
   const combined = {...createSceneDocument('brasier'), selectedTool:'eau', paddleEquipped:true};
   assert.equal(decodeSceneHash(encodeSceneHash(combined)).paddleEquipped,true);
   invalid({...combined, selectedTool:'porte'}, /selectedTool/);

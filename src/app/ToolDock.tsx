@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
+import { CARRIED_TOOL, HANDHELD_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
 import { Icon } from './Icon.tsx';
 
 const orbitPrimary: readonly ToolId[] = ['lance', 'souffle', 'eau'];
 // C66: in a first-person recipe the carried tool takes the flamethrower's place (8).
 const carriedPrimary: readonly ToolId[] = ['none', 'porte', 'souffle', 'eau'];
+// C251: a recipe that puts a weapon in the hands keeps its orbit; the weapon stands where the flamethrower was.
+const armedPrimary: readonly ToolId[] = ['porte', 'souffle', 'eau'];
 type PaddleButtonProps = {
   active: boolean;
   panelOpen?: boolean;
@@ -27,8 +29,8 @@ function PaddleButton({ active, panelOpen, change, onToggle, disabled }: PaddleB
   </button>;
 }
 
-export function ToolDock({ selected, disabled, onSelect, carried = false, grimoire = null, paddle = null, pyro = null, workshop = null }: {
-  selected: ToolId; disabled: boolean; onSelect: (id: ToolId) => void; carried?: boolean;
+export function ToolDock({ selected, disabled, onSelect, carried = false, armed = false, grimoire = null, paddle = null, pyro = null, workshop = null }: {
+  selected: ToolId; disabled: boolean; onSelect: (id: ToolId) => void; carried?: boolean; armed?: boolean;
   /** C68: the grimoire entry (orbit recipes only); while open, it is the current tool. */
   grimoire?: { open: boolean; onToggle: () => void } | null;
   paddle?: PaddleButtonProps | null;
@@ -39,8 +41,8 @@ export function ToolDock({ selected, disabled, onSelect, carried = false, grimoi
   const [expanded, setExpanded] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const container = useRef<HTMLDivElement>(null);
-  const primary = carried ? carriedPrimary : orbitPrimary;
-  const catalogue = carried ? [...TOOLS, CARRIED_TOOL] : TOOLS;
+  const primary = carried ? carriedPrimary : armed ? armedPrimary : orbitPrimary;
+  const catalogue = carried ? [...TOOLS, CARRIED_TOOL] : armed ? [...TOOLS, HANDHELD_TOOL] : TOOLS;
   const label = (entry: (typeof catalogue)[number]) => entry.id === 'none' ? (carried ? 'Regard' : 'Sans outil') : entry.label;
   const hint = (entry: (typeof catalogue)[number]) => entry.id === 'none' ? (carried ? 'Regarder et marcher sans outil.' : 'Libérer le clic gauche et naviguer au toucher.') : entry.hint;
   const isSelected = (id: ToolId) => !grimoire?.open && (!paddle?.active || id === 'eau' || id === 'souffle') && selected === id;

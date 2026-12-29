@@ -385,6 +385,9 @@ export const CARRIED_TOOL: { readonly id: 'porte'; readonly label: string; reado
   hint: 'Maintenir pour projeter un gaz froid visuel qui s’allume à la veilleuse de la buse.',
 };
 
+/** C251: the same tool where the recipe puts a real weapon in the hands (`stream`): it throws a burning liquid. */
+export const HANDHELD_TOOL: typeof CARRIED_TOOL = { id: 'porte', label: 'Lance en main', hint: 'Maintenir pour tirer, bouger pour balayer.' };
+
 export interface FirstPersonParams {
   /** Body radius (m) kept clear of solids and of the domain sides. */
   readonly radius: number;

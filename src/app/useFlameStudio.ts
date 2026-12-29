@@ -3,15 +3,16 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import type { CameraPose } from '../core/FlameCore.ts';
 import type { PaddlePose } from '../core/ScenePaddle.ts';
 import type { FlameEngine, SimulationPlayback } from '../core/engine/FlameEngine.ts';
-import { getPreset, presetSupportsPaddle, type PresetId } from '../core/presets.ts';
+import { carriesTool, getPreset, presetSupportsPaddle, type PresetId } from '../core/presets.ts';
 import { DEFAULT_DOMAIN_STEPS, type GridTier } from '../core/sim/gridSpec.ts';
 import { createSceneDocument, createShareUrl, serializeSceneDocument, validateSceneDocument, type SceneDocument, type WindOrientation } from '../core/persistence/index.ts';
-import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
+import { CARRIED_TOOL, HANDHELD_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
 import { createCoreHost, createStudioEngine } from './coreHost.ts';
 import { applyParameter, type ParameterDescriptor } from './parameters.ts';
 import { useToolInput } from './useToolInput.ts';
 import { usePourInput, type FloorMode } from './usePourInput.ts';
 import { useFirstPersonInput } from './useFirstPersonInput.ts';
+import { useHandheldInput } from './useHandheldInput.ts';
 import { useGrimoireInput } from './useGrimoireInput.ts';
 import type { SpellId } from '../core/spells/grimoire.ts';
 import { applySceneDelta, parametersFromScene, readStudioScene, resetSceneParameter, sceneWithParameter } from './sceneState.ts';
@@ -532,8 +533,14 @@ export function useFlameStudio() {
   }, [attempt, grimoireActive, shortcutsEnabled, stopSpectacle]);
   const [floorRequest, setFloorMode] = useState<FloorMode | null>(null);
   const floorMode = grimoireActive || firstPerson ? null : floorRequest;
-  useToolInput(canvasRef, coreRef, tool, ready, setToolNotice, !grimoireActive && floorMode === null);
+  // C251: the weapon in hand has its own input (useHandheldInput).
+  const inHand = preset.stream !== undefined && tool === 'porte';
+  useToolInput(canvasRef, coreRef, tool, ready, setToolNotice, !grimoireActive && floorMode === null && !inHand);
   usePourInput(canvasRef, coreRef, floorMode, ready);
+  // C251: the hint of the weapon stays until somebody has fired once.
+  const [handTaken, setHandTaken] = useState(false);
+  const takeHand = useCallback(() => setHandTaken(true), []);
+  useHandheldInput(canvasRef, coreRef, ready && inHand && !grimoireActive && floorMode === null, takeHand);
   const savePilot = useEffectEvent((lit: boolean) => saveToolSettings({ carriedPilot: lit }));
   useFirstPersonInput(canvasRef, coreRef, tool, ready, setToolNotice, savePilot);
   // C73: the panel shows refusals only; every message still reaches the live region.
@@ -545,7 +552,7 @@ export function useFlameStudio() {
     if (firstPerson) setGrimoireOpen(false);
   }, [presetId, firstPerson]);
   useEffect(() => {
-    const selected = sceneDocument.selectedTool ?? (firstPerson ? 'porte' : 'none');
+    const selected = sceneDocument.selectedTool ?? (carriesTool(getPreset(presetId)) ? 'porte' : 'none');
     setTool(selected === 'palette' || selected === 'sorts' ? 'none' : selected);
     setGrimoireOpen(selected === 'sorts');
   }, [presetId, firstPerson, sceneDocument.selectedTool]);
@@ -947,7 +954,7 @@ export function useFlameStudio() {
       paddleActive && keepBlade && (nextTool === 'souffle' || nextTool === 'eau'));
     setTool(nextTool);
     setToolSelection(n => n + 1);
-    const entry = nextTool === 'porte' ? CARRIED_TOOL : TOOLS.find((candidate) => candidate.id === nextTool);
+    const entry = nextTool === 'porte' ? (firstPerson ? CARRIED_TOOL : HANDHELD_TOOL) : TOOLS.find((candidate) => candidate.id === nextTool);
     if (entry) setToolNotice(nextTool === 'none' ? 'Aucun outil actif.' : `Outil ${entry.label} sélectionné.`);
   };
   const toggleGrimoire = async () => {
@@ -1004,7 +1011,7 @@ export function useFlameStudio() {
       }
       // C68: in the grimoire, keys 1 to 6 cast spells (useGrimoireInput); the tool keys rest.
       if (grimoireActive && /^[1-8]$/.test(event.key)) return;
-      if (event.key === '8' && firstPerson) { event.preventDefault(); void selectTool('porte'); return; }
+      if (event.key === '8' && carriesTool(preset)) { event.preventDefault(); void selectTool('porte'); return; }
       const entry = TOOLS[Number(event.key) - 1];
       if (!/^[1-7]$/.test(event.key) || !entry) return;
       event.preventDefault();
@@ -1119,7 +1126,7 @@ export function useFlameStudio() {
   };
   const logsPreview = profile !== 'approx' && showsLogs({ ...sceneDocument, preset: preparationTarget.preset }, fires.current.recipe);
   const snapshotDocument = () => documentWithCamera(documentRef.current, cameraWatchRef.current?.peek());
-  return { saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: capabilities.grimoire.state !== 'unavailable', toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget: { ...preparationTarget, sceneId: preparationTarget.sceneId ?? (logsPreview ? LOGS_PREVIEW : null) }, inDecor: studioSceneRef.current !== null, toggleLogs, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice, historyNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { handTaken, saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: capabilities.grimoire.state !== 'unavailable', toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget: { ...preparationTarget, sceneId: preparationTarget.sceneId ?? (logsPreview ? LOGS_PREVIEW : null) }, inDecor: studioSceneRef.current !== null, toggleLogs, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice, historyNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     capabilities, setExporting, setToolNotice,
     spectacleAvailable, spectacleCue, toggleSpectacle, pyroVj, authoredWind: sceneDocument.flow.wind ?? preset.flow.wind ?? DEFAULT_FLOW.wind,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, floorMode, setFloorMode,

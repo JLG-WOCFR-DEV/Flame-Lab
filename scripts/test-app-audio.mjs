@@ -151,9 +151,11 @@ assert.equal(fxEvents(zero, { ...zero, blasts: 99 }).length, MAX_FX_VOICES);
 assert.deepEqual(fxEvents({ ...zero, blasts: 5 }, zero), [], 'never negative');
 assert.deepEqual(fxEvents(zero, { ...zero, sparks: 1 }), ['spark'], 'C216: the spark');
 assert.deepEqual(fxEvents({ ...zero, saps: 2 }, { ...zero, saps: 3 }), ['sap'], 'C177: a pocket of sap');
-assert.deepEqual(fxLevels(undefined), { trail: 0, steam: 0, breath: 0, pour: 0 });
-assert.deepEqual(fxLevels({ ...zero, trail: 24, steam: 0.5 }), { trail: 1, steam: 0.5, breath: 0, pour: 0 });
-assert.deepEqual(fxLevels({ ...zero, trail: 0, steam: 0, breath: 7, pour: NaN }), { trail: 0, steam: 0, breath: 1, pour: 0 });
+assert.deepEqual(fxEvents({ ...zero, jets: 1, cuts: 1 }, { ...zero, jets: 2, cuts: 2 }), ['jet', 'cut'], 'C251: the jet catches, the valve shuts');
+assert.equal(fxLevels({ ...zero, pilot: 0.4 }).pilot, 0.4, 'C251: the pilot breathes');
+assert.deepEqual(fxLevels(undefined), { trail: 0, steam: 0, breath: 0, pour: 0, pilot: 0 });
+assert.deepEqual(fxLevels({ ...zero, trail: 24, steam: 0.5 }), { trail: 1, steam: 0.5, breath: 0, pour: 0, pilot: 0 });
+assert.deepEqual(fxLevels({ ...zero, trail: 0, steam: 0, breath: 7, pour: NaN }), { trail: 0, steam: 0, breath: 1, pour: 0, pilot: 0 });
 {
   // C216: the ear hears what the session really does: it swells, fades, and an empty can is silent.
   const ear = createToolEar(), tools = createToolSession(), heard = {}, dt = 1 / 60;

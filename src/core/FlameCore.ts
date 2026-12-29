@@ -50,6 +50,8 @@ import { WOOD_PACE } from './hearthLife.ts';
 import { FoyerSession, type WetnessState } from './foyerSession.ts';
 import { buildCollapseLayout, collapsePuffs, type CollapseLayout } from './sim/collapse.ts';
 import { StagedSources } from './fx/jet.ts';
+import type { HandInput } from './fx/handheld.ts';
+import { nextDisplayFrame, untilAborted } from './frames.ts';
 import { CrateLook } from './render/crateLook.ts';
 import { KindlingLook } from './render/kindlingLook.ts';
 import { LIGHTING, ease, type LightingPhase } from './lighting.ts';
@@ -461,7 +463,7 @@ export class FlameCore implements FlameEngine {
     this.metrics = {
       fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0,
       dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois', quality: this.qualityState, activity: { fire: 0, jet: 0, soaked: 0 },
-      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, falls: 0, matches: 0, sparks: 0, saps: 0, trail: 0, steam: 0, breath: 0, pour: 0 },
+      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, falls: 0, matches: 0, sparks: 0, saps: 0, trail: 0, steam: 0, breath: 0, pour: 0, jets: 0, cuts: 0, pilot: 0 },
     };
     this.build(options.preparedRecipe?.preset ?? getPreset(options.preset ?? 'bois'), true, false, undefined, options.preparedRecipe);
 
@@ -606,6 +608,7 @@ export class FlameCore implements FlameEngine {
     this.fireSteam?.dispose();
     this.waterSpray?.mesh.dispose();
     this.dropFlowArrows();
+    this.staged?.dispose();
     this.ambience?.dispose();
     this.kindling?.dispose(); this.kindling = null;
     this.crate?.dispose(); this.crate = null;
@@ -1574,12 +1577,14 @@ export class FlameCore implements FlameEngine {
     if (this.disposed || this.warming) throw new Error('Rendu ponctuel indisponible pendant le préchauffage ou après destruction.');
     if (this.exportRun) throw new Error('Rendu ponctuel indisponible pendant une planche.');
     if (this.view) this.placeView();
+    else if (this.staged?.look(this, this.paused, 0)) { /* over the shoulder */ }
     else if (!this.scenePaddle || this.controls.enabled) this.controls.update();
     this.updateLights();
     this.renderVolume();
   }
 
   getCameraPose(): CameraPose {
+    if (this.staged?.resting) return this.staged.resting;
     const p = this.camera.position;
     const t = this.controls.target;
     // C207: as if the candle had not melted, so that a pose saved now frames a new one.
@@ -1588,6 +1593,7 @@ export class FlameCore implements FlameEngine {
   }
 
   setCameraPose(pose: CameraPose): void {
+    if (this.staged?.resting) { this.staged.resting = pose; return; }
     this.camera.position.set(...pose.position);
     this.controls.target.set(...pose.target);
     if (this.candleDrop) { this.camera.position.y -= this.candleDrop; this.controls.target.y -= this.candleDrop; }
@@ -1596,6 +1602,14 @@ export class FlameCore implements FlameEngine {
     // C66: a first-person pose moves the eye (kept clear of solids) and sets the view.
     if (this.view) this.poseView(this.view);
     else this.controls.update();
+  }
+
+  /** C251: the recipe has a weapon one can take in hand; `input` null puts it down. */
+  get handheld(): boolean { return Boolean(this.preset.stream); }
+  setHandInput(input: HandInput | null): void {
+    if (this.disposed || this.warming) return;
+    const { size } = this.solver.bounds;
+    this.staged.take(input, this.preset, [size.x / 2, size.z / 2], this.motionPreference.matches, this);
   }
 
   /** C66: parameters of the first-person view, null for orbiting recipes. */
@@ -1989,6 +2003,7 @@ export class FlameCore implements FlameEngine {
     this.blownAt = null; this.blows = 0;
     this.fallsSeen?.clear(); if (this.landings) this.landings.length = 0;
     this.rescueCount = Number.NEGATIVE_INFINITY;
+    this.staged?.leave(this);
     this.wick = preset.candle ? new CandleWick(preset.brushes, preset.worldHeight) : undefined;
     // C207: another grid keeps the candle as it has melted; another recipe, or a reset, gives a new one.
     if (this.candleDrop) { this.camera.position.y += this.candleDrop; this.controls.target.y += this.candleDrop; }
@@ -2571,6 +2586,7 @@ export class FlameCore implements FlameEngine {
     }
     // Still under reduced motion.
     if (this.keeper?.watching) { if (!this.motionPreference.matches) this.keeper.sway(this.paused ? 0 : interval, this.camera, this.controls.target); }
+    else if (this.staged?.look(this, this.paused, this.accumulator)) { /* over the shoulder */ }
     else if (!this.view && (!this.scenePaddle || this.controls.enabled)) this.controls.update(this.controls.autoRotate ? interval : undefined);
     this.updateLights();
     if (this.lens?.on) this.renderer.toneMappingExposure = this.lens.tick(rawIntervalMs / 1000, this.metrics.activity.fire, this.punch?.flash ?? 0);
@@ -2688,6 +2704,7 @@ export class FlameCore implements FlameEngine {
     this.metrics.activity.soaked = Number.isFinite(soaked) ? Math.max(0, Math.min(1, soaked)) : 0;
     const fx = this.metrics.fx;
     if (fx) {
+      if (this.staged) Object.assign(fx, this.staged.ear);
       fx.trail = this.trail?.burning ?? 0;
       const wet = this.weather?.id === 'pluie' ? 1 : this.weather?.id === 'neige' ? 0.5 : 0;
       fx.steam = Math.max(wet * Math.min(1, this.metrics.activity.fire), 2 * this.hiss);
@@ -2729,7 +2746,7 @@ export class FlameCore implements FlameEngine {
       dressed: Boolean(this.flameShadows?.dressed), now, dt,
       scratchRight: this.propRight, scratchUp: this.propUp, scratchToward: this.propToward, scratchJetStart: this.jetStart,
     });
-    if (this.preset.stream) this.staged.hold(lance, now);
+    this.staged.hold(lance, now, this.ambience?.scans);
   }
 
   /** C213: the eye gets used to the night when the logs are cold: moonlight on the wood, gone once the fire is up. */
@@ -2847,27 +2864,3 @@ const KEY_LIGHT = 0xfff1e0;
 
 /** C171.4: fixed steps of preheat per displayed frame (one simulated second). */
 const PREHEAT_STEPS_PER_FRAME = 60;
-
-/** C79: one display frame (also a new renderer frame), or the abort reason. */
-function nextDisplayFrame(signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) { reject(signal.reason); return; }
-    const abort = () => { cancelAnimationFrame(handle); reject(signal.reason); };
-    const handle = requestAnimationFrame(() => { signal.removeEventListener('abort', abort); resolve(); });
-    signal.addEventListener('abort', abort, { once: true });
-  });
-}
-
-/**
- * C79: a promise, or the abort reason as soon as the signal fires (a lost device may never answer).
- * The promise is always handled, also when it fails after the abort: no rejection is left unhandled.
- */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const abort = () => reject(signal.reason);
-    promise.then((value) => { signal.removeEventListener('abort', abort); resolve(value); },
-      (error) => { signal.removeEventListener('abort', abort); reject(error); });
-    if (signal.aborted) abort();
-    else signal.addEventListener('abort', abort, { once: true });
-  });
-}

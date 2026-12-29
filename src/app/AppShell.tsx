@@ -4,7 +4,7 @@ import { LIGHTING } from '../core/lighting.ts';
 import { DomainGrid } from './DomainGrid.tsx';
 import { KeyboardHelp } from './KeyboardHelp.tsx';
 import { GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
-import { CARRIED_TOOL, TOOLS } from '../core/tools.ts';
+import { CARRIED_TOOL, HANDHELD_TOOL, TOOLS } from '../core/tools.ts';
 import { CarriedGauge } from './CarriedGauge.tsx';
 import { GrimoirePanel } from './GrimoirePanel.tsx';
 import { DeferredExpertDrawer } from './DeferredExpertDrawer.tsx';
@@ -41,7 +41,7 @@ export function AppShell() {
   const { toggleLogs, inDecor, saveToolSettings, toolRadii, toolSelection, gust, attempt, cinema: hidden, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, setToolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     capabilities, setExporting,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, floorMode, setFloorMode, history, undo, redo,
-    spectacleAvailable, spectacleCue, toggleSpectacle, pyroVj, authoredWind,
+    handTaken, spectacleAvailable, spectacleCue, toggleSpectacle, pyroVj, authoredWind,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     windOrientation, changeWind, changeFireChoice, airChoice, fuelChoice, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
   const [showGrid,setShowGrid] = useState(false);
@@ -71,6 +71,8 @@ export function AppShell() {
   }, [ambienceChoice, weather, lens, smokeChoice, sheetChoice]); // eslint-disable-line react-hooks/exhaustive-deps
   const [fieldScale, setFieldScale] = useState(1);
   const firstPerson = preset.firstPerson !== undefined;
+  // C251: the recipe puts a weapon in the hands; the scene keeps its orbit and its other tools.
+  const armed = preset.stream !== undefined, inHand = armed && tool === 'porte';
   const detonate = () => {
     if (capabilities.pyro.state === 'unavailable') {
       if (capabilities.pyro.reason) setToolNotice(capabilities.pyro.reason);
@@ -114,7 +116,7 @@ export function AppShell() {
   const effectiveWind = core?.effectiveWind ?? core?.flow.wind;
   // Nothing is available while a scene is prepared, except to give up the paddle being added or put away.
   const paddleAvailable = (paddleChange !== null || capabilities.palette.state !== 'unavailable') && Boolean(core?.configurePaddle);
-  const activeTool = tool === 'porte' ? CARRIED_TOOL : TOOLS.find((entry) => entry.id === tool)!;
+  const activeTool = tool === 'porte' ? (firstPerson ? CARRIED_TOOL : HANDHELD_TOOL) : TOOLS.find((entry) => entry.id === tool)!;
   const movingPaddle = paddleActive && tool === 'none';
   const toolHelp = floorMode === 'pour' ? 'Essence · glissez au sol pour verser une traînée jusqu’au feu' : floorMode === 'bidon' ? 'Bidons · cliquez au sol pour en poser (trois au plus), près du feu ou au bout d’une traînée' : tool === 'eau' ? 'Maintenez pour arroser le foyer ou le métal chaud · relâchez pour remplir l’arrosoir'
     : tool === 'souffle' && preset.id === 'brasier' ? 'Maintenez le souffle sur les braises encore rouges pour raviver le foyer'
@@ -122,11 +124,13 @@ export function AppShell() {
     : movingPaddle ? 'Saisissez la palette et glissez-la dans le feu'
     : grimoireOpen ? 'Choisissez un sort · cliquez dans la scène pour déplacer la cible'
     : tool === 'none' ? (firstPerson ? 'Pointez pour regarder · flèches ou ZQSD pour marcher' : 'Sans outil · au toucher, glissez pour tourner ou pincez pour zoomer')
+    : inHand ? 'Maintenez pour tirer · bougez pour balayer'
     : tool === 'porte' ? 'Lance porté · maintenez pour projeter · le gaz s’allume à la veilleuse'
       : `${activeTool.label} · ${tool === 'explosion' || tool === 'etincelle' ? 'appuyez pour un tir visuel' : 'maintenez dans la scène'}`;
   const keyHelp = movingPaddle ? 'Clavier · flèches pour déplacer · Page haut/bas pour la profondeur · Q/E pour incliner · Échap pour lâcher'
     : grimoireOpen ? 'Clavier : 1–6 lancent les sorts · flèches pour la cible · G ferme les sorts'
     : firstPerson ? 'Clavier : 1–8 · flèches ou ZQSD pour marcher · Espace pour agir · V veilleuse'
+    : inHand ? 'Clavier : flèches pour viser · Espace pour tirer · P fige l’image, on tourne alors autour'
     : 'Clavier : 1–7 · G sorts · Tab vers la scène · flèches pour viser · Espace pour agir';
   const resetRecipe = () => { void rebuild(presetId, tier, true); };
   // C169: the tool help is no longer permanent text. It shows briefly the first time each tool is
@@ -246,7 +250,7 @@ export function AppShell() {
     </div>
     {hud.suggestedTier && ready && core?.rescue?.phase !== 'running' && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
     <div className="studio-bottom" ref={bottomRef} data-spectacle={Boolean(spectacleCue) || undefined}>
-      <p id="viewport-help" className={`tool-help${toolHint && !guided && tool !== 'none' && !grimoireOpen && !movingPaddle ? ' tool-help--hint' : ''}`}>{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
+      <p id="viewport-help" className={`tool-help${(inHand ? ready && !handTaken && !cinema : toolHint && tool !== 'none') && !guided && !grimoireOpen && !movingPaddle ? ' tool-help--hint' : ''}`}>{toolHelp}{!firstPerson && !inHand && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
       <p className="spectacle-status" role="status" aria-atomic="true">{spectacleCue ? `${paused ? 'En pause · ' : ''}${spectacleCue}` : ''}</p>
       {guided && <FirstStepsGuide coreRef={coreRef} tool={tool} onTool={(next) => { void selectTool(next); }} onStep={setStep} onClose={closeSteps}
         onCabin={() => { closeSteps(); void selectPreset('cabane'); }} />}
@@ -269,7 +273,7 @@ export function AppShell() {
       {ready && typeof core?.paperSheets === 'number' && <button type="button" className="detonate-cta" disabled={capabilities.papier.state === 'unavailable'} title={capabilities.papier.reason} onClick={() => { if (capabilities.papier.state === 'unavailable') { if (capabilities.papier.reason) setToolNotice(capabilities.papier.reason); return; } coreRef.current?.throwPaper?.(); }}>Jeter une feuille</button>}
       </div>
       <div className="bottom-row" data-framing-anchor>
-        <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson}
+        <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson} armed={armed}
           pyro={core?.detonate && capabilities.pyro.state !== 'unavailable' ? { open: pyroOpen, onToggle: () => { setPyroOpen(!pyroOpen); if (!pyroOpen) closeWorkshop(); } } : null}
           workshop={core?.pourFuel && capabilities.workshop.state !== 'unavailable' ? { open: workshopOpen, onToggle: () => { if (workshopOpen) closeWorkshop(); else { setWorkshopOpen(true); setPyroOpen(false); } } } : null}
           grimoire={grimoireAvailable ? { open: grimoireOpen, onToggle: toggleGrimoire } : null}
@@ -280,7 +284,7 @@ export function AppShell() {
     {!cinema && <WorkshopPanel open={workshopOpen && Boolean(core?.pourFuel) && !firstPerson} onClose={closeWorkshop} coreRef={coreRef} ready={ready} mode={floorMode} onMode={setFloorMode}
       floor={workshopFloor(core)} onWiden={wide => { void rebuild(presetId, tier, false, undefined, [0, 2].map(axis => ({ axis, step: wide ? Math.max(WIDE_FLOOR_STEP, core?.domainSteps?.[axis] ?? 0) : 0 }))); }} />}
     {!cinema && <PyroPanel open={pyroOpen && Boolean(core?.detonate)} onClose={() => setPyroOpen(false)} onDetonate={detonate} onPowder={id => coreRef.current?.throwPowder?.(id)} disabled={!ready} />}
-    {helpOpen && <KeyboardHelp open onFirstSteps={hearth ? () => { closeHelp(); setSteps('ouvert'); } : undefined} firstPerson={firstPerson} grimoire={grimoireAvailable} paddleAvailable={paddleAvailable} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={closeHelp} />}
+    {helpOpen && <KeyboardHelp open onFirstSteps={hearth ? () => { closeHelp(); setSteps('ouvert'); } : undefined} firstPerson={firstPerson} armed={armed} grimoire={grimoireAvailable} paddleAvailable={paddleAvailable} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={closeHelp} />}
     <DeferredExpertDrawer preset={preset} onResetParameter={resetParameter} open={expertOpen} disabled={!ready} values={values} fps={hud.fps} dims={hud.dims}
       onChange={changeParameter} onClose={closeExpert} onReset={resetRecipe} />
     </div>

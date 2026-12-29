@@ -6,6 +6,7 @@ import type * as THREE from 'three/webgpu';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { DomainSteps, GridSpec, GridTier } from '../sim/gridSpec.ts';
 import type { FlameBrush, Vec3 } from '../sim/emitters.ts';
+import type { HandInput } from '../fx/handheld.ts';
 import type { FlamePreset, PresetId } from '../presets.ts';
 import type { FoyerMode } from '../foyer.ts';
 import type { LightingPhase } from '../lighting.ts';
@@ -145,7 +146,7 @@ export interface FlameCoreMetrics {
    * burning, steam 0–1 from rain or snow on the fire; C216: `breath` and `pour`
    * 0–1, the air and the water that really leave the tool on this step).
    */
-  readonly fx?: Readonly<{ blasts: number; backdrafts: number; ignitions: number; powders: number; logs?: number; falls?: number; matches?: number; sparks?: number; saps?: number; trail: number; steam: number; breath?: number; pour?: number }>;
+  readonly fx?: Readonly<{ blasts: number; backdrafts: number; ignitions: number; powders: number; logs?: number; falls?: number; matches?: number; sparks?: number; saps?: number; trail: number; steam: number; breath?: number; pour?: number; /** C251 */ jets?: number; cuts?: number; pilot?: number }>;
   /** C62 score position; null without a score, absent on the wasm engine. */
   readonly show?: Readonly<ShowPosition> | null;
   /** C66 carried flamethrower (live, borrowed); null outside first-person recipes, absent on wasm. */
@@ -286,6 +287,10 @@ export interface FlameEngine {
   readonly surfaceRevision?: number;
   /** C170: true when pickWater applies to this recipe; otherwise pickWorld keeps the aim. */
   readonly waterAimsAtSurfaces?: boolean;
+  /** C251: true when the recipe has a weapon to take in hand; absent on wasm. */
+  readonly handheld?: boolean;
+  /** C251: pointer and trigger of the weapon in hand; null puts it down and gives the camera back. */
+  setHandInput?(input: HandInput | null): void;
   /** C66: view parameters of a first-person recipe, null otherwise; absent on wasm (orbit only). */
   readonly firstPerson?: Readonly<FirstPersonParams> | null;
   /** C66: first-person view input; ignored by orbiting recipes. */

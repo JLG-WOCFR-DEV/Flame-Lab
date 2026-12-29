@@ -5,7 +5,7 @@ import { duplicateObjectPath } from './sceneJson.ts';
  * Logical scene, CPU only. Validate before any GPU allocation.
  * Bounds are the persistence contract for visual settings, not a calibration.
  */
-import { presetSupportsPaddle, PRESETS, getPreset, type FlamePreset, type PresetId } from '../presets.ts';
+import { carriesTool, presetSupportsPaddle, PRESETS, getPreset, type FlamePreset, type PresetId } from '../presets.ts';
 import { createGridSpec, DEFAULT_DOMAIN_STEPS, type DomainSteps, validateDomainSteps, validateDomainScale, GRID_TIERS, type GridTier, type GridSpec } from '../sim/gridSpec.ts';
 import { DEFAULT_COMBUSTION, TSL_ONLY_COMBUSTION_KEYS, type CombustionParams, type TslOnlyCombustionKey } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
@@ -233,7 +233,7 @@ export function validateSceneDocument(value: unknown): SceneDocument {
   const recipe = getPreset(source.preset as PresetId);
   if ('selectedTool' in source) {
     const id = source.selectedTool;
-    if (!(TOOLS.some(tool => tool.id === id) || id === 'porte' && recipe.firstPerson ||
+    if (!(TOOLS.some(tool => tool.id === id) || id === 'porte' && carriesTool(recipe) ||
         id === 'sorts' && !recipe.firstPerson || id === 'palette' && presetSupportsPaddle(recipe))) {
       fail('selectedTool', 'outil indisponible pour cette recette.');
     }

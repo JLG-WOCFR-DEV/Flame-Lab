@@ -33,6 +33,9 @@ const SOUNDS = {
   'outil Explosion': { seconds: 1.5, play: [], shots: [0.5], range: [5, 9] },
   'retour de flamme': { seconds: 2.5, play: [at('backdrafts', 0.5)], range: [8, 12] },
   effondrement: { seconds: 2.5, play: [at('falls', 0.5)], range: [9, 13] },
+  veilleuse: { seconds: 4, play: [level('pilot', 1, 0.5, 3.5)], range: [-9, -4] },
+  'prise du jet': { seconds: 2, play: [at('jets', 0.5)], range: [7, 11] },
+  'coupure du jet': { seconds: 1.5, play: [at('cuts', 0.5)], range: [0, 4] },
   explosion: { seconds: 2.5, play: [at('blasts', 0.5)], range: [10, 14] },
 };
 /** The listening file: the fire alone, then each sound over it. [second, name, seconds]. */
@@ -52,7 +55,7 @@ async function render({ seconds, frames, shots, rate, volume }) {
   for (let i = 0; i < data.length; i += 0x8000) text += String.fromCharCode(...data.subarray(i, i + 0x8000));
   return btoa(text);
 }
-const ZERO = { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, falls: 0, matches: 0, sparks: 0, saps: 0, trail: 0, steam: 0, breath: 0, pour: 0 };
+const ZERO = { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, logs: 0, falls: 0, matches: 0, sparks: 0, saps: 0, trail: 0, steam: 0, breath: 0, pour: 0, jets: 0, cuts: 0, pilot: 0 };
 const track = (seconds, play) => Array.from({ length: Math.floor(seconds * 10) }, (_, k) => { const t = k / 10, parts = play.map((f) => f(t)), fx = { ...ZERO };
   for (const part of parts) for (const [key, v] of Object.entries(part.fx ?? {})) fx[key] += v;
   // As in the core, a backdraft is also a detonation.

@@ -1,9 +1,9 @@
-import { CARRIED_TOOL, TOOLS } from '../core/tools.ts';
+import { CARRIED_TOOL, HANDHELD_TOOL, TOOLS } from '../core/tools.ts';
 import { SPELLS } from '../core/spells/grimoire.ts';
 import { Icon } from './Icon.tsx';
 import { useStudioDialog } from './useStudioDialog.ts';
 
-export function KeyboardHelp({ open, onClose, shortcutsEnabled, onShortcutsChange, firstPerson = false, grimoire = false, paddleAvailable = false, onFirstSteps }: { open: boolean; onClose: () => void; shortcutsEnabled: boolean; onShortcutsChange: (enabled: boolean) => void; firstPerson?: boolean; grimoire?: boolean; paddleAvailable?: boolean; onFirstSteps?: () => void }) {
+export function KeyboardHelp({ open, onClose, shortcutsEnabled, onShortcutsChange, firstPerson = false, armed = false, grimoire = false, paddleAvailable = false, onFirstSteps }: { open: boolean; onClose: () => void; shortcutsEnabled: boolean; onShortcutsChange: (enabled: boolean) => void; firstPerson?: boolean; armed?: boolean; grimoire?: boolean; paddleAvailable?: boolean; onFirstSteps?: () => void }) {
   const dialog = useStudioDialog(open);
   return <dialog ref={dialog} id="keyboard-help" className="keyboard-help" aria-labelledby="keyboard-help-title"
     onCancel={(event) => { event.preventDefault(); onClose(); }}>
@@ -13,8 +13,9 @@ export function KeyboardHelp({ open, onClose, shortcutsEnabled, onShortcutsChang
     <div className="keyboard-help-body">
       {onFirstSteps && <button type="button" className="surface first-steps-again" onClick={onFirstSteps}>Revoir les premiers pas</button>}
       <p><kbd>Tab</kbd> et <kbd>Maj + Tab</kbd> parcourent les commandes. Le lien « Aller à la scène » donne accès à la scène interactive.</p>
-      <ul>{(firstPerson ? [...TOOLS, CARRIED_TOOL] : TOOLS).map((entry, index) => <li key={entry.id}><kbd>{index + 1}</kbd> {entry.id === 'none' ? (firstPerson ? 'Regard' : 'Sans outil') : entry.label} — {entry.id === 'none' && firstPerson ? 'Regarder et marcher sans outil.' : entry.hint}</li>)}</ul>
+      <ul>{(firstPerson ? [...TOOLS, CARRIED_TOOL] : armed ? [...TOOLS, HANDHELD_TOOL] : TOOLS).map((entry, index) => <li key={entry.id}><kbd>{index + 1}</kbd> {entry.id === 'none' ? (firstPerson ? 'Regard' : 'Sans outil') : entry.label} — {entry.id === 'none' && firstPerson ? 'Regarder et marcher sans outil.' : entry.hint}</li>)}</ul>
       {firstPerson && <p>Vue subjective : le pointeur oriente le regard. <kbd>↑</kbd> ou <kbd>Z</kbd> (<kbd>W</kbd> en QWERTY) avance, <kbd>↓</kbd> ou <kbd>S</kbd> recule, <kbd>←</kbd> <kbd>→</kbd> ou <kbd>Q</kbd> <kbd>D</kbd> (<kbd>A</kbd> <kbd>D</kbd>) tournent, <kbd>Page préc.</kbd> et <kbd>Page suiv.</kbd> lèvent ou baissent le regard. Les murs arrêtent la marche. Avec le Lance porté, maintenez <kbd>Espace</kbd> ou le bouton pour projeter le gaz, qui s’allume à la veilleuse de la buse ; <kbd>V</kbd> allume ou éteint la veilleuse. La jauge montre le réservoir visuel.</p>}
+      {armed && <p>Lance en main : le jet tombe sous le pointeur, qu’on déplace aussi avec les <kbd>flèches</kbd>. Maintenez <kbd>Espace</kbd> ou le bouton pour tirer, relâchez pour couper. En pause, on tourne autour de l’image figée ; un autre outil, ou aucun, rend la caméra libre.</p>}
       {!firstPerson && <p><kbd>B</kbd> ajoute une bûche quand les « Bûches qui se consument » sont activées (Ambiance, Feu de bois), ou rallume le feu une fois le foyer froid. Le bouton à l’allumette, à côté, prépare un feu à allumer : la même touche craque alors l’allumette. Sur la Bougie, elle souffle la flamme, puis la rallume. Sur la Cabane, elle lance le sauvetage : éteignez tout avec l’arrosoir avant que la cabane ne soit perdue.</p>}
       {!firstPerson && <p><kbd>X</kbd> fait détoner une boule de feu visuelle dans le foyer (aussi dans le panneau Pyro).</p>}
       {grimoire && <><p><kbd>G</kbd> ouvre ou ferme les Sorts. Sorts ouverts, les touches des outils se reposent et <kbd>1</kbd> à <kbd>6</kbd> lancent les sorts vers la cible ; les six boutons font de même. Un clic dans la scène, ou les <kbd>flèches</kbd>, déplacent la cible ; glisser avec le bouton droit fait tourner la vue.</p>

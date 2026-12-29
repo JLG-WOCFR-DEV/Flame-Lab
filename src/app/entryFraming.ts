@@ -18,7 +18,7 @@ const ENVELOPES: Partial<Record<PresetId, { flameTop: number; wideTop: number; f
 };
 
 /** C250: a stream seven metres long does not fit across a phone or a square window: there it is seen from behind the weapon. Wide screens keep the camera of the recipe. */
-const PORTRAIT: Partial<Record<PresetId, CameraPose>> = { jet: { position: [-7.6, 2.5, 0.95], target: [0, 1.6, -0.5], fov: 44 } };
+const PORTRAIT: Partial<Record<PresetId, CameraPose>> = { jet: { position: [-6, 2.5, 0.95], target: [1.6, 1.6, -0.5], fov: 44 } };
 
 /** Wood width aimed for, as a fraction of the canvas: 42–55 % on a wide screen, 70–88 % in portrait. */
 export const ENTRY_WOOD_WIDTH = { wide: 0.48, portrait: 0.79 } as const;

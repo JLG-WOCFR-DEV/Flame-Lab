@@ -641,28 +641,31 @@ export const PRESETS: readonly FlamePreset[] = [
   {
     id: 'jet',
     label: 'Grand jet',
-    description: 'Un lance-flammes tire par salves : le filet retombe en arc et roule en boules de feu.',
-    // C250: 6.25 cm cells in M (160 × 64 × 48), 10 × 4 × 3 m, the cell budget of the other recipes.
+    description: 'Un lance-flammes dans les mains : maintenez pour tirer, bougez pour balayer.',
+    // C250, C251: 6.25 cm cells in M (112 × 64 × 96), 7 × 4 × 6 m: room to sweep from one side to the other.
     worldHeight: 4,
-    aspect: [9, 4, 3],
+    aspect: [7.45, 4.015, 6.3],
     boundary: OPEN,
-    combustion: { burnRate: 4, heatRelease: 2.65, sootYield: 1.3, sootOxidation: 1.2, sootDissipation: 0.6, ignitionHeat: 0.25, linearCooling: 2.1, radiativeCooling: 1.1, fuelDissipation: 0.4, expansion: 0.3 },
+    combustion: { burnRate: 4, heatRelease: 2.65, sootYield: 1.3, sootOxidation: 1.2, sootDissipation: 0.9, ignitionHeat: 0.25, linearCooling: 2.1, radiativeCooling: 1.1, fuelDissipation: 0.4, expansion: 0.3 },
     flow: { buoyancy: 5.4, turbulence: 19, vorticity: 1.35, turbulenceScale: 1.55, turbulenceRise: 0.5, drag: 0.7, sootWeight: 0.1 },
     render: { exposure: 1.15, sootExtinction: 14, smokeAlbedo: 0.3, gasGlow: 0.6, detailAmplitude: 0.3, detailScale: 3, bloomStrength: 0.12, bloomThreshold: 0.8, fireGlow: 0.2, edgeFade: 1, edgeFadeCells: 12, sharpen: 1, kelvinPerHeat: 1050 },
     brushes: [],
-    stream: { nozzle: [-4.3, 1.2, 0], yaw: 0, pitch: 0.24, speed: 9.4, drag: 0.35, radius: 0.045, spread: 0.12, fuel: 32, heat: 1.1, grip: 18, shot: [5.5, 2.5], sway: 0.03, splash: { radius: 0.3, fuel: 14 } },
+    stream: { nozzle: [-2.7, 1.2, 0], yaw: 0, pitch: 0.24, speed: 8.7, drag: 0.35, radius: 0.045, spread: 0.12, fuel: 32, heat: 1.1, grip: 18, shot: [5.5, 2.5], sway: 0.03, splash: { radius: 0.3, fuel: 14 } },
     solids: [],
     props: [],
-    camera: { position: [-5.1, 1.7, 6.5], target: [-1.4, 1.45, 0], fov: 42 },
+    camera: { position: [-3.5, 1.7, 6.7], target: [0, 1.45, 0], fov: 42 },
     lightGain: 12,
     decorLight: 9,
     heatHaze: 2,
     ambience: 'carriere',
     sceneLight: { hemisphere: 0.8, key: 1.3, keyColor: 0xa9b6ea },
     embers: { rate: 200, lifeMin: 0.8, lifeMax: 2.4, kick: 2, fall: 0.5, radius: 0.004, intensity: 26 },
-    emberSource: createBrush('braises', { kind: 'fuel', shape: 'capsule', a: [-2.8, 1.6, 0], b: [2, 0.8, 0], radius: 0.4, softness: 0.05 }),
+    emberSource: createBrush('braises', { kind: 'fuel', shape: 'capsule', a: [-1.2, 1.6, 0], b: [2.7, 0.8, 0], radius: 0.4, softness: 0.05 }),
   },
 ];
+
+/** C66, C251: the recipe puts a weapon in the hands, the tool it opens with. */
+export const carriesTool = (preset: FlamePreset): boolean => Boolean(preset.firstPerson || preset.stream);
 
 export function getPreset(id: PresetId): FlamePreset {
   const preset = PRESETS.find((candidate) => candidate.id === id);

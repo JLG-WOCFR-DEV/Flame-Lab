@@ -1,5 +1,6 @@
-import { streamStandIn } from '../fx/jet.ts';
-import { createStreamState, streamPressure } from '../sim/jetStream.ts';
+import type { HandInput } from '../fx/handheld.ts';
+import { StagedSources } from '../fx/jet.ts';
+import { drawStream, WeaponSprite } from './weaponSprite.ts';
 import { windAtTime, type WindGust } from '../sim/windGust.ts';
 /**
  * Approximated zero-WebGPU fallback & low-end engine (Canvas 2D + CPU 3D projection).
@@ -273,7 +274,7 @@ export class ApproxFlameEngine implements FlameEngine {
       fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0,
       dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois',
       quality: this.qualityState, activity: { fire: 0, jet: 0 },
-      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, sparks: 0, trail: 0, steam: 0, breath: 0, pour: 0 },
+      fx: { blasts: 0, backdrafts: 0, ignitions: 0, powders: 0, sparks: 0, trail: 0, steam: 0, breath: 0, pour: 0, jets: 0, cuts: 0, pilot: 0 },
     };
     this.build(getPreset(options.preset ?? 'bois'), true);
     this.resizeObserver = typeof ResizeObserver === 'function'
@@ -398,12 +399,14 @@ export class ApproxFlameEngine implements FlameEngine {
   }
 
   getCameraPose(): CameraPose {
+    if (this.staged.resting) return this.staged.resting;
     const p = this.camera.position;
     const t = this.controls.target;
     return { position: [p.x, p.y, p.z], target: [t.x, t.y, t.z], fov: this.camera.fov };
   }
 
   setCameraPose(pose: CameraPose): void {
+    if (this.staged.resting) { this.staged.resting = pose; return; }
     this.camera.position.set(...pose.position);
     this.controls.target.set(...pose.target);
     this.camera.fov = pose.fov;
@@ -502,7 +505,7 @@ export class ApproxFlameEngine implements FlameEngine {
   renderFrame(): void {
     if (this.disposed) return;
     if (this.view) this.placeView();
-    else this.controls.update();
+    else if (!this.staged.look(this, this.paused, 0)) this.controls.update();
     this.draw();
   }
 
@@ -542,6 +545,7 @@ export class ApproxFlameEngine implements FlameEngine {
     this.showSlots = preset.show ? scoreOccupancy(preset.show, SIMULATION_DT) : null;
     this.spellBook = createSpellBook(createSpellSpace(showDomain(this.grid.worldSize), preset.solids), SIMULATION_DT);
     this.spellStep = 0;
+    this.staged.leave(this);
     const wasFirstPerson = Boolean(this.view);
     this.view = null;
     this.carried = null;
@@ -636,7 +640,7 @@ export class ApproxFlameEngine implements FlameEngine {
       dropped = this.accumulator;
       this.accumulator %= SIMULATION_DT;
     }
-    if (!this.view) this.controls.update();
+    if (!this.view && !this.staged.look(this, this.paused, this.accumulator)) this.controls.update();
     this.draw();
 
     const cpu = performance.now() - started;
@@ -687,7 +691,7 @@ export class ApproxFlameEngine implements FlameEngine {
     let count = 0;
     if (!this.wetFuel && brushes.some(b => b.kind === 'quench')) this.wetFuel = new WetFuel();
     const { stream } = this.preset;
-    for (const source of stream ? streamStandIn(stream, this.simulationTime, this.streamState) : this.preset.brushes) {
+    for (const source of stream ? this.staged.standIn(stream, this.simulationTime, dt) : this.preset.brushes) {
       combined[count++] = this.wetFuel?.apply(source, brushes, this.preset.worldHeight, dt, this.simulationTime) ?? source;
     }
     for (let i = 0; i < merged.length; i += 1) combined[count++] = merged[i];
@@ -1090,6 +1094,8 @@ export class ApproxFlameEngine implements FlameEngine {
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(this.fieldCanvas!, 0, 0, field.width, field.height, 0, 0, field.width * field.cell, field.height * field.cell);
     }
+    const jet = this.preset.stream && this.staged.pose(this.simulationTime);
+    if (jet) { drawStream(ctx, this.camera, w, h, focalPx, this.staged.stream!); this.weaponSprite.draw(ctx, this.camera, w, h, jet); }
     const shadeEnd = prof ? performance.now() : 0;
 
     // 5. Embers: short streaks along their flight, hidden behind foreground solids.
@@ -1225,8 +1231,15 @@ export class ApproxFlameEngine implements FlameEngine {
     this.camera.updateMatrixWorld();
   }
 
-  /** C250: nodes of the stream of a recipe that throws one. */
-  private readonly streamState = createStreamState();
+  /** C250, C251: the stream of a recipe that throws one, and the hands that hold it. */
+  private readonly staged = new StagedSources();
+  private readonly weaponSprite = new WeaponSprite();
+  get handheld(): boolean { return Boolean(this.preset.stream); }
+  setHandInput(input: HandInput | null): void {
+    if (this.disposed) return;
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.staged.take(input, this.preset, [this.boundsSize.x / 2, this.boundsSize.z / 2], still, this);
+  }
 
   private updateActivity(): void {
     let rest = 0, tools = 0;
@@ -1240,7 +1253,8 @@ export class ApproxFlameEngine implements FlameEngine {
     this.metrics.activity.fire = Number.isFinite(fire) ? fire : 0;
     this.metrics.activity.jet = held ? 1 : 0;
     // C250: as in FlameCore.
-    if (this.preset.stream) { const push = streamPressure(this.preset.stream, this.simulationTime); this.metrics.activity.jet = Math.max(this.metrics.activity.jet, push); this.metrics.activity.fire = 0.15 + 0.85 * push; }
+    if (this.preset.stream) { const push = this.staged.pressure ?? 0; this.metrics.activity.jet = Math.max(this.metrics.activity.jet, push); this.metrics.activity.fire = 0.15 + 0.85 * push; }
+    Object.assign(this.metrics.fx, this.staged.ear);
     // C216: water that hisses on the fire.
     this.metrics.fx.steam = this.metrics.fx.pour && this.wetFuel && this.simulationTime - this.wetFuel.lastSteam < 0.15 ? 2 : 0;
   }

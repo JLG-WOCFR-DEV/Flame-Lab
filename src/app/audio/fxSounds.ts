@@ -5,21 +5,22 @@
  * (crackle), a log landing on the others (dull knock, bark rustle), a part of the cabin
  * coming down (sub thump, a dozen knocks of wood, a breath of ash), a match (rasp, then the flare), a spark (three dry snaps), a pocket of sap (a sharp crack, its splinters, a puff of gas); loops for burning gasoline (crackle bed), steam (sizzle),
  * C216 the breath (air that sways) and the water of the can (drops that patter and plink).
+ * C251 the weapon in hand: the thump of the jet that catches, the valve that shuts, the pilot that breathes.
  * Every sample is finite and within [-1, 1].
  */
 
-export type FxSound = 'blast' | 'backdraft' | 'ignite' | 'powder' | 'log' | 'crash' | 'match' | 'spark' | 'sap';
-export type FxLoop = 'trail' | 'steam' | 'breath' | 'pour';
-export const FX_LOOPS: readonly FxLoop[] = ['trail', 'steam', 'breath', 'pour'];
+export type FxSound = 'blast' | 'backdraft' | 'ignite' | 'powder' | 'log' | 'crash' | 'match' | 'spark' | 'sap' | 'jet' | 'cut';
+export type FxLoop = 'trail' | 'steam' | 'breath' | 'pour' | 'pilot';
+export const FX_LOOPS: readonly FxLoop[] = ['trail', 'steam', 'breath', 'pour', 'pilot'];
 
-export const FX_SECONDS: Readonly<Record<FxSound, number>> = { blast: 1.6, backdraft: 1.3, ignite: 0.7, powder: 0.55, log: 0.45, crash: 1.5, match: 0.95, spark: 0.16, sap: 0.42 };
+export const FX_SECONDS: Readonly<Record<FxSound, number>> = { blast: 1.6, backdraft: 1.3, ignite: 0.7, powder: 0.55, log: 0.45, crash: 1.5, match: 0.95, spark: 0.16, sap: 0.42, jet: 1.1, cut: 0.6 };
 /** The breath and the water are longer: the ear finds the repeat of a slow sway at once. */
-export const LOOP_SECONDS: Readonly<Record<FxLoop, number>> = { trail: 2, steam: 2, breath: 5, pour: 4 };
+export const LOOP_SECONDS: Readonly<Record<FxLoop, number>> = { trail: 2, steam: 2, breath: 5, pour: 4, pilot: 4 };
 /**
  * Relative loudness of each sound before the user volume. C216: set by measure against the resting fire
  * (`npm run c216:ecoute:browser`): gestures just above it, impacts well above, explosions on top.
  */
-export const FX_GAIN: Readonly<Record<FxSound | FxLoop, number>> = { blast: 0.65, backdraft: 0.5, ignite: 0.36, powder: 0.6, log: 0.5, crash: 0.6, match: 0.22, spark: 0.5, sap: 0.5, trail: 0.22, steam: 0.13, breath: 0.2, pour: 0.4 };
+export const FX_GAIN: Readonly<Record<FxSound | FxLoop, number>> = { blast: 0.65, backdraft: 0.5, ignite: 0.36, powder: 0.6, log: 0.5, crash: 0.6, match: 0.22, spark: 0.5, sap: 0.5, trail: 0.22, steam: 0.13, breath: 0.2, pour: 0.4, jet: 0.6, cut: 0.3, pilot: 0.1 };
 
 function random(seed: number) {
   let state = seed >>> 0;
@@ -54,7 +55,7 @@ const SNAPS: readonly [number, number][] = [[0.005, 1], [0.038, 0.6], [0.061, 0.
 export function synthFx(kind: FxSound, rate: number): Float32Array {
   const n = Math.ceil(rate * FX_SECONDS[kind]);
   const out = new Float32Array(n);
-  const noise = random(kind === 'blast' ? 0xb1a57 : kind === 'backdraft' ? 0xbac7d : kind === 'ignite' ? 0x16417e : kind === 'log' ? 0x10611 : kind === 'crash' ? 0xc4a54 : kind === 'match' ? 0x3a7c4 : kind === 'spark' ? 0x5a4c : kind === 'sap' ? 0x5a9 : 0x90d3e);
+  const noise = random(kind === 'blast' ? 0xb1a57 : kind === 'backdraft' ? 0xbac7d : kind === 'ignite' ? 0x16417e : kind === 'log' ? 0x10611 : kind === 'crash' ? 0xc4a54 : kind === 'match' ? 0x3a7c4 : kind === 'spark' ? 0x5a4c : kind === 'sap' ? 0x5a9 : kind === 'jet' ? 0x1e7 : kind === 'cut' ? 0xc07 : 0x90d3e);
   const low = lowPass(rate), low2 = lowPass(rate);
   let phase = 0;
   for (let i = 0; i < n; i += 1) {
@@ -106,6 +107,19 @@ export function synthFx(kind: FxSound, rate: number): Float32Array {
         if (u >= 0 && u < 0.2) v += gain * Math.min(1, u / 0.0006) * ((w - low2(w, 900)) * Math.exp(-u / 0.0045) + 0.8 * Math.sin(2 * Math.PI * tone * u) * Math.exp(-u / 0.014) + 0.45 * Math.sin(2 * Math.PI * tone * 0.37 * u) * Math.exp(-u / 0.03));
       }
       v += low(w, 2600) * 0.32 * Math.min(1, t / 0.02) * Math.exp(-t / 0.09);
+    } else if (kind === 'jet') {
+      // The jet catches: the liquid spits, then the cloud goes up at once, a deep push of air one feels more than one hears.
+      const u = t - 0.06;
+      v = (w - low2(w, 1800)) * 0.5 * Math.min(1, t / 0.004) * Math.exp(-t / 0.05);
+      if (u >= 0) {
+        phase += 2 * Math.PI * (34 + 44 * Math.exp(-u / 0.1)) / rate;
+        v += Math.sin(phase) * Math.min(1, u / 0.012) * Math.exp(-u / 0.3) * 1.1 + low(w, 180 + 1100 * Math.exp(-u / 0.16)) * Math.min(1, u / 0.03) * Math.exp(-u / 0.32) * 2.4;
+      }
+    } else if (kind === 'cut') {
+      // The valve shuts: a knock of metal, the last breath of the pipe, two late drips that burn.
+      v = 0.7 * Math.min(1, t / 0.0008) * (Math.sin(2 * Math.PI * 1180 * t) * Math.exp(-t / 0.02) + 0.6 * Math.sin(2 * Math.PI * 2730 * t) * Math.exp(-t / 0.011) + 0.5 * Math.sin(2 * Math.PI * 310 * t) * Math.exp(-t / 0.03))
+        + (low(w, 700 + 4200 * Math.exp(-t / 0.09)) - low2(w, 220)) * Math.min(1, t / 0.01) * Math.exp(-t / 0.13) * 1.1;
+      for (const at of [0.34, 0.47]) { const u = t - at; if (u >= 0) v += 0.18 * w * Math.exp(-u / 0.012); }
     } else {
       // Powder: sparse bright crackles over a soft hiss.
       const crackle = Math.abs(w) > 0.985 ? w * 3 : 0;
@@ -126,7 +140,7 @@ const DROPS = { pats: 150, plinks: 34 } as const;
 export function synthLoop(kind: FxLoop, rate: number): Float32Array {
   const n = Math.ceil(rate * LOOP_SECONDS[kind]);
   const raw = new Float32Array(n + Math.ceil(rate * 0.1));
-  const noise = random(kind === 'trail' ? 0x7a11 : kind === 'steam' ? 0x57ea : kind === 'breath' ? 0xb4ea7 : 0x9043);
+  const noise = random(kind === 'trail' ? 0x7a11 : kind === 'steam' ? 0x57ea : kind === 'breath' ? 0xb4ea7 : kind === 'pilot' ? 0x9170 : 0x9043);
   const low = lowPass(rate), low2 = lowPass(rate), low3 = lowPass(rate);
   let pop = 0;
   for (let i = 0; i < raw.length; i += 1) {
@@ -146,6 +160,10 @@ export function synthLoop(kind: FxLoop, rate: number): Float32Array {
       const sway = 0.5 * Math.sin(turn * 3) + 0.3 * Math.sin(turn * 7 + 1.3) + 0.2 * Math.sin(turn * 13 + 4);
       const top = 1250 + 450 * sway;
       raw[i] = (low2(low(w, top), top) - low3(w, 260) * 0.5) * (0.82 + 0.18 * sway);
+    } else if (kind === 'pilot') {
+      // A small flame held at a jet of gas: a soft steady hiss that flutters, over a breath one hardly hears.
+      const flutter = 0.72 + 0.18 * Math.sin(turn * 37 + 2 * Math.sin(turn * 3)) + 0.1 * Math.sin(turn * 61 + 1.7);
+      raw[i] = (low2(low(w, 1500), 1500) - low3(w, 380)) * flutter + low3(w, 380) * 0.35 * (0.8 + 0.2 * Math.sin(turn * 5));
     } else {
       // The sheet of drops: a soft, slightly uneven rush under the pats.
       raw[i] = (low2(low(w, 5200), 5200) - low3(w, 900)) * 0.1 * (0.85 + 0.15 * Math.sin(turn * 5 + Math.sin(turn * 2)));

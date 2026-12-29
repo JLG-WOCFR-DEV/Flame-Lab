@@ -37,7 +37,7 @@ Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 | Scène | À regarder ou à écouter | Lots |
 |---|---|---|
 | **Bûches** | Mode cheminée, sève, bois accéléré ; allumette ; eau et vapeur ; flammes sans trame | [C219](journal/C219.md), [C177](journal/C177.md), [C213](journal/C213.md), [C211](journal/C211.md) |
-| **Grand jet** | Le nouveau jet : sa forme à l'attaque, en plein tir, à la coupure ; le son | [C250](journal/C250.md) |
+| **Grand jet** | L'arme dans les mains : son poids, la vue à l'épaule, le balayage, la coupure ; le son | [C251](journal/C251.md) |
 | **L'objectif** | Fond flou, grain, exposition qui suit le feu, dans toutes les scènes sauf Basique. Trop, ou pas assez ? | [C244](journal/C244.md) |
 | **Tornade, Explosion** | La plaine et la carrière, retouchées ; le son | [C219](journal/C219.md), [C217](journal/C217.md), [C212](journal/C212.md) |
 | **Basique** | Jugé trop dessin animé le 29 décembre : repris par [C245](#v08) | [C222](journal/C222.md), [C218](journal/C218.md) |
@@ -46,7 +46,7 @@ Une ligne par scène. Un mot suffit : à garder, ou à retoucher.
 | **Clip** | Exporter → Clip : le viseur, le format, le son | [C232a](journal/C232a.md) |
 | **Le reste** | Guide de première visite, Torche, bande-annonce | [C206](journal/C206.md), [C188](journal/C188.md), [C204](journal/C204.md) |
 
-C214, C215, C216 (25 décembre), C220, C221 (26 décembre), C218b sur Mac M4 (28 décembre), C239, C240, C241, C242, C243, C248 et C249 (29 décembre) sont acceptés. C218 et C222 sont jugés trop dessin animé : ils seront repris. Seuls C177, C217, C219, C244 et C250 comptent dans la règle 3 : les lots
+C214, C215, C216 (25 décembre), C220, C221 (26 décembre), C218b sur Mac M4 (28 décembre), C239, C240, C241, C242, C243, C248, C249 et C250 (29 décembre) sont acceptés. C218 et C222 sont jugés trop dessin animé : ils seront repris. Seuls C177, C217, C219, C244 et C251 comptent dans la règle 3 : les lots
 plus anciens attendent encore un avis, mais ne bloquent plus rien.
 
 <a id="realisme"></a>
@@ -81,7 +81,7 @@ des aplats vectoriels en Basique. S'y ajoutent une netteté égale partout, qu'a
 | **C248 · Le vent attise** (accepté le 29 décembre) | Le vent ne fait plus que pencher la flamme : il ravive le bois et les braises, et le feu se redresse plus haut quand la rafale tombe ([C248](journal/C248.md)) | Même rafale, avant et après |
 | **C249 · Le feu face aux lois** (accepté le 29 décembre) | Le feu mesuré contre des lois publiées. Le Brasier ne devient plus un anneau vide dans le vent ; deux listes dans l'inspecteur : l'air et le combustible ([C249](journal/C249.md)) | Hauteur, battement, air et combustibles à côté des lois ; écarts écrits |
 | **C244 · L'objectif** (fait, image à juger) | Profondeur de champ, exposition, halo et grain d'une vraie caméra, dans le studio et dans les clips ([C244](journal/C244.md)) | Avant/après en mouvement ; coupé tout seul si la machine peine |
-| **C250 à C254 · Le lance-flammes** (C250 fait) | Un vrai jet, une arme dans les mains, un feu qui colle, un cabanon qui brûle. [Détail ci-dessous](#lance) | Un avis de l'utilisateur après chaque lot |
+| **C250 à C254 · Le lance-flammes** (C250 et C251 faits) | Un vrai jet, une arme dans les mains, un feu qui colle, un cabanon qui brûle. [Détail ci-dessous](#lance) | Un avis de l'utilisateur après chaque lot |
 | **C245 · Basique d'après le réel** | Le décor et les objets de Basique ne sont plus dessinés : ce sont des images calculées par le moteur 3D, avec leur profondeur. La flamme garde ses gestes | Basique et Équilibré côte à côte : même lieu, même matière |
 | **C246 · Cabane, Grange, Arbre** | Le bois scanné de [C253](#lance) repris ici : vrai bois de charpente, vraie pierre, arbre entier au feuillage scanné, et des proportions justes : plus de maison de poupée | Même contrat |
 | **C247 · Bougie, plaine, carrière** | Table, cire, terre et roche d'après scans et photos | Même contrat |
@@ -123,8 +123,8 @@ en Équilibré. On en vise la forme et le mouvement, pas la finesse.
 
 | Lot | Ce qu'on verra | Fini quand |
 |---|---|---|
-| **C250 · Le jet** (fait, image à juger) | La scène « Grand jet » dans la carrière : un filet blanc et serré qui file, retombe à sept mètres et s'égoutte en feu ; au-dessus, les flammes se déchirent ([C250](journal/C250.md)) | Avis de l'utilisateur. Reste à le poser à côté d'un vrai lance-flammes filmé |
-| **C251 · Dans les mains** | Vue à l'épaule : une arme en vrai métal, un tuyau, une veilleuse, et le jet qui part **de la buse**. On maintient pour tirer, on bouge pour balayer. Plus de points de visée. Le son : souffle de la veilleuse, coup sourd à l'allumage, grondement, coupure nette | On balaie de gauche à droite sans que le jet se coupe ni se détache de l'arme, à la souris et au doigt |
+| **C250 · Le jet** (accepté le 29 décembre) | La scène « Grand jet » dans la carrière : un filet blanc et serré qui file, retombe à sept mètres et s'égoutte en feu ; au-dessus, les flammes se déchirent ([C250](journal/C250.md)) | Reste à le poser à côté d'un vrai lance-flammes filmé |
+| **C251 · Dans les mains** (fait, image et son à juger) | Vue à l'épaule : une arme en vrai métal, un tuyau, une veilleuse, et le jet qui part **de la buse**. On maintient pour tirer, on bouge pour balayer. Plus de points de visée. Le son : souffle de la veilleuse, coup sourd à l'allumage, grondement, coupure nette ([C251](journal/C251.md)) | On balaie de gauche à droite sans que le jet se coupe ni se détache de l'arme, à la souris et au doigt |
 | **C252 · Le feu colle** | Ce que le jet touche reste en feu : traînées sur le mur, coulures, flaques au sol qui s'éteignent une à une. L'eau les étouffe. Le bidon d'essence et la traînée en profitent | On écrit une barre de feu sur un mur, on lâche, elle brûle encore plusieurs secondes puis laisse le bois noirci |
 | **C253 · Le cabanon** | Un cabanon de planches, à taille humaine, en vrai bois scanné. Il prend là où on tire ; la fumée roule sous le toit, les flammes sortent par la porte et la fenêtre, les planches noircissent, tombent, puis le toit cède | Deux tirs à deux endroits donnent deux incendies différents ; gros plan à côté d'une photo de bardage brûlé |
 | **C254 · La prise** | La scène « Lance-flammes contre cabanon » au catalogue : elle s'ouvre prête à tirer. Un bouton joue la prise toute faite de 15 s, caméra comprise ; le clip l'exporte avec le son | L'utilisateur la préfère, ou la trouve digne, à côté de la vidéo de Jason Key |

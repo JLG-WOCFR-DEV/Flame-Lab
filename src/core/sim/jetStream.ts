@@ -64,13 +64,29 @@ function push(spec: StreamSpec, time: number): number {
   return t < on ? 1 : 1 - smooth((t - on) / STREAM_RELEASE);
 }
 
+/** Speed vector of a packet that leaves at `time` on the aim `yaw`, `pitch`, `push` 0…1 behind it: no two packets leave alike. */
+export function launchOn(spec: StreamSpec, time: number, yaw: number, pitch: number, push: number): Vec3 {
+  const y = yaw + 0.012 * wander(time * 9, 3), p = pitch + 0.012 * wander(time * 11, 17);
+  const speed = spec.speed * (STREAM_DRIBBLE + (1 - STREAM_DRIBBLE) * push) * (1 + 0.03 * wander(time * 13, 29));
+  return [speed * Math.cos(p) * Math.cos(y), speed * Math.sin(p), speed * Math.cos(p) * Math.sin(y)];
+}
+
+/** Aim of the weapon that sways by itself, in the shots of the recipe. */
+export function shotAim(spec: StreamSpec, time: number): { yaw: number; pitch: number } {
+  return { yaw: spec.yaw + spec.sway * (Math.sin(time * 0.83) + 0.35 * Math.sin(time * 2.1 + 1)), pitch: spec.pitch + spec.sway * 0.45 * Math.sin(time * 1.27 + 0.6) };
+}
+
 /** Speed vector of the packet that leaves at `time`. */
 export function launchVelocity(spec: StreamSpec, time: number): Vec3 {
-  const yaw = spec.yaw + spec.sway * (Math.sin(time * 0.83) + 0.35 * Math.sin(time * 2.1 + 1)) + 0.012 * wander(time * 9, 3);
-  const pitch = spec.pitch + spec.sway * 0.45 * Math.sin(time * 1.27 + 0.6) + 0.012 * wander(time * 11, 17);
-  const speed = spec.speed * (STREAM_DRIBBLE + (1 - STREAM_DRIBBLE) * push(spec, time)) * (1 + 0.03 * wander(time * 13, 29));
-  return [speed * Math.cos(pitch) * Math.cos(yaw), speed * Math.sin(pitch), speed * Math.cos(pitch) * Math.sin(yaw)];
+  const { yaw, pitch } = shotAim(spec, time);
+  return launchOn(spec, time, yaw, pitch, push(spec, time));
 }
+
+/** How a packet left the nozzle: from where, at which speed, under which pressure. */
+export interface Launch { readonly from: Vec3; readonly v: Vec3; readonly pressure: number }
+
+/** The packets of the recipe's own shots. */
+export const shotLaunch = (spec: StreamSpec) => (time: number): Launch => ({ from: spec.nozzle, v: launchVelocity(spec, Math.max(0, time)), pressure: streamPressure(spec, time) });
 
 /** Place and speed of a packet, `age` seconds after it left `from` at `v`. */
 export function flight(from: Vec3, v: Vec3, age: number, drag: number): { p: Vec3; v: Vec3 } {
@@ -105,30 +121,45 @@ export interface StreamState {
   pressure: number;
   /** Seconds between two nodes. */
   step: number;
+  /** Where the stream reaches the ground now: x, z and its speed along them; null when nothing lands. */
+  landing: readonly [number, number, number, number] | null;
 }
 
 export const createStreamState = (): StreamState => ({
   places: new Float32Array(STREAM_NODES * 4), motions: new Float32Array(STREAM_NODES * 4),
-  min: [1, 1, 1], max: [-1, -1, -1], pressure: 0, step: 0,
+  min: [1, 1, 1], max: [-1, -1, -1], pressure: 0, step: 0, landing: null,
 });
 
 /** Outer edge of the stream, over its radius: beyond it the gas is left alone. */
 export const STREAM_EDGE = 1.25;
 export const STREAM_CORE = 0.45;
 
-/** Write the stream at `time` into `out`; `cell` keeps it at least as wide as the grid can hold. */
-export function layStream(spec: StreamSpec, time: number, cell: number, out: StreamState): StreamState {
-  // The longest flight of a level shot, with room for the sway: a fixed clock keeps the nodes sliding, never jumping.
-  const longest = flightTime(spec.nozzle, [spec.speed * Math.cos(spec.pitch), spec.speed * Math.sin(spec.pitch + spec.sway * 0.7), 0], spec.drag) * 1.04;
+/** The longest flight of the recipe's shots, with room for the sway: a fixed clock keeps the nodes sliding, never jumping. */
+export const longestFlight = (spec: StreamSpec, pitch = spec.pitch + spec.sway * 0.7): number =>
+  flightTime(spec.nozzle, [spec.speed * Math.cos(spec.pitch), spec.speed * Math.sin(pitch), 0], spec.drag) * 1.04;
+
+/**
+ * Write the stream at `time` into `out`; `cell` keeps it at least as wide as the grid can hold.
+ * `launch` tells how each packet left (the shots of the recipe, or the hand: fx/handheld.ts),
+ * `longest` the seconds of flight its nodes cover.
+ */
+export function layStream(spec: StreamSpec, time: number, cell: number, out: StreamState, launch: (time: number) => Launch = shotLaunch(spec), longest = longestFlight(spec)): StreamState {
   const step = longest / (STREAM_NODES - 1);
   out.step = step;
-  out.pressure = streamPressure(spec, time);
+  out.pressure = launch(time).pressure;
+  out.landing = null;
+  let above: Vec3 | null = null;
   for (let axis = 0; axis < 3; axis += 1) { out.min[axis] = Infinity; out.max[axis] = -Infinity; }
   for (let i = 0; i < STREAM_NODES; i += 1) {
     const age = i * step, left = time - age, o = i * 4;
-    const pressure = streamPressure(spec, left), launch = launchVelocity(spec, Math.max(0, left));
-    const { p, v } = flight(spec.nozzle, launch, age, spec.drag);
+    const { from, v: start, pressure } = launch(left);
+    const { p, v } = flight(from, start, age, spec.drag);
     const landed = p[1] < STREAM_FLOOR;
+    if (landed && above && !out.landing && pressure > 0.02) {
+      const t = (above[1] - STREAM_FLOOR) / Math.max(1e-6, above[1] - p[1]);
+      out.landing = [above[0] + (p[0] - above[0]) * t, above[2] + (p[2] - above[2]) * t, v[0], v[2]];
+    }
+    above = landed ? null : p;
     // Uneven packets: thick ones give the billows, thin ones tear the stream.
     const clump = 1 + 0.75 * wander(left * 11, 41) + 0.3 * wander(left * 27, 53);
     const own = spec.radius + spec.spread * age, radius = Math.max(own * (0.85 + 0.15 * clump), cell * 0.9);

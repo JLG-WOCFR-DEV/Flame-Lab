@@ -203,6 +203,18 @@ courtoisie ; la licence ne l’exige pas.
 
 Le transcodeur Basis de C239 les lit dans tous les profils.
 
+## Arme en main — C251
+
+Les fichiers de `public/scene-library/arme/` sont assemblés, réduits et recuits dans Blender
+à partir de scans et modèles du domaine public (**CC0 1.0**), téléchargés le 29 décembre 2026.
+`arme.webp` en est une image, pour le mode Basique.
+
+| Éléments | Source | Auteur |
+|---|---|---|
+| Brûleur, corps en laiton | [Poly Haven · Brass Blowtorch](https://polyhaven.com/a/brass_blowtorch) | Ulan Cabanilla |
+| Tubes, raccords, vanne rouge | [Modular Industrial Pipes 01](https://polyhaven.com/a/modular_industrial_pipes_01) | Jorge Camacho |
+| Caoutchouc du tuyau | [Rubberized Track](https://polyhaven.com/a/rubberized_track) | Charlotte Baglioni |
+
 ## Portages algorithmiques TSL (`vercel-labs/vgpu`) — C240, C222
 
 `src/core/render/polarShadows.ts` (carte d’ombres radiales polaires 2D

@@ -14,7 +14,7 @@ export const MAX_FX_VOICES = 4;
 export const CLIP_VOLUME = 1.5;
 /** Room left above the loudest sound: the compressed track rises a little over what it is given. */
 export const CLIP_ROOM = 0.75;
-type FxCounters = Pick<NonNullable<FlameCoreMetrics['fx']>, 'blasts' | 'backdrafts' | 'ignitions' | 'powders' | 'logs' | 'falls' | 'matches' | 'sparks' | 'saps'>;
+type FxCounters = Pick<NonNullable<FlameCoreMetrics['fx']>, 'blasts' | 'backdrafts' | 'ignitions' | 'powders' | 'logs' | 'falls' | 'matches' | 'sparks' | 'saps' | 'jets' | 'cuts'>;
 
 /**
  * New effect sounds since the previous counters: a backdraft also counts a
@@ -33,14 +33,16 @@ export function fxEvents(previous: FxCounters, next: FxCounters, max = MAX_FX_VO
     ...Array<FxSound>(delta('matches')).fill('match'),
     ...Array<FxSound>(delta('sparks')).fill('spark'),
     ...Array<FxSound>(delta('saps')).fill('sap'),
+    ...Array<FxSound>(delta('jets')).fill('jet'),
+    ...Array<FxSound>(delta('cuts')).fill('cut'),
   ];
   return events.slice(0, max);
 }
 
 /** Loop levels 0–1: a few burning puddles already crackle; steam as given. */
 export function fxLevels(fx: FlameCoreMetrics['fx'] | undefined): Record<FxLoop, number> {
-  if (!fx) return { trail: 0, steam: 0, breath: 0, pour: 0 };
-  return { trail: bound(fx.trail / 12, 1), steam: bound(fx.steam, 2), breath: bound(fx.breath ?? 0, 1), pour: bound(fx.pour ?? 0, 1) };
+  if (!fx) return { trail: 0, steam: 0, breath: 0, pour: 0, pilot: 0 };
+  return { trail: bound(fx.trail / 12, 1), steam: bound(fx.steam, 2), breath: bound(fx.breath ?? 0, 1), pour: bound(fx.pour ?? 0, 1), pilot: bound(fx.pilot ?? 0, 1) };
 }
 const isLoop = (kind: FxSound | FxLoop): kind is FxLoop => (FX_LOOPS as readonly string[]).includes(kind);
 const bound = (value: number, max: number) => Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : 0;
@@ -165,7 +167,7 @@ export class StudioAudioAdapter {
     this.activity = studioAudioActivity(metrics.activity, true, metrics.preset);
     const fx = metrics.fx;
     if (fx) {
-      const counters = { blasts: fx.blasts, backdrafts: fx.backdrafts, ignitions: fx.ignitions, powders: fx.powders, logs: fx.logs ?? 0, falls: fx.falls ?? 0, matches: fx.matches ?? 0, sparks: fx.sparks ?? 0, saps: fx.saps ?? 0 };
+      const counters = { blasts: fx.blasts, backdrafts: fx.backdrafts, ignitions: fx.ignitions, powders: fx.powders, logs: fx.logs ?? 0, falls: fx.falls ?? 0, matches: fx.matches ?? 0, sparks: fx.sparks ?? 0, saps: fx.saps ?? 0, jets: fx.jets ?? 0, cuts: fx.cuts ?? 0 };
       // Effects seen while silent are skipped, never replayed later.
       if (this.fxCounters && this.allowed && this.gestured) this.pendingFx = [...this.pendingFx, ...fxEvents(this.fxCounters, counters)].slice(0, MAX_FX_VOICES);
       this.fxCounters = counters;

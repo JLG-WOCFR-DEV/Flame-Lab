@@ -129,6 +129,7 @@ pub struct FlameViewport {
     pub core: Core,
     cinema_pass: CinemaPass,
     surface: wgpu::Surface<'static>,
+    adapter: wgpu::Adapter,
     config: wgpu::SurfaceConfiguration,
     pub adapter_name: String,
     pub backend_name: String,
@@ -222,12 +223,8 @@ impl FlameViewport {
         .map_err(|e| format!("request_device : {e}"))?;
 
         let caps = surface.get_capabilities(&adapter);
-        let format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|f| *f == FORMAT)
-            .unwrap_or(caps.formats[0]);
+        let hdr = flame_core::context::negotiate_hdr_surface(&surface, &adapter, FORMAT);
+        let format = hdr.format;
         let present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Mailbox) {
             wgpu::PresentMode::Mailbox
         } else {
@@ -244,7 +241,7 @@ impl FlameViewport {
             desired_maximum_frame_latency: 2,
             alpha_mode: wgpu::CompositeAlphaMode::Opaque,
             view_formats: vec![],
-            color_space: Default::default(),
+            color_space: hdr.color_space,
         };
         surface.configure(&device, &config);
 
@@ -252,6 +249,7 @@ impl FlameViewport {
         let initial = recipes_extra::load_recipe("bois")?;
         let grid = initial.grid(Tier::M);
         let mut core = Core::with_native_grid(device, queue, format, initial, grid)?;
+        core.set_hdr_headroom(hdr.headroom);
         Self::attach_scene(&mut core)?;
         let _ = core.set_decor_light(DecorLightMode::Field);
         core.resize(w, h)?;
@@ -266,6 +264,7 @@ impl FlameViewport {
             core,
             cinema_pass,
             surface,
+            adapter,
             config,
             adapter_name: info.name,
             backend_name: format!("{:?}", info.backend),
@@ -666,6 +665,11 @@ impl FlameViewport {
         } else {
             &swap_view
         };
+        if self.config.format == wgpu::TextureFormat::Rgba16Float {
+            let info = self.surface.display_hdr_info(&self.adapter);
+            self.core
+                .set_hdr_headroom(flame_core::context::display_headroom(&info).1);
+        }
         self.core
             .frame(None, steps_to_run > 0, false, Some(target_view));
 

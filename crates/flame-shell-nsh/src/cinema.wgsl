@@ -25,10 +25,10 @@ fn srgb_to_linear(c: vec3f) -> vec3f {
 }
 
 fn linear_to_srgb(c: vec3f) -> vec3f {
-    let clamped = clamp(c, vec3f(0.0), vec3f(1.0));
-    let lo = clamped * 12.92;
-    let hi = 1.055 * pow(clamped, vec3f(1.0 / 2.4)) - 0.055;
-    return select(hi, lo, clamped <= vec3f(0.0031308));
+    let pos = max(c, vec3f(0.0));
+    let lo = pos * 12.92;
+    let hi = 1.055 * pow(pos, vec3f(1.0 / 2.4)) - 0.055;
+    return select(hi, lo, pos <= vec3f(0.0031308));
 }
 
 // Approximation AgX (inset + sigmoid + outset) préservant l'or/ambre dans les pics HDR.

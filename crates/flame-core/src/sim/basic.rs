@@ -833,6 +833,12 @@ impl Core {
         Ok(())
     }
 
+    pub fn set_hdr_headroom(&mut self, headroom: f32) {
+        if let Some(volume) = &mut self.volume {
+            volume.set_hdr_headroom(headroom);
+        }
+    }
+
     pub fn set_render_params(&mut self, patch: &serde_json::Value) -> Result<(), String> {
         let Some(basic) = &mut self.basic else {
             return self.volume_mut()?.set_render_params(patch);

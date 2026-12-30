@@ -9,7 +9,11 @@ type PhotoEngine = FlameEngine & { renderer?: Pick<FlameCore['renderer'], 'getPi
 
 /** Request the PNG snapshot synchronously, then restore the interactive canvas before yielding. */
 export function captureStudioPhoto(canvas: HTMLCanvasElement, core: PhotoEngine) {
-  const snapshot = () => captureStill({ canvas, renderFrame: () => core.renderFrame() });
+  const snapshot = () => {
+    core.holdSdr?.(true);
+    try { return captureStill({ canvas, renderFrame: () => core.renderFrame() }); }
+    finally { core.holdSdr?.(false); }
+  };
   const renderer = core.renderer;
   const edge = Math.max(canvas.width, canvas.height);
   if (core.renderProfile !== 'fluid' || !renderer || edge <= 0 || edge >= 1920) return snapshot();

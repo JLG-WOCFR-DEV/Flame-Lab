@@ -116,6 +116,15 @@ export function requestedLens(search: string): 'off' | 'on' {
 }
 
 /**
+ * `?hdr=on` asks for the HDR canvas on any screen, `?hdr=off` keeps the SDR one; without it, the screen decides
+ * (render/hdrOutput.ts). Read once, when the engine is created; not saved in a scene.
+ */
+export function requestedHdr(search: string): 'off' | 'on' | null {
+  const query = new URLSearchParams(search).get('hdr');
+  return query === 'off' || query === 'on' ? query : null;
+}
+
+/**
  * C170.3: `?jet=bec|arrosoir` chooses how the water travels to the aim: the
  * spout kept after the A/B (default) or `arrosoir`, rollback to the vertical pour.
  * Read once, when the engine is created; no interface, not saved in a scene.

@@ -151,7 +151,8 @@ export function useClipRecording({ ready, canvasRef, coreRef, listen, download, 
         over('');
         void save(blob);
       }, over, sound?.track ?? null, size.width * size.height * 30 * BITS);
-      take.current = { abort, stop: end, sound, end: () => copy?.end() };
+      core.holdSdr?.(true);
+      take.current = { abort, stop: end, sound, end: () => { copy?.end(); core.holdSdr?.(false); } };
       if (sound) listen(sound.feed);
       frame.current?.recording(true);
       setSeconds(0);

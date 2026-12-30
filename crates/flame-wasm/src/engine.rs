@@ -355,15 +355,22 @@ pub async fn create_engine(
         device.destroy();
         error("Surface indisponible")
     })?;
-    config.format = wgpu::TextureFormat::Bgra8Unorm;
+    let hdr = flame_core::context::negotiate_hdr_surface(
+        &surface,
+        &adapter,
+        wgpu::TextureFormat::Bgra8Unorm,
+    );
+    config.format = hdr.format;
+    config.color_space = hdr.color_space;
     surface.configure(&device, &config);
-    let core = match Core::for_recipe(device.clone(), queue, config.format, &preset, tier) {
+    let mut core = match Core::for_recipe(device.clone(), queue, config.format, &preset, tier) {
         Ok(core) => core,
         Err(e) => {
             device.destroy();
             return Err(error(e));
         }
     };
+    core.set_hdr_headroom(hdr.headroom);
     Ok(Engine {
         core: Some(core),
         surface: Some(surface),

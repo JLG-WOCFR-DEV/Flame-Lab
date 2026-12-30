@@ -357,6 +357,7 @@
     "src/core/render/flameSheets.ts",
     "src/core/render/forestPack.ts",
     "src/core/render/guideProps.ts",
+    "src/core/render/hdrOutput.ts",
     "src/core/render/hearthLook.ts",
     "src/core/render/heatHaze.ts",
     "src/core/render/heatedMetal.ts",

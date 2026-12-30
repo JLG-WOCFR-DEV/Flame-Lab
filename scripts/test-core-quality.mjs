@@ -10,7 +10,8 @@ import { BRASIER_60_POLICY, createQualityState, octaveProbeHoldMs, rearmQualityR
 import { getPreset } from '../src/core/presets.ts';
 import { Lens, LensGuard, MAX_DISC, blurAtInfinity, blurDisc, blursIn, stepExposure, wantedExposure } from '../src/core/lens.ts';
 import { LENS_TAPS, lensTaps } from '../src/core/render/LensNode.ts';
-import { requestedLens } from '../src/core/engine/select.ts';
+import { requestedHdr, requestedLens } from '../src/core/engine/select.ts';
+import { HDR_FULL, HDR_KNEE, hdrGain } from '../src/core/render/hdrOutput.ts';
 import { createToolSession } from '../src/core/tools.ts';
 import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
 import { studioRenderOverrides } from '../src/app/studioProfiles.ts';
@@ -18,6 +19,11 @@ import { studioRenderOverrides } from '../src/app/studioProfiles.ts';
 const series = (ms, duration) => Array.from({ length: Math.ceil(duration / ms) }, () => ms);
 const settings = ({ raySteps, renderScale, pressureCycles, maxSubsteps }) => ({ raySteps, renderScale, pressureCycles, maxSubsteps });
 const initial = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 2 });
+
+// HDR: the URL may force or refuse it; the gain leaves ACES alone below the knee and whenever the image is held in SDR.
+assert.deepEqual(['', '?hdr=on', '?hdr=off', '?hdr=x'].map(requestedHdr), [null, 'on', 'off', null]);
+assert.deepEqual([hdrGain(0, 2), hdrGain(HDR_KNEE, 2), hdrGain(HDR_FULL, 2), hdrGain(100, 2), hdrGain(100, 1)], [1, 1, 2, 2, 1]);
+assert.ok(hdrGain(1.3, 2) > 1.2 && hdrGain(HDR_KNEE * 1.05, 2) < 1.01, 'a torch shines, without a step at the knee');
 
 // Stable refresh, including 120 Hz, keeps the recipe ceilings unchanged.
 for (const ms of [1000 / 60, 1000 / 120]) {

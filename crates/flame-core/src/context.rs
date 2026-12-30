@@ -21,6 +21,75 @@ pub const SECTIONS: [&str; 19] = [
     "composite",
 ];
 pub const QUERIES_PER_FRAME: u32 = (SECTIONS.len() * 2) as u32;
+
+/// Negotiated surface format, color space and display headroom for HDR/EDR presentation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HdrSurfaceConfig {
+    pub format: wgpu::TextureFormat,
+    pub color_space: wgpu::SurfaceColorSpace,
+    pub headroom: f32,
+    pub hdr_active: bool,
+}
+
+/// Default web headroom assumed when the browser reports `(dynamic-range: high)` without
+/// exposing exact screen nits.
+pub const WEB_HDR_DEFAULT_HEADROOM: f32 = 2.0;
+
+/// Whether the display can present HDR, and the headroom usable right now.
+///
+/// macOS keeps the current EDR headroom at 1.0 until some layer requests EDR, so capability
+/// comes from the potential headroom; the current one must then be polled while presenting.
+pub fn display_headroom(info: &wgpu::DisplayHdrInfo) -> (bool, f32) {
+    let current = match info.tone_map_headroom() {
+        Some(h) if h.is_finite() => h.clamp(1.0, 8.0),
+        _ if info.coarse.and_then(|c| c.high_dynamic_range) == Some(true) => {
+            WEB_HDR_DEFAULT_HEADROOM
+        }
+        _ => 1.0,
+    };
+    let potential = info.headroom.and_then(|h| h.potential).unwrap_or(1.0);
+    (current > 1.01 || potential > 1.01, current)
+}
+
+/// Negotiates `Rgba16Float` + `ExtendedSrgb` when the surface and display support HDR/EDR,
+/// falling back cleanly to `fallback_sdr` + `SurfaceColorSpace::Auto` on SDR screens.
+pub fn negotiate_hdr_surface(
+    surface: &wgpu::Surface<'_>,
+    adapter: &wgpu::Adapter,
+    fallback_sdr: wgpu::TextureFormat,
+) -> HdrSurfaceConfig {
+    let caps = surface.get_capabilities(adapter);
+    let sdr_format = caps
+        .formats
+        .iter()
+        .copied()
+        .find(|f| *f == fallback_sdr)
+        .or_else(|| caps.formats.first().copied())
+        .unwrap_or(fallback_sdr);
+
+    let supports_ext_hdr = caps.formats.contains(&wgpu::TextureFormat::Rgba16Float)
+        && caps
+            .color_spaces(wgpu::TextureFormat::Rgba16Float)
+            .contains(wgpu::SurfaceColorSpaces::EXTENDED_SRGB);
+
+    let (capable, headroom) = display_headroom(&surface.display_hdr_info(adapter));
+
+    if supports_ext_hdr && capable {
+        HdrSurfaceConfig {
+            format: wgpu::TextureFormat::Rgba16Float,
+            color_space: wgpu::SurfaceColorSpace::ExtendedSrgb,
+            headroom,
+            hdr_active: true,
+        }
+    } else {
+        HdrSurfaceConfig {
+            format: sdr_format,
+            color_space: wgpu::SurfaceColorSpace::Auto,
+            headroom: 1.0,
+            hdr_active: false,
+        }
+    }
+}
 pub const TIMESTAMP_STRIDE: u32 = 64; // 512 bytes, resolve offsets aligned to 256.
 pub const FRAMES_PER_QUERY_SET: u32 = 100;
 pub const MAX_FRAMES: u32 = 600;
@@ -210,4 +279,32 @@ pub fn campaign_lock() -> Result<Option<std::net::TcpListener>, String> {
     std::net::TcpListener::bind(("127.0.0.1", 47391))
         .map(Some)
         .map_err(|e| format!("GPU campaign lock unavailable: {e}"))
+}
+
+#[cfg(test)]
+mod hdr_tests {
+    use super::display_headroom;
+
+    fn apple(current: f32, potential: f32) -> wgpu::DisplayHdrInfo {
+        wgpu::DisplayHdrInfo {
+            headroom: Some(wgpu::DisplayHeadroom {
+                current: Some(current),
+                potential: Some(potential),
+                reference: None,
+            }),
+            coarse: Some(wgpu::DisplayCoarseRange {
+                high_dynamic_range: Some(current > 1.0),
+                gamut: None,
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn idle_edr_display_is_capable_before_any_edr_content() {
+        assert_eq!(display_headroom(&apple(1.0, 16.0)), (true, 1.0));
+        assert_eq!(display_headroom(&apple(4.0, 16.0)), (true, 4.0));
+        assert_eq!(display_headroom(&apple(1.0, 1.0)), (false, 1.0));
+        assert_eq!(display_headroom(&Default::default()), (false, 1.0));
+    }
 }

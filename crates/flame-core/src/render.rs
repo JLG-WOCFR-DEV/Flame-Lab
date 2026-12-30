@@ -130,6 +130,7 @@ pub struct Render {
     camera: Camera,
     size: [u32; 2],
     format: wgpu::TextureFormat,
+    hdr_headroom: f32,
     history: TemporalHistory,
     #[cfg(not(target_arch = "wasm32"))]
     reproject: bool,
@@ -457,6 +458,7 @@ impl Render {
             camera,
             size,
             format,
+            hdr_headroom: 1.0,
             history: TemporalHistory::default(),
             #[cfg(not(target_arch = "wasm32"))]
             reproject: false,
@@ -557,6 +559,16 @@ impl Render {
     }
     pub fn bloom_field(&self) -> &Field {
         &self.post.horizontal[0]
+    }
+    pub fn set_hdr_headroom(&mut self, headroom: f32) {
+        self.hdr_headroom = if headroom.is_finite() {
+            headroom.clamp(1.0, 8.0)
+        } else {
+            1.0
+        };
+    }
+    pub fn hdr_headroom(&self) -> f32 {
+        self.hdr_headroom
     }
     /// C57 bench readback only: the dilated r32float occupancy of the last encoded frame.
     pub fn occupancy_field(&self) -> &Field {
@@ -834,7 +846,7 @@ impl Render {
                 p.bloom_strength as f32,
                 p.bloom_radius as f32,
                 p.bloom_threshold as f32,
-                0.,
+                self.hdr_headroom,
                 self.camera.near as f32,
                 self.camera.far as f32,
                 detail_noise,
@@ -1289,6 +1301,12 @@ impl crate::sim::VolumetricCore {
     }
     pub fn set_camera_pose(&mut self, pose: CameraPose) -> Result<(), String> {
         self.render.set_camera_pose(pose)
+    }
+    pub fn set_hdr_headroom(&mut self, headroom: f32) {
+        self.render.set_hdr_headroom(headroom);
+    }
+    pub fn hdr_headroom(&self) -> f32 {
+        self.render.hdr_headroom()
     }
     pub fn get_camera_pose(&self) -> CameraPose {
         self.render.camera().pose.clone()

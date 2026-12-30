@@ -316,6 +316,12 @@ test('Photo HD snapshots the larger fluid canvas, restores immediately, also on 
   events.length = 0;
   await assert.rejects(captureStudioPhoto(canvas, core), /rendu/);
   assert.deepEqual(events, []);
+  // An HDR image goes back to SDR for the PNG, then shines again, also on error.
+  core.holdSdr = (on) => events.push(on);
+  await assert.rejects(captureStudioPhoto(canvas, core), /rendu/);
+  core.renderFrame = () => { events.push('draw'); };
+  const flat = captureStudioPhoto(canvas, core); encode(new Blob(['png'])); await flat;
+  assert.deepEqual(events, [true, false, true, 'draw', 'snapshot', false]);
 });
 
 test('C232a the film has a standard, even size the machine already draws, and fits whole in the free area', () => {

@@ -4,7 +4,7 @@
  * src/app (Codex lot). Query: ?preset=bougie&tier=L
  */
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
-import { ENGINE_PREFERENCE, requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedFoyer, requestedHeatHaze, requestedPaper, requestedSmokeLook, requestedFlameSheets, requestedWoodLook, selectEngine } from '../core/engine/select.ts';
+import { ENGINE_PREFERENCE, requestedDetailFlow, requestedDetailNoise, requestedFireLight, requestedFoyer, requestedHdr, requestedHeatHaze, requestedPaper, requestedSmokeLook, requestedFlameSheets, requestedWoodLook, selectEngine } from '../core/engine/select.ts';
 import { PRESETS, type PresetId } from '../core/presets.ts';
 import { GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
 import { TOOLS, type ToolId } from '../core/tools.ts';
@@ -51,6 +51,8 @@ export async function main(): Promise<void> {
       ...(requestedWoodLook(location.search) ? { woodLook: requestedWoodLook(location.search)! } : {}),
       // C178: `?fumee=on|off`, likewise.
       ...(requestedSmokeLook(location.search) ? { smokeLook: requestedSmokeLook(location.search)! } : {}),
+      // `?hdr=on|off`; the bench compares images, so SDR unless asked.
+      hdr: requestedHdr(location.search) ?? 'off',
       // C201: the bench compares fires, so every recipe keeps the studio floor there.
       ambience: 'studio',
     ...(requestedFlameSheets(location.search) ? { flameSheets: requestedFlameSheets(location.search)! } : {}),

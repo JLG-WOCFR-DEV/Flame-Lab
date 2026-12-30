@@ -191,12 +191,21 @@ fn aces(color:vec3f)->vec3f {
  let v=input*(color/0.6);let a=v*(v+0.0245786)-0.000090537;let b=v*(v+0.4329510)*0.983729+0.238081;
  return clamp(output*(a/b),vec3f(0),vec3f(1));
 }
+fn hdr_extend(linear_in:vec3f,sdr_linear:vec3f,headroom:f32)->vec3f {
+ let luma=dot(max(linear_in,vec3f(0.0)),vec3f(0.2126,0.7152,0.0722));
+ if headroom<=1.0 || luma<=1.0 { return sdr_linear; }
+ let u=clamp(log2(luma)/4.0,0.0,1.0);
+ let gain=1.0+(headroom-1.0)*smoothstep(0.0,1.0,u);
+ return min(sdr_linear*gain,vec3f(headroom));
+}
 @fragment fn composite(@builtin(position) pixel:vec4f)->@location(0) vec4f {
  let v=textureSampleLevel(volume,linear_s,pixel.xy/u.viewport.zw,0);
  let uv=pixel.xy/u.viewport.zw;
  let background=textureSampleLevel(scene_color,linear_s,uv,0).rgb;
  let bloom=textureSampleLevel(bloom_color,linear_s,uv,0).rgb;
- let color=aces(v.rgb+background*(1.0-v.a)+bloom);
- let srgb=select(1.055*pow(color,vec3f(1.0/2.4))-0.055,color*12.92,color<=vec3f(0.0031308));
+ let linear_in=v.rgb+background*(1.0-v.a)+bloom;
+ let color=hdr_extend(linear_in,aces(linear_in),extra.bloom.w);
+ let cpos=max(color,vec3f(0.0));
+ let srgb=select(1.055*pow(cpos,vec3f(1.0/2.4))-0.055,cpos*12.92,cpos<=vec3f(0.0031308));
  return vec4f(select(color,srgb,extra.options.w>0.5),1);
 }

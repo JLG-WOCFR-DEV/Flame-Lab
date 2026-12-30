@@ -67,7 +67,9 @@ fn haze_lookup(uv: vec2f) -> vec2f {
     let v = textureSampleLevel(volume, linear_s, lookup, 0);
     let background = textureSampleLevel(scene_color, linear_s, lookup, 0).rgb;
     let bloom = textureSampleLevel(bloom_color, linear_s, uv, 0).rgb;
-    let color = aces(v.rgb + background * (1.0 - v.a) + bloom);
-    let srgb = select(1.055 * pow(color, vec3f(1.0 / 2.4)) - 0.055, color * 12.92, color <= vec3f(0.0031308));
+    let linear_in = v.rgb + background * (1.0 - v.a) + bloom;
+    let color = hdr_extend(linear_in, aces(linear_in), extra.bloom.w);
+    let cpos = max(color, vec3f(0.0));
+    let srgb = select(1.055 * pow(cpos, vec3f(1.0 / 2.4)) - 0.055, cpos * 12.92, cpos <= vec3f(0.0031308));
     return vec4f(select(color, srgb, extra.options.w > 0.5), 1);
 }

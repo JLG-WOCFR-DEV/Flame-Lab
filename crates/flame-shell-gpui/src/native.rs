@@ -52,6 +52,7 @@ impl std::ops::DerefMut for LiveCore {
 
 struct Presentation {
     surface: wgpu::Surface<'static>,
+    adapter: wgpu::Adapter,
     layer: Retained<CAMetalLayer>,
     view: Retained<NSView>,
 }
@@ -66,6 +67,7 @@ pub struct NativeViewport {
     festival: Option<Session>,
     presentation: Option<Presentation>,
     config: wgpu::SurfaceConfiguration,
+    hdr_headroom: f32,
     pub tier: Tier,
     pub paused: bool,
     pub clock: Clock,
@@ -106,11 +108,14 @@ fn festival(id: &str) -> Result<Option<Session>, String> {
 fn build_core(
     device: wgpu::Device,
     queue: wgpu::Queue,
+    format: wgpu::TextureFormat,
+    hdr_headroom: f32,
     plan: DocumentRecipe,
     size: [u32; 2],
     reference_bench: bool,
 ) -> Result<Core, String> {
-    let mut core = Core::with_document_plan(device, queue, FORMAT, plan, None)?;
+    let mut core = Core::with_document_plan(device, queue, format, plan, None)?;
+    core.set_hdr_headroom(hdr_headroom);
     use flame_core::render::decor_light::DecorLightMode;
     let mode = match std::env::var("FLAME_DECOR_LIGHT").as_deref() {
         Ok("point") => Some(DecorLightMode::Point),
@@ -258,9 +263,10 @@ impl NativeViewport {
         }
         let size = window.viewport_size();
         let scale = window.scale_factor();
+        let hdr = flame_core::context::negotiate_hdr_surface(&surface, &adapter, FORMAT);
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format: FORMAT,
+            format: hdr.format,
             width: ((f32::from(size.width) * scale) as u32).max(1),
             height: ((f32::from(size.height) * scale) as u32).max(1),
             present_mode: wgpu::PresentMode::Fifo,
@@ -268,12 +274,14 @@ impl NativeViewport {
             desired_maximum_frame_latency: 1,
             alpha_mode: wgpu::CompositeAlphaMode::Opaque,
             view_formats: vec![],
-            color_space: wgpu::SurfaceColorSpace::Auto,
+            color_space: hdr.color_space,
         };
         surface.configure(&device, &config);
         let core = build_core(
             device,
             queue,
+            hdr.format,
+            hdr.headroom,
             plan,
             [config.width, config.height],
             bench.enabled(),
@@ -285,6 +293,7 @@ impl NativeViewport {
             core,
             Some(Presentation {
                 surface,
+                adapter: adapter.clone(),
                 layer,
                 view,
             }),
@@ -294,6 +303,7 @@ impl NativeViewport {
         )?;
         viewport.lost = lost;
         viewport.errors = errors;
+        viewport.hdr_headroom = hdr.headroom;
         viewport.adapter_name = adapter.get_info().name;
         viewport.same_metal_device = same_metal_device;
         Ok(viewport)
@@ -320,6 +330,7 @@ impl NativeViewport {
             playback: None,
             presentation,
             config,
+            hdr_headroom: 1.0,
             tier,
             paused: false,
             clock: Clock::default(),
@@ -478,6 +489,8 @@ impl NativeViewport {
         let mut next = build_core(
             self.core.device.clone(),
             self.core.queue.clone(),
+            self.config.format,
+            self.hdr_headroom,
             plan,
             [self.config.width, self.config.height],
             self.bench.enabled(),
@@ -660,6 +673,12 @@ impl NativeViewport {
         let view = frame.texture.create_view(&Default::default());
         if let Some(index) = sample {
             self.trace.as_mut().unwrap().mark(index, steps, &self.core);
+        }
+        if self.config.format == wgpu::TextureFormat::Rgba16Float {
+            let shown = self.presentation.as_ref().expect("native surface");
+            let info = shown.surface.display_hdr_info(&shown.adapter);
+            self.hdr_headroom = flame_core::context::display_headroom(&info).1;
+            self.core.set_hdr_headroom(self.hdr_headroom);
         }
         self.core.frame(sample, false, false, Some(&view));
         self.core.queue.present(frame);

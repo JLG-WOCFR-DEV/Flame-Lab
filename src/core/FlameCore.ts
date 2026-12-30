@@ -23,6 +23,7 @@ import { createRunoffMesh, createFireSteam, createWaterSpray, SPRAY_ROSE_HEIGHT 
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
+import { HdrOutput, wantsHdr } from './render/hdrOutput.ts';
 import type { SmokeLookParams } from './render/smokeLook.ts';
 import { Lens, blursIn } from './lens.ts';
 import { recipeSheets, sheetsSuit, type FlameSheetParams } from './render/flameSheets.ts';
@@ -143,6 +144,8 @@ export const MIN_TIME_SCALE = 0.02;
 
 export class FlameCore implements FlameEngine {
   readonly renderer: THREE.WebGPURenderer;
+  /** Extended canvas of an HDR screen (render/hdrOutput.ts); null: the SDR canvas of before. */
+  private readonly hdr: HdrOutput | null = null;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
   readonly controls: OrbitControls;
@@ -358,7 +361,7 @@ export class FlameCore implements FlameEngine {
   static async create(options: FlameCoreOptions): Promise<FlameCore> {
     if (!('gpu' in navigator)) throw new Error('WebGPU indisponible dans ce navigateur.');
     options.signal?.throwIfAborted();
-    const renderer = new THREE.WebGPURenderer({ canvas: options.canvas, antialias: false, alpha: false });
+    const renderer = new THREE.WebGPURenderer({ canvas: options.canvas, antialias: false, alpha: false, ...(wantsHdr(options.hdr) ? { outputType: THREE.HalfFloatType } : {}) });
     let core: FlameCore | undefined;
     const abort = () => core?.dispose();
     const initMark = `flame-core:create:${++instanceSequence}:renderer-init`;
@@ -421,6 +424,7 @@ export class FlameCore implements FlameEngine {
     // ACES keeps saturated fire oranges; AgX drifted them toward salmon.
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1;
+    this.hdr = HdrOutput.attach(renderer, options.hdr);
     // Passes clear to transparent; the scene pass draws the background.
     renderer.setClearColor(0x000000, 0);
     if (renderer.shadowMap) {
@@ -658,6 +662,7 @@ export class FlameCore implements FlameEngine {
       });
     }
     this.listeners.clear();
+    this.hdr?.dispose();
     this.renderer.dispose();
   }
 
@@ -1553,6 +1558,13 @@ export class FlameCore implements FlameEngine {
   get lensLook(): { readonly on: boolean; readonly blurred: boolean; readonly spared: boolean } {
     const { on, allowed, blurred } = this.lens;
     return { on, blurred, spared: on && allowed && !blurred };
+  }
+
+  /** Keep the image within SDR while a photo or a clip is taken from the canvas; no effect without an HDR canvas. */
+  holdSdr(on: boolean): void {
+    if (this.disposed || !this.hdr) return;
+    this.hdr.hold(on);
+    if (!on && !this.warming && !this.exportRun && (!this.running || this.paused)) this.renderFrame();
   }
 
   /** Slow automatic orbit around the target (off under reduced motion). */

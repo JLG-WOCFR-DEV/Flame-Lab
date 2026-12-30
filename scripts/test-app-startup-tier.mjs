@@ -26,6 +26,21 @@ const cases = [
   ['filtered info', { adapter: { info: {} } }, 'M'],
   ['no adapter', { adapter: null }, 'M'],
   ['unknown GPU name stays neutral', { adapter: { info: { vendor: 'unrecognized', description: 'Mystery GPU' } } }, 'M'],
+  ['Intel UHD iGPU', { ...desktop, adapter: { info: { vendor: 'intel', description: 'Intel(R) UHD Graphics 630' } } }, 'S'],
+  ['Intel Iris Xe iGPU', { ...desktop, adapter: { info: { vendor: 'intel', description: 'Intel(R) Iris(R) Xe Graphics' } } }, 'S'],
+  ['Intel integrated architecture only', { ...desktop, adapter: { info: { vendor: 'intel', architecture: 'gen-12lp' } } }, 'S'],
+  ['AMD integrated Radeon Graphics', { ...desktop, adapter: { info: { vendor: 'amd', description: 'AMD Radeon(TM) Graphics' } } }, 'S'],
+  ['AMD integrated Vega 8', { ...desktop, adapter: { info: { vendor: 'amd', description: 'AMD Radeon(TM) Vega 8 Graphics' } } }, 'S'],
+  ['AMD integrated 780M', { ...desktop, adapter: { info: { vendor: 'amd', description: 'AMD Radeon 780M Graphics' } } }, 'S'],
+  ['NVIDIA GTX 1050', { ...desktop, adapter: { info: { vendor: 'nvidia', description: 'NVIDIA GeForce GTX 1050 Ti' } } }, 'S'],
+  ['NVIDIA GTX 1060', { ...desktop, adapter: { info: { vendor: 'nvidia', description: 'NVIDIA GeForce GTX 1060 6GB' } } }, 'S'],
+  ['NVIDIA GTX 1070', { ...desktop, adapter: { info: { vendor: 'nvidia', description: 'NVIDIA GeForce GTX 1070' } } }, 'S'],
+  ['NVIDIA MX450', { ...desktop, adapter: { info: { vendor: 'nvidia', description: 'NVIDIA GeForce MX450' } } }, 'S'],
+  ['SwiftShader software adapter', { ...desktop, adapter: { info: { description: 'Google SwiftShader' } } }, 'S'],
+  ['Apple Silicon stays M', { ...desktop, adapter: { info: { vendor: 'apple', architecture: 'metal-3', description: 'Apple M4' } } }, 'M'],
+  ['Modern NVIDIA RTX stays M', { ...desktop, adapter: { info: { vendor: 'nvidia', description: 'NVIDIA GeForce RTX 4080' } } }, 'M'],
+  ['Modern AMD RX stays M', { ...desktop, adapter: { info: { vendor: 'amd', description: 'AMD Radeon RX 7800 XT' } } }, 'M'],
+  ['Discrete Intel Arc stays M', { ...desktop, adapter: { info: { vendor: 'intel', architecture: 'xe-hpg', description: 'Intel(R) Arc(TM) A770 Graphics' } } }, 'M'],
 ];
 test('startup tier: table of optional signals and inclusive thresholds', () => {
   for (const [name, hints, tier] of cases) {
@@ -88,6 +103,8 @@ test('metadata detection: no device, absent/rejected/slow adapter, cancellation'
     const signal = new AbortController().signal;
     request = async () => ({ info: { isFallbackAdapter: true }, requestDevice: () => assert.fail('no device allowed') });
     assert.equal(await detectStartupTier(signal), 'S');
+    request = async () => ({ info: { vendor: 'intel', description: 'Intel(R) Iris(R) Xe Graphics' }, requestDevice: () => assert.fail('no device allowed') });
+    assert.equal(await detectStartupTier(signal), 'S');
     request = async () => null;
     assert.equal(await detectStartupTier(signal), 'M');
     request = async () => { throw new Error('denied'); };
@@ -112,8 +129,10 @@ test('metadata detection: no device, absent/rejected/slow adapter, cancellation'
 test('render profile uses the same first-visit probe, with precedence for explicit settings', (t) => {
   for (const [name, signals, tier] of cases) {
     assert.equal(startupRenderProfile(chooseStartupTier(signals), true), tier === 'S' ? 'fluid' : 'balanced', name);
+    assert.equal(startupRenderProfile(chooseStartupTier(signals), false), 'approx', `${name} without WebGPU`);
   }
-  assert.equal(startupRenderProfile('M', false), 'fluid', 'keep the normal WebGPU error path');
+  assert.equal(startupRenderProfile('M', false), 'approx', 'switch automatically to approx without WebGPU');
+  assert.equal(startupRenderProfile('S', false), 'approx', 'switch automatically to approx on S without WebGPU');
   const values = new Map();
   const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {

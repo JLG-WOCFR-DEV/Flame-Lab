@@ -28,6 +28,7 @@
  * `withOctaveCeiling` changes the octave ceiling alone, keeping the governed values.
  */
 import { lowerGridTier, type GridTier } from './sim/gridSpec.ts';
+import type { RenderProfileId } from './renderProfiles.ts';
 
 export interface QualitySettings {
   readonly raySteps: number;
@@ -53,6 +54,19 @@ export const DEFAULT_QUALITY_BOUNDS: QualityBounds = Object.freeze({
   maxRaySteps: 128,
   minRenderScale: 0.5,
 });
+
+/** Governor floors and ceilings aligned with each render profile. */
+export const PROFILE_QUALITY_BOUNDS: Readonly<Record<RenderProfileId, QualityBounds>> = Object.freeze({
+  approx: Object.freeze({ minRaySteps: 32, maxRaySteps: 128, minRenderScale: 0.38 }),
+  fluid: Object.freeze({ minRaySteps: 32, maxRaySteps: 128, minRenderScale: 0.45 }),
+  balanced: DEFAULT_QUALITY_BOUNDS,
+  detailed: Object.freeze({ minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 }),
+  ultra: Object.freeze({ minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 }),
+});
+
+export function qualityBoundsForProfile(profile?: RenderProfileId): QualityBounds {
+  return profile ? PROFILE_QUALITY_BOUNDS[profile] : DEFAULT_QUALITY_BOUNDS;
+}
 
 export interface QualityState extends QualitySettings {
   readonly tier: GridTier;
@@ -245,7 +259,7 @@ function advance(state: QualityState, interval: number, policy: typeof DEFAULT_Q
     && elapsedMs - state.lastChangeMs <= QUALITY_REVERT_WINDOW_MS;
   const settings = revert ? state.stable! : adjusted(next, trend, policy.minDetailOctaves);
   if (trend === 1 && state.failed && sameSettings(settings, state.failed) && elapsedMs < state.retryAtMs) return next;
-  const floor = (q: QualitySettings) => q.raySteps === state.bounds.minRaySteps && q.renderScale === state.bounds.minRenderScale
+  const floor = (q: QualitySettings) => q.raySteps <= state.bounds.minRaySteps && q.renderScale <= state.bounds.minRenderScale
     && q.pressureCycles === 1 && q.maxSubsteps === 1 && q.detailOctaves <= policy.minDetailOctaves;
   const atFloor = floor(settings);
   // Suggest only after the floor itself has been observed for a full window.

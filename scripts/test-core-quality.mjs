@@ -1,12 +1,12 @@
 // C1: pure frame governor + startup orchestration/lifecycle (no GPU claims).
 import assert from 'node:assert/strict';
 import * as THREE from 'three/webgpu';
-import { FlameCore } from '../src/core/FlameCore.ts';
+import { FlameCore, resolveDprCap } from '../src/core/FlameCore.ts';
 import { FlameSolver } from '../src/core/sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
 import { RENDER_PROFILES } from '../src/core/renderProfiles.ts';
-import { BRASIER_60_POLICY, createQualityState, octaveProbeHoldMs, rearmQualityRetries, renderScaleDrop, resetQualityTiming, updateQuality, QUALITY_OCTAVE_MAX_FAILURES, QUALITY_OCTAVE_PROBE_MAX_MS, QUALITY_OCTAVE_PROBE_MS, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
+import { BRASIER_60_POLICY, createQualityState, octaveProbeHoldMs, qualityBoundsForProfile, rearmQualityRetries, renderScaleDrop, resetQualityTiming, updateQuality, QUALITY_OCTAVE_MAX_FAILURES, QUALITY_OCTAVE_PROBE_MAX_MS, QUALITY_OCTAVE_PROBE_MS, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
 import { getPreset } from '../src/core/presets.ts';
 import { Lens, LensGuard, MAX_DISC, blurAtInfinity, blurDisc, blursIn, stepExposure, wantedExposure } from '../src/core/lens.ts';
 import { LENS_TAPS, lensTaps } from '../src/core/render/LensNode.ts';
@@ -1066,4 +1066,75 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
   const node = volume.lens; volume.setHeatHaze(1); assert.equal(volume.lens, node, 'l’air chaud garde l’objectif'); assert.ok(volume.heatHazeField); volume.setLens(false); assert.equal(node.disposed, true); assert.ok(volume.heatHazeField); volume.setHeatHaze(0); assert.equal(volume.heatHazeField, null); assert.equal(volume.pipeline.outputNode, plain, 'la composition d’avant, elle-même');
   volume.setLens(true); const owned = volume.lens; volume.dispose(); volume.dispose(); assert.equal(owned.disposed, true); volume.setLens(true); assert.equal(volume.lens, owned, 'plus rien après destruction');
   console.log('core-quality C244: OK (thin lens, exposure, guard, fade, composition swap, disposal; CPU only)');
+}
+
+// Profile quality bounds, FlameCore DPR cap and bounded lens delta time (CPU only).
+{
+  // Profile-aligned governor floors.
+  assert.deepEqual(qualityBoundsForProfile('approx'), { minRaySteps: 32, maxRaySteps: 128, minRenderScale: 0.38 });
+  assert.deepEqual(qualityBoundsForProfile('fluid'), { minRaySteps: 32, maxRaySteps: 128, minRenderScale: 0.45 });
+  assert.deepEqual(qualityBoundsForProfile('balanced'), { minRaySteps: 48, maxRaySteps: 128, minRenderScale: 0.5 });
+  assert.deepEqual(qualityBoundsForProfile('detailed'), { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 });
+  assert.deepEqual(qualityBoundsForProfile('ultra'), { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 });
+  assert.deepEqual(qualityBoundsForProfile(undefined), { minRaySteps: 48, maxRaySteps: 128, minRenderScale: 0.5 });
+
+  // Fluid starts at 0.45 renderScale and 48 raySteps; overload keeps scale at 0.45, drops steps to 32, then suggests tier S.
+  const fluidState = createQualityState('M', {
+    raySteps: RENDER_PROFILES.fluid.raySteps,
+    renderScale: RENDER_PROFILES.fluid.renderScale,
+    pressureCycles: RENDER_PROFILES.fluid.pressureCycles,
+    detailOctaves: RENDER_PROFILES.fluid.detailOctaves,
+  }, qualityBoundsForProfile('fluid'));
+  assert.equal(fluidState.renderScale, 0.45);
+  assert.equal(fluidState.raySteps, 48);
+  const overloadedFluid = updateQuality(fluidState, series(35, 15000));
+  assert.equal(overloadedFluid.renderScale, 0.45, 'fluid floor preserves 0.45 renderScale');
+  assert.equal(overloadedFluid.raySteps, 32, 'fluid steps reach profile minRaySteps');
+  assert.equal(overloadedFluid.suggestedTier, 'S', 'fluid on tier M suggests tier S at floor');
+
+  // BUG 1: DPR cap always honours both options.maxPixelRatio and the render profile cap.
+  assert.equal(resolveDprCap('fluid'), 1);
+  assert.equal(resolveDprCap('fluid', 2), 1, 'profile cap wins when caller cap is higher');
+  assert.equal(resolveDprCap('balanced', 2), 1.5, 'balanced cap 1.5 wins over caller cap 2');
+  assert.equal(resolveDprCap('ultra', 1), 1, 'caller cap wins when lower than profile cap');
+  assert.equal(resolveDprCap('ultra', 2), 2);
+  const previousWindow = globalThis.window;
+  globalThis.window = { devicePixelRatio: 2 };
+  try {
+    const pixelRatios = [];
+    const { core } = harness();
+    core.maxPixelRatioOption = 2;
+    core.renderer.setPixelRatio = (ratio) => pixelRatios.push(ratio);
+    core.resize = () => {};
+    core.setRenderProfile('fluid');
+    assert.equal(pixelRatios.at(-1), 1, 'setRenderProfile caps DPR to fluid maxPixelRatio');
+    core.setRenderProfile('balanced');
+    assert.equal(pixelRatios.at(-1), 1.5, 'setRenderProfile caps DPR to balanced maxPixelRatio');
+    core.dispose();
+  } finally {
+    globalThis.window = previousWindow;
+  }
+
+  // BUG 2: FlameCore animation loop passes bounded dt in [0, 0.1] to lens.tick.
+  const previousDocument = globalThis.document;
+  globalThis.document = { hidden: false };
+  const { core } = harness();
+  try {
+    const seenDt = [];
+    core.lens = new Lens();
+    core.lens.set(true);
+    const originalTick = core.lens.tick.bind(core.lens);
+    core.lens.tick = (dt, fire, flash) => { seenDt.push(dt); return originalTick(dt, fire, flash); };
+    core.start();
+    const base = core.lastTime;
+    core.renderer.animationLoop(base - 120);
+    core.renderer.animationLoop(core.lastTime + 200);
+    core.renderer.animationLoop(core.lastTime + 16);
+    assert.deepEqual(seenDt, [0, 0.1, 0.016], 'lens.tick receives clamped non-negative interval');
+    assert.ok(Number.isFinite(core.renderer.toneMappingExposure), 'exposure remains finite');
+  } finally {
+    core.dispose();
+    globalThis.document = previousDocument;
+  }
+  console.log('core-quality: OK (profile bounds, DPR cap, bounded lens dt; CPU only)');
 }

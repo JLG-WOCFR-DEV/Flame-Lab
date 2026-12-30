@@ -75,18 +75,14 @@ import {
   carriedAim, carriedNozzle, createCarriedSession, createFirstPersonSpace, eyeClearance, moveEye, viewBasis,
   createToolEar, createToolSession, WATER_BRUSH, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
 } from './tools.ts';
-import { BRASIER_60_POLICY, createQualityState, rearmQualityRetries, resetQualityTiming, updateQuality, withOctaveCeiling, type QualityBounds, type QualityState } from './quality.ts';
+import { BRASIER_60_POLICY, createQualityState, qualityBoundsForProfile, rearmQualityRetries, resetQualityTiming, updateQuality, withOctaveCeiling, type QualityState } from './quality.ts';
 import { RENDER_PROFILES, isRenderProfileId, resolveProfileRenderPatch, type RenderProfileId } from './renderProfiles.ts';
 import { fitBoxView, type ExportView } from './persistence/sheetFraming.ts';
 
-/**
- * C82: governor bounds of the non-default profiles. Équilibré keeps the default bounds
- * (floor 0.5 / 48 steps). C83 third review: shared by a load and a hot profile swap, so a
- * return to Équilibré gets the same floor as loading it directly.
- */
-const PROFILE_QUALITY_BOUNDS: QualityBounds = Object.freeze({ minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 });
-function profileQualityBounds(profile: RenderProfileId): QualityBounds | undefined {
-  return profile === 'balanced' ? undefined : PROFILE_QUALITY_BOUNDS;
+/** Effective DPR cap: always honours both the caller cap and the active render profile cap. */
+export function resolveDprCap(profile: RenderProfileId, maxPixelRatioOption?: number): number {
+  const profileCap = RENDER_PROFILES[profile].maxPixelRatio;
+  return maxPixelRatioOption !== undefined ? Math.min(maxPixelRatioOption, profileCap) : profileCap;
 }
 
 export const SIMULATION_DT = 1 / 60;
@@ -418,8 +414,8 @@ export class FlameCore implements FlameEngine {
     // C187: `?bois=`, likewise.
     this.woodLook = options.woodLook ?? 'c187';
     this.hazeStill = this.motionPreference.matches;
-    this.qualityState = createQualityState(this.tier);
-    const initialDprCap = options.maxPixelRatio ?? RENDER_PROFILES[this.renderProfileId].maxPixelRatio;
+    this.qualityState = createQualityState(this.tier, {}, qualityBoundsForProfile(this.renderProfileId));
+    const initialDprCap = resolveDprCap(this.renderProfileId, options.maxPixelRatio);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initialDprCap));
     // ACES keeps saturated fire oranges; AgX drifted them toward salmon.
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -715,8 +711,8 @@ export class FlameCore implements FlameEngine {
       renderScale: this.volume.params.renderScale,
       pressureCycles: spec.pressureCycles,
       detailOctaves: this.volume.params.detailOctaves,
-    }, profileQualityBounds(profile));
-    const dprCap = this.maxPixelRatioOption !== undefined ? Math.min(this.maxPixelRatioOption, spec.maxPixelRatio) : spec.maxPixelRatio;
+    }, qualityBoundsForProfile(profile));
+    const dprCap = resolveDprCap(profile, this.maxPixelRatioOption);
     this.renderer.setPixelRatio?.(Math.min(window.devicePixelRatio || 1, dprCap));
     this.resize?.();
     this.applyQuality();
@@ -2120,7 +2116,7 @@ export class FlameCore implements FlameEngine {
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
       pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1, detailOctaves: this.volume.params.detailOctaves,
-    }, profileQualityBounds(this.renderProfileId));
+    }, qualityBoundsForProfile(this.renderProfileId));
     this.applyQuality();
     this.toolBrushes = [];
     this.toolSession = createToolSession();
@@ -2601,7 +2597,7 @@ export class FlameCore implements FlameEngine {
     else if (this.staged?.look(this, this.paused, this.accumulator)) { /* over the shoulder */ }
     else if (!this.view && (!this.scenePaddle || this.controls.enabled)) this.controls.update(this.controls.autoRotate ? interval : undefined);
     this.updateLights();
-    if (this.lens?.on) this.renderer.toneMappingExposure = this.lens.tick(rawIntervalMs / 1000, this.metrics.activity.fire, this.punch?.flash ?? 0);
+    if (this.lens?.on) this.renderer.toneMappingExposure = this.lens.tick(interval, this.metrics.activity.fire, this.punch?.flash ?? 0);
     this.renderVolume();
 
     const cpu = performance.now() - started;

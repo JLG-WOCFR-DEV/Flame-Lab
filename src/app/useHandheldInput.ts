@@ -19,6 +19,7 @@ export function useHandheldInput(canvasRef: RefObject<HTMLCanvasElement | null>,
     let at: [number, number] | null = null;
     let pointer: number | null = null, key = false, frame = 0, clock = 0;
     const arrows = new Set<string>();
+    const reticle = canvas.parentElement?.querySelector<HTMLElement>('.keyboard-aim');
     const send = () => core.setHandInput!({ at, trigger: pointer !== null || key });
     const aim = (event: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
@@ -34,7 +35,8 @@ export function useHandheldInput(canvasRef: RefObject<HTMLCanvasElement | null>,
     const down = (event: PointerEvent) => {
       if (event.button !== 0 || !event.isPrimary || pointer !== null || core.isPaused) return;
       event.preventDefault();
-      canvas.focus({ preventScroll: true });
+      // The frame and the reticle belong to the keyboard.
+      canvas.focus({ preventScroll: true, focusVisible: false });
       pointer = event.pointerId;
       canvas.setPointerCapture(pointer);
       aim(event); send(); onTaken?.();
@@ -50,6 +52,7 @@ export function useHandheldInput(canvasRef: RefObject<HTMLCanvasElement | null>,
       let [x, y] = from;
       for (const code of arrows) { x += ARROWS[code][0] * KEY_PACE * dt; y += ARROWS[code][1] * KEY_PACE * dt; }
       at = [Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y))];
+      if (reticle) { reticle.style.left = `${50 + at[0] * 50}%`; reticle.style.top = `${50 - at[1] * 50}%`; }
       send();
       frame = arrows.size ? requestAnimationFrame(slide) : 0;
     };
@@ -98,6 +101,7 @@ export function useHandheldInput(canvasRef: RefObject<HTMLCanvasElement | null>,
       canvas.removeEventListener('blur', release);
       window.removeEventListener('blur', release);
       document.removeEventListener('visibilitychange', hidden);
+      if (reticle) reticle.style.left = reticle.style.top = '';
       mouseButtons.LEFT = left;
       core.setHandInput?.(null);
     };
